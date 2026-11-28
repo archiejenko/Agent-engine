@@ -50,40 +50,20 @@ const V4_TABLES: Record<string, "core" | "facts" | "telemetry"> = {
 export async function runV4Phase1Gate(
   storage: SqlStorage,
   root: string,
-  o: { count?: number } = {},
+  o: {
+    count?: number;
+    /**
+     * Run on data that's already there (a copy of production) instead of building the synthetic world.
+     * `leadsBefore` is the number of rows the old `opportunities` table had before migration 0031.
+     */
+    existing?: { leadsBefore: number };
+  } = {},
 ) {
   const criteria: GateCriterion[] = [];
-  const count = o.count ?? 2000;
-  const world = await buildSyntheticWorld(storage, fakeModel(), { count });
-  // The lead-gen module, as Phase 2 runs it: engine signals (signal_values) and lead scores.
-  const fw = await parseFramework(
-    readFileSync(join(root, "brain/frameworks/lead_gen_sme_web.md"), "utf8"),
-  );
-  const moduleRun = await runModule(storage, world.ctx, fw, {
-    asOf: new Date().toISOString().slice(0, 10),
-  });
-  // Three scout signals, as the Ideas research agents write them (synthetic, from fetched content).
-  const someEntity = moduleRun.opportunities[0]?.entity_id ?? null;
-  for (const [i, v] of ["Electrician", "Office Manager", "Sales Executive"].entries())
-    await storage.scoutSignals.add({
-      signal_id: `gate_scout_${i}`,
-      field: "job_postings",
-      source_name: "company_website",
-      source_url: "https://site.example/careers",
-      lane: "open",
-      entity_id: someEntity,
-      signal_type: "hiring",
-      value: v,
-      taxonomy_node: "HR",
-      market_key: "smes",
-      market: { buyer: "SMEs", industry: null },
-      observed_at: new Date().toISOString(),
-      synthetic: true,
-    });
-  await importIdeas(storage, readFileSync(join(root, "brain/ideas/seed-500.csv"), "utf8"), {
-    by: "gate",
-  });
-
+  const synthetic = !o.existing;
+  if (synthetic) await buildSyntheticGateWorld(storage, root, o.count ?? 2000);
+  const scoutsPresent = (await storage.scoutSignals.list(100_000)).length;
+  const ideasPresent = await storage.hypotheses.count();
   // 1. Schema: every v4 table exists, in the store the plan put it in.
   const health = await storage.health();
   const migrated = new Map<string, string>();
@@ -110,8 +90,11 @@ export async function runV4Phase1Gate(
   criteria.push({
     criterion:
       "The old `opportunities` (Phase 2 lead scores) is renamed `lead_scores` with every row kept; its API still works",
-    status: pass(leads.length > 0 && portfolio === null),
-    evidence: `${leads.length} lead scores read through the old API from lead_scores; the new portfolio table is empty (no opportunity is created before Phase 4).`,
+    status: pass(
+      (o.existing ? leads.length === o.existing.leadsBefore : leads.length > 0) &&
+        portfolio === null,
+    ),
+    evidence: `${leads.length} lead scores read through the old API from lead_scores${o.existing ? ` (the old table had ${o.existing.leadsBefore} before the rename)` : ""}; the new portfolio table is empty (no opportunity is created before Phase 4).`,
   });
 
   // 3. Backfill: 100% of entities have a business and a uk_ch external ID.
@@ -124,7 +107,7 @@ export async function runV4Phase1Gate(
     criterion:
       "100% of Companies House entities have a canonical business_id (gb-ch:<number>) and a uk_ch external ID; the backfill is idempotent",
     status: pass(
-      entities > 0 &&
+      (!synthetic || entities > 0) &&
         unmapped.length === 0 &&
         noExt.length === 0 &&
         r.businesses === entities &&
@@ -139,7 +122,11 @@ export async function runV4Phase1Gate(
   criteria.push({
     criterion:
       "Every engine signal (signal_values) and scout signal is in the one `signals` table, with market and lane; scout signals are untrusted",
-    status: pass(uncopied === 0 && r.engine_signals_copied > 0 && r.scout_signals_copied === 3),
+    status: pass(
+      uncopied === 0 &&
+        (!synthetic || r.engine_signals_copied > 0) &&
+        r.scout_signals_copied === scoutsPresent,
+    ),
     evidence: `${r.engine_signals_copied} engine signals and ${r.scout_signals_copied} scout signals copied; ${uncopied} left uncopied. The old tables stay until Phase 3 moves their readers.`,
   });
 
@@ -148,9 +135,10 @@ export async function runV4Phase1Gate(
   const map = await storage.portfolio.problems.map();
   criteria.push({
     criterion:
-      "The problem map is seeded from the 500 seed ideas (industry × function × category); every problem is sensed with no evidence (rule 23: seeds are guesses)",
+      "The problem map is seeded from every seed idea present (500 in the synthetic world; industry × function × category); every problem is sensed with no evidence (rule 23: seeds are guesses)",
     status: pass(
-      p.ideas === 500 &&
+      p.ideas === ideasPresent &&
+        (!synthetic || p.ideas === 500) &&
         map.reduce((a, c) => a + c.problems, 0) === p.problems &&
         (await storage.portfolio.problems.evidencedCount()) === 0,
     ),
@@ -257,4 +245,37 @@ export async function runV4Phase1Gate(
   });
 
   return { criteria };
+}
+
+/** The synthetic world the gate runs on by default: companies, facts, lead scores, signals, seed ideas. */
+async function buildSyntheticGateWorld(storage: SqlStorage, root: string, count: number) {
+  const world = await buildSyntheticWorld(storage, fakeModel(), { count });
+  // The lead-gen module, as Phase 2 runs it: engine signals (signal_values) and lead scores.
+  const fw = await parseFramework(
+    readFileSync(join(root, "brain/frameworks/lead_gen_sme_web.md"), "utf8"),
+  );
+  const moduleRun = await runModule(storage, world.ctx, fw, {
+    asOf: new Date().toISOString().slice(0, 10),
+  });
+  // Three scout signals, as the Ideas research agents write them (synthetic, from fetched content).
+  const someEntity = moduleRun.opportunities[0]?.entity_id ?? null;
+  for (const [i, v] of ["Electrician", "Office Manager", "Sales Executive"].entries())
+    await storage.scoutSignals.add({
+      signal_id: `gate_scout_${i}`,
+      field: "job_postings",
+      source_name: "company_website",
+      source_url: "https://site.example/careers",
+      lane: "open",
+      entity_id: someEntity,
+      signal_type: "hiring",
+      value: v,
+      taxonomy_node: "HR",
+      market_key: "smes",
+      market: { buyer: "SMEs", industry: null },
+      observed_at: new Date().toISOString(),
+      synthetic: true,
+    });
+  await importIdeas(storage, readFileSync(join(root, "brain/ideas/seed-500.csv"), "utf8"), {
+    by: "gate",
+  });
 }

@@ -1250,3 +1250,29 @@ Choices made while building:
   still use the two-value lane until Phase 2 wires the third lane through the query layer and tool
   registry (with x402 refusal tests).
 - **Gate:** `pnpm gate:v4 --phase 1` → `docs/gates/v4-phase1.md`, 10 of 10 on the synthetic world.
+
+## 2026-11-28 — Before v4 Phase 2 (Archie): bundle, CI and a pre-deploy rehearsal
+
+- **Build reports never ship in the Worker.** `scripts/gen-brain.ts` leaves out
+  `brain/build-reports/` (they quote simulator markers like "SYNTHETIC TRADING"). Locally the Vault
+  still reads them from disk. On the Worker the Vault shows the remaining 6 notes.
+- **CI tests what deploys.** Both `ci.yml` and `deploy.yml` run `pnpm gen:brain` before typecheck and
+  tests, so the simulator-isolation test checks the regenerated bundle, not the committed copy.
+  `tests/brain-bundle.test.ts` pins both.
+- **Pre-deploy rehearsal on a copy of production.** `pnpm cf:deploy` (the GitHub deploy and the
+  laptop fallback alike) runs `pnpm rehearse:prod` first. It:
+  - exports each production D1 database (`wrangler d1 export --remote`, read-only; Cloudflare's docs
+    say an export holds up other requests to that database while it runs);
+  - loads the exports into local SQLite;
+  - applies every pending migration, runs the v4 backfill and re-runs the v4 Phase 1 gate on the copy
+    (in an "existing data" mode: checks are 100% of what exists, and the lead count must equal the old
+    table's).
+
+  Any failure exits non-zero, so nothing migrates or publishes. The copy is deleted, and only counts
+  are printed. Database names are read from `wrangler.jsonc` at run time: the U2-gate guard that
+  production names appear only there still holds.
+- **Found while building it:** a D1 dump lists tables in any order, so it's loaded with foreign-key
+  checks off (as D1's import defers them). SQLite's own foreign-key check then runs on the copy and its
+  count is reported.
+- **Not done yet: the production backfill.** Deploys apply the v4 migrations (empty tables); filling
+  them in production is a separate step for Archie to decide (recommendation at the Phase 2 gate).

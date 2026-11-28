@@ -119,3 +119,62 @@ export async function openSqliteStorage(
     (path === ":memory:" ? memoryBlobStore() : fsBlobStore(join(dirname(path), "blobs")));
   return new SqlStorage(routedDriver({ core, facts, telemetry, local }), blobs);
 }
+
+/**
+ * Load a D1 export (`wrangler d1 export <db> --remote --output=<file>`) into a fresh local SQLite file,
+ * for rehearsing migrations on a copy of production. Refuses to overwrite an existing file. The D1-internal
+ * `_cf_KV` table is dropped if the dump contains it (Cloudflare's import/export guidance).
+ */
+export function loadSqlDump(
+  file: string,
+  sql: string,
+): { tables: number; foreign_key_violations: number } {
+  if (file === ":memory:" || existsSync(file))
+    throw new Error(`loadSqlDump writes a new file only; ${file} already exists`);
+  const db = new Database(file);
+  try {
+    // A dump lists tables in any order, so rows can arrive before the table they point to. Load with
+    // foreign-key checks off (as D1's import defers them), then run SQLite's own check on the result.
+    db.pragma("foreign_keys = OFF");
+    db.exec(sql.replace(/CREATE TABLE\s+_cf_KV\s*\([^;]*\)\s*(WITHOUT ROWID)?\s*;/gi, ""));
+    const n = db.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table'").get() as {
+      n: number;
+    };
+    const violations = db.prepare("PRAGMA foreign_key_check").all().length;
+    return { tables: n.n, foreign_key_violations: violations };
+  } finally {
+    db.close();
+  }
+}
+
+/** A plain SQL dump of a local SQLite file (schema + rows), in the shape a D1 export has. Tests only. */
+export function dumpSqlite(file: string): string {
+  const db = new Database(file, { readonly: true });
+  try {
+    const objs = db
+      .prepare(
+        "SELECT type, name, sql FROM sqlite_master WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' ORDER BY CASE type WHEN 'table' THEN 0 ELSE 1 END, name",
+      )
+      .all() as { type: string; name: string; sql: string }[];
+    const out = ["PRAGMA defer_foreign_keys=TRUE;"];
+    for (const o of objs.filter((x) => x.type === "table")) {
+      out.push(`${o.sql};`);
+      for (const r of db.prepare(`SELECT * FROM "${o.name}"`).all() as Record<string, unknown>[]) {
+        const cols = Object.keys(r);
+        const vals = cols.map((c) => {
+          const v = r[c];
+          if (v === null || v === undefined) return "NULL";
+          if (typeof v === "number" || typeof v === "bigint") return String(v);
+          return `'${String(v).replace(/'/g, "''")}'`;
+        });
+        out.push(
+          `INSERT INTO "${o.name}" (${cols.map((c) => `"${c}"`).join(",")}) VALUES(${vals.join(",")});`,
+        );
+      }
+    }
+    for (const o of objs.filter((x) => x.type !== "table")) out.push(`${o.sql};`);
+    return `${out.join("\n")}\n`;
+  } finally {
+    db.close();
+  }
+}

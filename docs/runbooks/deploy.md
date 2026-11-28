@@ -100,6 +100,22 @@ If the deploy step fails on Queues, Workflows or Durable Objects, check the acco
 
 ## What `pnpm cf:deploy` does
 
+**Rehearsal first (Archie, 2026-11-28).** Before anything deploys, `pnpm cf:deploy` runs
+`pnpm rehearse:prod`. It:
+1. exports each production database (`wrangler d1 export … --remote`). The export only reads, but it
+   holds up other requests to that database while it runs (seconds at today's size);
+2. loads the exports into local SQLite files on the runner, applies every pending migration, runs the
+   v4 backfill and re-runs the v4 Phase 1 gate on that copy;
+3. deletes the copy, which holds production data, and prints counts only.
+
+**If any check fails, the deploy stops there** and nothing is published or migrated. On GitHub the
+table also appears in the run's summary. The API token needs D1 read access, which it already has for
+migrations. To rehearse without exporting (testing), use `pnpm rehearse:prod --from <dir>` with
+`core.sql`, `facts.sql` and `telemetry.sql` in it.
+
+The backfill runs only on the copy. Production itself gets the new, empty v4 tables from the
+migrations; filling them in production is a separate step, to be decided at the v4 Phase 2 gate.
+
 **The data layer's resources (2026-11-26).** All are pinned in `wrangler.jsonc`, so a deploy creates
 nothing:
 - the D1 databases `agent-engine-facts` and `agent-engine-telemetry`;
@@ -114,7 +130,8 @@ The R2 bucket `agent-engine-files` exists (created 2026-11-26 21:06 UTC by deplo
 remotely); `0029_indexes` rebuilds two small tables WITHOUT ROWID, keeping their rows. Both still work
 with the previous Worker code, since migrations run first.
 
-To check: `/api/health` (behind Access) reports `databases: { core: 30, facts: 3, telemetry: 3 }`.
+To check: `/api/health` (behind Access) reports `databases: { core: 32, facts: 4, telemetry: 4 }` once the v4
+Phase 1 migrations are applied.
 
 **Turn on read replication (free, optional, once).** In the Cloudflare dashboard, go to Storage &
 databases → D1. For each of `agent-engine`, `agent-engine-facts` and `agent-engine-telemetry`, open
