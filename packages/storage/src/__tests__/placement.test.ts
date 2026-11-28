@@ -174,6 +174,8 @@ describe("data layer migrations run up, down and up again", () => {
     ["core", "0032_v4_portfolio.sql"],
     ["facts", "0004_v4_vault.sql"],
     ["telemetry", "0004_v4_audit.sql"],
+    ["facts", "0005_v4_lanes.sql"],
+    ["core", "0033_v4_lanes.sql"],
   ] as const)("%s %s", async (store, n) => {
     const all = loadMigrations(migrationsDirFor(store)).filter((m) => m.name <= n);
     const before = sqliteDriver(":memory:");

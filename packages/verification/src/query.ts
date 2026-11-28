@@ -2,8 +2,10 @@ import {
   type Caller,
   type Filter,
   type GetVerifiedFactsParams,
+  OPEN_ONLY_CALLERS,
   parseGetVerifiedFactsParams,
   RequestVerificationParams,
+  servableToCustomers,
   toMillis,
   type VerifiedFact,
 } from "@ae/contracts";
@@ -111,6 +113,9 @@ export async function getVerifiedFacts(
       );
     }
     if (!p.lanes.includes(fact.lane)) continue;
+    // Defence in depth (guardrail 1): a customer-facing caller never gets a fact that isn't open, even if
+    // a lane list upstream were ever wrong.
+    if (OPEN_ONLY_CALLERS.includes(p.caller) && !servableToCustomers(fact.lane)) continue;
     if (!REVIEW_CALLERS.includes(p.caller) && fact.status !== "verified") continue;
     if (p.minConfidence > 0 && (fact.status === "stale" || fact.confidence < p.minConfidence))
       continue;

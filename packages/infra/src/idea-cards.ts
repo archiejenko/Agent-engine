@@ -7,6 +7,7 @@ import {
 } from "@ae/config";
 import {
   type CardStatus,
+  combineLanes,
   type Figure,
   type FigureLabel,
   IdeaCard,
@@ -401,7 +402,7 @@ export async function buildCard(
     thesis: input.thesis,
     taxonomy_node: first.taxonomy_node,
     route: input.route,
-    lane: signals.some((s) => s.lane === "licensed") ? "licensed" : "open",
+    lane: combineLanes(signals.map((s) => s.lane)),
     regulated: field.regulated,
     legal_check: null,
     evidence: { fact_ids: factIds, signal_ids: signals.map((s) => s.signal_id), vault_notes: [] },

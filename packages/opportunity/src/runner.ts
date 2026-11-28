@@ -1,5 +1,6 @@
 import {
   combineLanes,
+  type Lane,
   type Opportunity,
   type TraceItem,
   toMillis,
@@ -50,7 +51,7 @@ export interface ScoreDetail {
   score: number;
   trace: TraceItem[];
   confidence: number;
-  lane: "open" | "licensed";
+  lane: Lane;
   evidence: number;
 }
 

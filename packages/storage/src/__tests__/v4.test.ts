@@ -140,3 +140,92 @@ describe("v4 Phase 1 storage", () => {
     expect(await s.opportunities.list({ limit: 5 })).toEqual([]);
   });
 });
+
+describe("v4 Phase 2: the third lane (facts 0005, core 0033 rebuild tables)", () => {
+  const upTo = async (store: "facts" | "core", before: string) => {
+    const db = sqliteDriver(":memory:");
+    await migrate(
+      db,
+      loadMigrations(migrationsDirFor(store)).filter((m) => m.name < before),
+    );
+    return db;
+  };
+
+  it("facts: keeps every claim, observation and fact; the append-only triggers survive; paid_own_use is accepted", async () => {
+    const db = await upTo("facts", "0005");
+    await db.run(
+      "INSERT INTO runs (run_id, kind, started_at, status) VALUES ('r1', 'ingest', ?, 'succeeded')",
+      [at],
+    );
+    await db.run(
+      `INSERT INTO claims (claim_id, entity_id, raw_source_id, field, value, source, source_tier, lane, method,
+         observed_at, published_at, fetched_at, run_id, inserted_at)
+       VALUES ('c1', '01234567', 'x', 'company_status', '"active"', 'companies_house', 1, 'open', 'api', ?, ?, ?, 'r1', ?)`,
+      [at, at, at, at],
+    );
+    await db.run(
+      "INSERT INTO claim_observations (claim_id, run_id, fetched_at) VALUES ('c1', 'r1', ?)",
+      [at],
+    );
+    await db.run(
+      `INSERT INTO verified_facts (entity_id, field, value, confidence, supporting_claims, conflicting_claims, lane,
+         valid_from, first_observed_at, last_verified_at, status, version)
+       VALUES ('01234567', 'company_status', '"active"', 0.9, '["c1"]', '[]', 'open', ?, ?, ?, 'verified', 1)`,
+      [at, at, at],
+    );
+    const n = loadMigrations(migrationsDirFor("facts")).find((m) => m.name.startsWith("0005"));
+    await migrate(
+      db,
+      loadMigrations(migrationsDirFor("facts")).filter((m) => m.name <= (n?.name ?? "")),
+    );
+    const count = async (t: string) =>
+      Number((await db.all<{ n: number }>(`SELECT COUNT(*) AS n FROM ${t}`))[0]?.n);
+    expect([
+      await count("claims"),
+      await count("claim_observations"),
+      await count("verified_facts"),
+    ]).toEqual([1, 1, 1]);
+    expect(await db.all("PRAGMA foreign_key_check")).toEqual([]);
+    await expect(db.run("UPDATE claims SET value = 'x' WHERE claim_id = 'c1'")).rejects.toThrow(
+      /append-only/,
+    );
+    await expect(db.run("DELETE FROM claims WHERE claim_id = 'c1'")).rejects.toThrow(/append-only/);
+    await db.run(
+      `INSERT INTO claims (claim_id, entity_id, raw_source_id, field, value, source, source_tier, lane, method,
+         observed_at, published_at, fetched_at, run_id, inserted_at)
+       VALUES ('c2', '01234567', 'y', 'contact_email', '"info@x.example"', 'vendor', 4, 'paid_own_use', 'api', ?, ?, ?, 'r1', ?)`,
+      [at, at, at, at],
+    );
+    await expect(
+      db.run(
+        `INSERT INTO claims (claim_id, entity_id, raw_source_id, field, value, source, source_tier, lane, method,
+           observed_at, published_at, fetched_at, run_id, inserted_at)
+         VALUES ('c3', '01234567', 'z', 'f', '1', 's', 4, 'bought', 'api', ?, ?, ?, 'r1', ?)`,
+        [at, at, at, at],
+      ),
+    ).rejects.toThrow(/CHECK/);
+  });
+
+  it("core: keeps every task and its approvals; the generated entity_ref still works", async () => {
+    const db = await upTo("core", "0033");
+    await db.run(
+      `INSERT INTO tasks (task_id, idempotency_key, playbook, playbook_version, revenue_path, source_ref, lane, autonomy,
+         status, budget_gbp, priority, created_at, updated_at)
+       VALUES ('t1', 'k1', 'sme_outreach', 1, 'lead_gen', 'opp:x:entity:01234567', 'open', 'L0', 'queued', 1, 'normal', ?, ?)`,
+      [at, at],
+    );
+    await db.run(
+      "INSERT INTO approvals (task_id, step_id, item_shown, decision, decided_at) VALUES ('t1', 's', 'x', 'approve', ?)",
+      [at],
+    );
+    await migrate(db, loadMigrations(migrationsDirFor("core")));
+    expect(await db.all("SELECT task_id, entity_ref FROM tasks")).toEqual([
+      { task_id: "t1", entity_ref: "01234567" },
+    ]);
+    expect(Number((await db.all<{ n: number }>("SELECT COUNT(*) AS n FROM approvals"))[0]?.n)).toBe(
+      1,
+    );
+    expect(await db.all("PRAGMA foreign_key_check")).toEqual([]);
+    await db.run("UPDATE tasks SET lane = 'paid_own_use' WHERE task_id = 't1'");
+  });
+});

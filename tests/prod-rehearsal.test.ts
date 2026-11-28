@@ -79,7 +79,9 @@ describe("pre-deploy rehearsal on a copy of production", () => {
     expect(r.ok).toBe(true);
     expect(r.leadsBefore).toBe(1);
     expect(r.criteria.find((c) => /cleanly/.test(c.criterion))?.evidence).toMatch(
-      /core migrations before 30, after 32/,
+      new RegExp(
+        `core migrations before 30, after ${loadMigrations(migrationsDirFor("core")).length}`,
+      ),
     );
     expect(r.criteria.some((c) => /3 entities → 3 businesses/.test(c.evidence))).toBe(true);
   });

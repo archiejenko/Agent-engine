@@ -1,3 +1,4 @@
+import type { Lane } from "@ae/contracts";
 import type { SqlDriver, SqlValue } from "./driver.ts";
 
 /**
@@ -14,7 +15,7 @@ export interface SignalRow {
   field: string;
   source_name: string;
   source_url: string;
-  lane: "open" | "licensed";
+  lane: Lane;
   entity_id: string | null;
   signal_type: string;
   value: number | boolean | string;

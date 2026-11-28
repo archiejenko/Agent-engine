@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { Lane } from "./common.ts";
 
 /** ONS local authority district code, e.g. E08000003 (Manchester). */
 export const LadCode = z.string().regex(/^[EWSN]\d{8}$/);
@@ -47,7 +48,7 @@ export const ConfidenceConfig = z.object({
       tier: z.number().int().min(1).max(5),
       upstream: z.string().min(1),
       continuous: z.boolean(),
-      lane: z.enum(["open", "licensed"]),
+      lane: Lane,
       description: z.string().min(1),
     }),
   ),

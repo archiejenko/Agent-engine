@@ -466,6 +466,8 @@ export async function compile(
     const i = info.get(n.id) as NodeInfo;
     if (lane === "licensed" && (i.external || i.servesCustomer))
       err("lane", n.id, "a licensed graph can't act externally or serve a customer");
+    if (lane === "paid_own_use" && i.servesCustomer)
+      err("lane", n.id, "a paid_own_use graph can't serve a customer (own outreach only)");
     for (const t of i.tools) {
       const lt = lib.tools.find((x) => x.ref === t);
       if (lt && !lt.allowed_lanes.includes(lane))

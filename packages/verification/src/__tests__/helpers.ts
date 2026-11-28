@@ -1,4 +1,4 @@
-import type { Claim } from "@ae/contracts";
+import type { Claim, Lane } from "@ae/contracts";
 import type { Storage } from "@ae/storage";
 import { openSqliteStorage } from "@ae/storage/sqlite";
 import { defaultContext, type VerificationContext } from "../context.ts";
@@ -47,7 +47,7 @@ export async function chClaim(
     fetched?: string;
     source?: string;
     tier?: number;
-    lane?: "open" | "licensed";
+    lane?: Lane;
   },
 ): Promise<Claim> {
   const entity = o.entity ?? "01234567";

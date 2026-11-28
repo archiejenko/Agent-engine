@@ -19,7 +19,14 @@ export const FieldName = z.string().regex(/^[a-z][a-z0-9_]*$/, "field names are 
 /** Slug used for sources, modules, signals, playbooks, tools. */
 export const Slug = z.string().regex(/^[a-z][a-z0-9_]*$/, "must be a snake_case slug");
 
-export const Lane = z.enum(["open", "licensed"]);
+/**
+ * Data lanes (v4 decision 1, 2026-11-27):
+ * - open: open data; may go anywhere, including x402 responses and customer reports;
+ * - paid_own_use: bought under terms that allow our own outreach; may feed our own sends, never an
+ *   x402 response or a customer report;
+ * - licensed: licensed data (CB Insights, Beauhurst: not connected); never leaves the building.
+ */
+export const Lane = z.enum(["open", "paid_own_use", "licensed"]);
 export type Lane = z.infer<typeof Lane>;
 
 /** 1 statutory filing · 2 regulator register · 3 company's own disclosure · 4 vendor estimate · 5 LLM extraction */
@@ -31,12 +38,21 @@ export type Method = z.infer<typeof Method>;
 export const Probability = z.number().min(0).max(1);
 export const Gbp = z.number().finite().nonnegative();
 
+/** Most restrictive first. */
+export const LANE_ORDER: readonly Lane[] = ["licensed", "paid_own_use", "open"];
+
 /**
- * Licence lane inheritance (guardrail 1): anything built from a licensed input is licensed.
+ * Lane inheritance (guardrail 1): anything built from inputs takes the most restrictive of their lanes.
+ * Licensed beats paid_own_use beats open.
  */
 export function combineLanes(lanes: readonly Lane[]): Lane {
-  return lanes.includes("licensed") ? "licensed" : "open";
+  return LANE_ORDER.find((l) => lanes.includes(l)) ?? "open";
 }
+
+/** May data in this lane be served to a customer (an x402 response, a human report)? Open only. */
+export const servableToCustomers = (lane: Lane) => lane === "open";
+/** May data in this lane feed our own external outreach (a send)? Open and paid_own_use. */
+export const usableForOwnOutreach = (lane: Lane) => lane !== "licensed";
 
 /** Milliseconds since epoch for an ISO date or datetime (dates are read as UTC midnight). */
 export function toMillis(iso: string): number {

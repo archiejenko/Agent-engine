@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { Lane } from "./common.ts";
 
 /**
  * v4 Phase 1 (PLAN.md §2.2): the vault's market-aware contracts. One canonical business ID across
@@ -72,13 +73,9 @@ export const regionsFor = (m: Market): readonly string[] => (m === "UK" ? UK_REG
 export const marketRegion = <T extends { market: Market; region?: string | null }>(v: T) =>
   v.region == null || regionsFor(v.market).includes(v.region);
 
-/**
- * Data lanes. `paid_own_use` (decision 1, 2026-11-27): bought under terms that allow our own outreach;
- * may feed our own sends, never an x402 response or a customer report. Facts still use the two-value
- * `Lane` until Phase 2 wires the third lane through the query layer and tool registry.
- */
-export const SourceLane = z.enum(["open", "paid_own_use", "licensed"]);
-export type SourceLane = z.infer<typeof SourceLane>;
+/** The data lane of a source or record: the same three lanes as facts (`Lane`, common.ts). */
+export const SourceLane = Lane;
+export type SourceLane = Lane;
 
 const UK_CH = /^gb-ch:[A-Z0-9]{8}$/;
 const US_ENTITY = /^us-[a-z]{2}:[A-Za-z0-9-]{1,40}$/;

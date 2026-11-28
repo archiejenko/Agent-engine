@@ -3,6 +3,7 @@ import {
   type FieldDefinition,
   FieldRegistry,
   IndustriesConfig,
+  Lane,
   PortfolioConfig,
   SourceDefinition,
   UniverseConfig,
@@ -682,7 +683,7 @@ export const IdeasConfig = z.object({
           .array(
             z.object({
               name: z.string().regex(/^[a-z][a-z0-9_]{1,40}$/),
-              lane: z.enum(["open", "licensed"]),
+              lane: Lane,
               reuse_allowed: z.boolean(),
             }),
           )
