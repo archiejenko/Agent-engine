@@ -1,5 +1,5 @@
-import { loadIdeaCategoriesConfig, loadIndustriesConfig, loadPortfolioConfig } from "@ae/config";
-import type { IndustriesConfig, Problem, SignalRow } from "@ae/contracts";
+import { loadIndustriesConfig, loadPortfolioConfig } from "@ae/config";
+import type { IndustriesConfig, SignalRow } from "@ae/contracts";
 import type { Storage } from "@ae/storage";
 
 /**

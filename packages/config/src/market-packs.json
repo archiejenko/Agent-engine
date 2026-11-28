@@ -1,0 +1,432 @@
+{
+  "_note": "v4 Phase 2 (PLAN.md \u00a76.2): market compliance packs. Each rule is a deterministic, registered check (packages/guardrails/src/comply.ts) with a pass and a fail test. Wording follows PLAN.md \u00a76.2 as Archie approved it; checked_against_source stays false until each rule is checked against its source page (the build session couldn't reach ftc.gov or ico.org.uk on 2026-11-28). The legal check is cutover Stage 0, before any real send. Sending domains are empty until bought (PLAN.md \u00a79). Agents read this file; they never write it (rule 14).",
+  "version": 1,
+  "rules": [
+    {
+      "rule_id": "uk.suppression",
+      "version": 1,
+      "market": "UK",
+      "region": null,
+      "channel_id": "cold_email",
+      "check_fn": "suppression_clear",
+      "params": {},
+      "summary": "Never send to an address, domain or business on the suppression list (opt-outs, complaints, bounces).",
+      "source_url": "https://github.com/archiejenko/agent-engine/blob/main/PLAN.md",
+      "checked_against_source": false,
+      "checked_at": null,
+      "effective_from": "2026-11-28"
+    },
+    {
+      "rule_id": "uk.lane",
+      "version": 1,
+      "market": "UK",
+      "region": null,
+      "channel_id": "cold_email",
+      "check_fn": "lane_allows_outreach",
+      "params": {},
+      "summary": "Licensed data never feeds a send; open and paid_own_use data may feed our own outreach.",
+      "source_url": "https://github.com/archiejenko/agent-engine/blob/main/PLAN.md",
+      "checked_against_source": false,
+      "checked_at": null,
+      "effective_from": "2026-11-28"
+    },
+    {
+      "rule_id": "uk.channel",
+      "version": 1,
+      "market": "UK",
+      "region": null,
+      "channel_id": "cold_email",
+      "check_fn": "channel_allowed",
+      "params": {
+        "allowed": ["cold_email"]
+      },
+      "summary": "Only registered channels: no AI voice calls and no SMS in either market (TCPA written consent in the US; PECR in the UK).",
+      "source_url": "https://github.com/archiejenko/agent-engine/blob/main/PLAN.md",
+      "checked_against_source": false,
+      "checked_at": null,
+      "effective_from": "2026-11-28"
+    },
+    {
+      "rule_id": "uk.contact_source",
+      "version": 1,
+      "market": "UK",
+      "region": null,
+      "channel_id": "cold_email",
+      "check_fn": "contact_source_registered",
+      "params": {},
+      "summary": "Every contact comes from a registered source with provenance; never harvested or scraped lists.",
+      "source_url": "https://ico.org.uk/for-organisations/direct-marketing-and-privacy-and-electronic-communications/guide-to-pecr/electronic-and-telephone-marketing/electronic-mail-marketing/",
+      "checked_against_source": false,
+      "checked_at": null,
+      "effective_from": "2026-11-28"
+    },
+    {
+      "rule_id": "uk.truthful",
+      "version": 1,
+      "market": "UK",
+      "region": null,
+      "channel_id": "cold_email",
+      "check_fn": "truthful_labelling",
+      "params": {
+        "forbidden": [
+          "survey",
+          "research study",
+          "quick favour",
+          "personal note",
+          "not a sales",
+          "this isn't marketing",
+          "this is not marketing"
+        ]
+      },
+      "summary": "A commercial approach says so: it never poses as a survey, research or a personal note (rule 15).",
+      "source_url": "https://ico.org.uk/for-organisations/direct-marketing-and-privacy-and-electronic-communications/guide-to-pecr/electronic-and-telephone-marketing/electronic-mail-marketing/",
+      "checked_against_source": false,
+      "checked_at": null,
+      "effective_from": "2026-11-28"
+    },
+    {
+      "rule_id": "uk.opt_out",
+      "version": 1,
+      "market": "UK",
+      "region": null,
+      "channel_id": "cold_email",
+      "check_fn": "opt_out_present",
+      "params": {
+        "patterns": [
+          "unsubscribe",
+          "opt out",
+          "opt-out",
+          "no more emails",
+          "reply stop",
+          "reply \"stop\""
+        ]
+      },
+      "summary": "Every email gives a clear, working way to opt out.",
+      "source_url": "https://ico.org.uk/for-organisations/direct-marketing-and-privacy-and-electronic-communications/guide-to-pecr/electronic-and-telephone-marketing/electronic-mail-marketing/",
+      "checked_against_source": false,
+      "checked_at": null,
+      "effective_from": "2026-11-28"
+    },
+    {
+      "rule_id": "us.suppression",
+      "version": 1,
+      "market": "US",
+      "region": null,
+      "channel_id": "cold_email",
+      "check_fn": "suppression_clear",
+      "params": {},
+      "summary": "Never send to an address, domain or business on the suppression list (opt-outs, complaints, bounces).",
+      "source_url": "https://github.com/archiejenko/agent-engine/blob/main/PLAN.md",
+      "checked_against_source": false,
+      "checked_at": null,
+      "effective_from": "2026-11-28"
+    },
+    {
+      "rule_id": "us.lane",
+      "version": 1,
+      "market": "US",
+      "region": null,
+      "channel_id": "cold_email",
+      "check_fn": "lane_allows_outreach",
+      "params": {},
+      "summary": "Licensed data never feeds a send; open and paid_own_use data may feed our own outreach.",
+      "source_url": "https://github.com/archiejenko/agent-engine/blob/main/PLAN.md",
+      "checked_against_source": false,
+      "checked_at": null,
+      "effective_from": "2026-11-28"
+    },
+    {
+      "rule_id": "us.channel",
+      "version": 1,
+      "market": "US",
+      "region": null,
+      "channel_id": "cold_email",
+      "check_fn": "channel_allowed",
+      "params": {
+        "allowed": ["cold_email"]
+      },
+      "summary": "Only registered channels: no AI voice calls and no SMS in either market (TCPA written consent in the US; PECR in the UK).",
+      "source_url": "https://github.com/archiejenko/agent-engine/blob/main/PLAN.md",
+      "checked_against_source": false,
+      "checked_at": null,
+      "effective_from": "2026-11-28"
+    },
+    {
+      "rule_id": "us.contact_source",
+      "version": 1,
+      "market": "US",
+      "region": null,
+      "channel_id": "cold_email",
+      "check_fn": "contact_source_registered",
+      "params": {},
+      "summary": "Every contact comes from a registered source with provenance; never harvested or scraped lists.",
+      "source_url": "https://www.ftc.gov/business-guidance/resources/can-spam-act-compliance-guide-business",
+      "checked_against_source": false,
+      "checked_at": null,
+      "effective_from": "2026-11-28"
+    },
+    {
+      "rule_id": "us.truthful",
+      "version": 1,
+      "market": "US",
+      "region": null,
+      "channel_id": "cold_email",
+      "check_fn": "truthful_labelling",
+      "params": {
+        "forbidden": [
+          "survey",
+          "research study",
+          "quick favour",
+          "personal note",
+          "not a sales",
+          "this isn't marketing",
+          "this is not marketing"
+        ]
+      },
+      "summary": "A commercial approach says so: it never poses as a survey, research or a personal note (rule 15).",
+      "source_url": "https://www.ftc.gov/business-guidance/resources/can-spam-act-compliance-guide-business",
+      "checked_against_source": false,
+      "checked_at": null,
+      "effective_from": "2026-11-28"
+    },
+    {
+      "rule_id": "us.opt_out",
+      "version": 1,
+      "market": "US",
+      "region": null,
+      "channel_id": "cold_email",
+      "check_fn": "opt_out_present",
+      "params": {
+        "patterns": [
+          "unsubscribe",
+          "opt out",
+          "opt-out",
+          "no more emails",
+          "reply stop",
+          "reply \"stop\""
+        ]
+      },
+      "summary": "Every email gives a clear, working way to opt out.",
+      "source_url": "https://www.ftc.gov/business-guidance/resources/can-spam-act-compliance-guide-business",
+      "checked_against_source": false,
+      "checked_at": null,
+      "effective_from": "2026-11-28"
+    },
+    {
+      "rule_id": "uk.recipient_type_known",
+      "version": 1,
+      "market": "UK",
+      "region": null,
+      "channel_id": "cold_email",
+      "check_fn": "uk_recipient_type_known",
+      "params": {},
+      "summary": "Block the send when the recipient type is unknown (sole traders and some partnerships count as individuals).",
+      "source_url": "https://ico.org.uk/for-organisations/direct-marketing-and-privacy-and-electronic-communications/business-to-business-marketing/",
+      "checked_against_source": false,
+      "checked_at": null,
+      "effective_from": "2026-11-28"
+    },
+    {
+      "rule_id": "uk.corporate_only",
+      "version": 1,
+      "market": "UK",
+      "region": null,
+      "channel_id": "cold_email",
+      "check_fn": "uk_corporate_subscriber_only",
+      "params": {},
+      "summary": "Email only corporate subscribers without consent; sole traders and partnerships need prior consent, which we don't collect.",
+      "source_url": "https://ico.org.uk/for-organisations/direct-marketing-and-privacy-and-electronic-communications/business-to-business-marketing/",
+      "checked_against_source": false,
+      "checked_at": null,
+      "effective_from": "2026-11-28"
+    },
+    {
+      "rule_id": "uk.corporate_evidence",
+      "version": 1,
+      "market": "UK",
+      "region": null,
+      "channel_id": "cold_email",
+      "check_fn": "uk_corporate_evidence",
+      "params": {
+        "company_types": ["ltd", "plc", "llp", "private-limited-guarant-nsc", "private-unlimited"]
+      },
+      "summary": "The recipient's business is a limited company (ltd/plc/llp) matched to Companies House.",
+      "source_url": "https://ico.org.uk/for-organisations/direct-marketing-and-privacy-and-electronic-communications/business-to-business-marketing/",
+      "checked_against_source": false,
+      "checked_at": null,
+      "effective_from": "2026-11-28"
+    },
+    {
+      "rule_id": "uk.sender_identified",
+      "version": 1,
+      "market": "UK",
+      "region": null,
+      "channel_id": "cold_email",
+      "check_fn": "uk_sender_identified",
+      "params": {},
+      "summary": "The sender is identified: a sender name and an address on our own sending domain.",
+      "source_url": "https://ico.org.uk/for-organisations/direct-marketing-and-privacy-and-electronic-communications/guide-to-pecr/electronic-and-telephone-marketing/electronic-mail-marketing/",
+      "checked_against_source": false,
+      "checked_at": null,
+      "effective_from": "2026-11-28"
+    },
+    {
+      "rule_id": "uk.trading_disclosures",
+      "version": 1,
+      "market": "UK",
+      "region": null,
+      "channel_id": "cold_email",
+      "check_fn": "uk_trading_disclosures",
+      "params": {},
+      "summary": "Company emails carry the registered name, company number and registered office (Companies Act trading disclosures).",
+      "source_url": "https://www.gov.uk/government/publications/trading-disclosures",
+      "checked_against_source": false,
+      "checked_at": null,
+      "effective_from": "2026-11-28"
+    },
+    {
+      "rule_id": "uk.cooldown",
+      "version": 1,
+      "market": "UK",
+      "region": null,
+      "channel_id": "cold_email",
+      "check_fn": "uk_cooldown",
+      "params": {},
+      "summary": "No second approach to the same business within the cooldown (90 days, guardrails.json).",
+      "source_url": "https://github.com/archiejenko/agent-engine/blob/main/PLAN.md",
+      "checked_against_source": false,
+      "checked_at": null,
+      "effective_from": "2026-11-28"
+    },
+    {
+      "rule_id": "us.postal_address",
+      "version": 1,
+      "market": "US",
+      "region": null,
+      "channel_id": "cold_email",
+      "check_fn": "us_postal_address",
+      "params": {},
+      "summary": "Every email includes our valid physical postal address.",
+      "source_url": "https://www.ftc.gov/business-guidance/resources/can-spam-act-compliance-guide-business",
+      "checked_against_source": false,
+      "checked_at": null,
+      "effective_from": "2026-11-28"
+    },
+    {
+      "rule_id": "us.header_accurate",
+      "version": 1,
+      "market": "US",
+      "region": null,
+      "channel_id": "cold_email",
+      "check_fn": "us_header_accurate",
+      "params": {},
+      "summary": "From and Reply-To are accurate: both on our own sending domain.",
+      "source_url": "https://www.ftc.gov/business-guidance/resources/can-spam-act-compliance-guide-business",
+      "checked_against_source": false,
+      "checked_at": null,
+      "effective_from": "2026-11-28"
+    },
+    {
+      "rule_id": "us.subject_honest",
+      "version": 1,
+      "market": "US",
+      "region": null,
+      "channel_id": "cold_email",
+      "check_fn": "us_subject_not_deceptive",
+      "params": {},
+      "summary": "The subject isn't deceptive: no fake 'Re:' or 'Fwd:' on a first email.",
+      "source_url": "https://www.ftc.gov/business-guidance/resources/can-spam-act-compliance-guide-business",
+      "checked_against_source": false,
+      "checked_at": null,
+      "effective_from": "2026-11-28"
+    },
+    {
+      "rule_id": "us.ad_identified",
+      "version": 1,
+      "market": "US",
+      "region": null,
+      "channel_id": "cold_email",
+      "check_fn": "us_ad_identified",
+      "params": {
+        "phrases": ["this is a commercial message", "advertisement"]
+      },
+      "summary": "The email is clearly identified as an advertisement.",
+      "source_url": "https://www.ftc.gov/business-guidance/resources/can-spam-act-compliance-guide-business",
+      "checked_against_source": false,
+      "checked_at": null,
+      "effective_from": "2026-11-28"
+    }
+  ],
+  "packs": [
+    {
+      "pack_id": "uk",
+      "version": 1,
+      "market": "UK",
+      "region": null,
+      "sources": [
+        "companies_house",
+        "companies_house_bulk",
+        "companies_house_accounts",
+        "ons_postcode_directory",
+        "company_website",
+        "the_gazette",
+        "find_a_tender",
+        "contracts_finder",
+        "planning_data"
+      ],
+      "compliance_rule_ids": [
+        "uk.suppression",
+        "uk.lane",
+        "uk.channel",
+        "uk.contact_source",
+        "uk.truthful",
+        "uk.opt_out",
+        "uk.recipient_type_known",
+        "uk.corporate_only",
+        "uk.corporate_evidence",
+        "uk.sender_identified",
+        "uk.trading_disclosures",
+        "uk.cooldown"
+      ],
+      "send_windows": {
+        "timezone": "Europe/London",
+        "days": [1, 2, 3, 4, 5],
+        "start": "09:00",
+        "end": "17:00"
+      },
+      "sending_domains": [],
+      "locale": "en-GB",
+      "currency": "GBP",
+      "status": "draft"
+    },
+    {
+      "pack_id": "us",
+      "version": 1,
+      "market": "US",
+      "region": null,
+      "sources": ["google_places_us"],
+      "compliance_rule_ids": [
+        "us.suppression",
+        "us.lane",
+        "us.channel",
+        "us.contact_source",
+        "us.truthful",
+        "us.opt_out",
+        "us.postal_address",
+        "us.header_accurate",
+        "us.subject_honest",
+        "us.ad_identified"
+      ],
+      "send_windows": {
+        "timezone": "America/New_York",
+        "days": [1, 2, 3, 4, 5],
+        "start": "09:00",
+        "end": "17:00"
+      },
+      "sending_domains": [],
+      "locale": "en-US",
+      "currency": "USD",
+      "status": "draft"
+    }
+  ]
+}

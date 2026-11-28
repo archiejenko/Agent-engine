@@ -230,6 +230,7 @@ export class SqlStorage implements Storage {
   declare vault: Storage["vault"];
   declare portfolio: Storage["portfolio"];
   declare auditLog: Storage["auditLog"];
+  declare guardrails: Storage["guardrails"];
   declare scoutSignals: Storage["scoutSignals"];
   declare ideaCards: Storage["ideaCards"];
   declare ideaThread: Storage["ideaThread"];

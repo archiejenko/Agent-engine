@@ -1,0 +1,21 @@
+{
+  "name": "@ae/guardrails",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./fixtures": "./src/fixtures.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@ae/config": "workspace:*",
+    "@ae/contracts": "workspace:*",
+    "@ae/storage": "workspace:*"
+  },
+  "devDependencies": {
+    "@ae/infra": "workspace:*"
+  }
+}

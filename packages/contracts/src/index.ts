@@ -4,6 +4,7 @@ export * from "./config.ts";
 export * from "./evidence.ts";
 export * from "./fact.ts";
 export * from "./graph.ts";
+export * from "./guardrails.ts";
 export * from "./ideas.ts";
 export * from "./infra.ts";
 export * from "./layout.ts";

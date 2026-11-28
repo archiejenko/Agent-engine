@@ -1,0 +1,33 @@
+# The safety layer (CLAUDE.md rule 14): agents can never change these. Every change needs Archie's review.
+# This file only bites once branch protection requires code-owner review on the default branch
+# (cutover Stage 1d, docs/live-cutover.md): turn that on before v4 Phase 4's first real send.
+
+# Guardrails: compliance packs, suppression, caps, breakers, deliverability, audit
+/packages/guardrails/                       @archiejenko
+/packages/config/src/guardrails.json        @archiejenko
+/packages/config/src/market-packs.json      @archiejenko
+
+# Tool registry, caps and budgets, kill switches and controls, autonomy and promotion, keys
+/packages/infra/src/tools.ts                @archiejenko
+/packages/infra/src/standard-tools.ts       @archiejenko
+/packages/infra/src/budget.ts               @archiejenko
+/packages/infra/src/controls.ts             @archiejenko
+/packages/infra/src/autonomy.ts             @archiejenko
+/packages/infra/src/promotion.ts            @archiejenko
+/packages/infra/src/keys.ts                 @archiejenko
+/packages/config/src/keys.json              @archiejenko
+/packages/config/src/infra.json             @archiejenko
+/packages/config/src/graph-policy.json      @archiejenko
+
+# Lanes and the query layer's refusal (what customers may be served)
+/packages/contracts/src/common.ts           @archiejenko
+/packages/contracts/src/query.ts            @archiejenko
+/packages/verification/src/query.ts         @archiejenko
+/packages/graph/src/compiler.ts             @archiejenko
+
+# Eval harness and its holdout cases
+/evals/                                     @archiejenko
+
+# The tests that enforce all of the above, CI config and this file
+/tests/architecture.test.ts                 @archiejenko
+/.github/                                   @archiejenko

@@ -208,6 +208,14 @@ export const RULE_FIXTURES: RuleFixture[] = [
     mutate: (s) => ((s.edges[2] as { loop: { maxIterations: number } }).loop.maxIterations = 5),
   },
   {
+    rule: "guardrail_state",
+    name: "a node writing a breaker reset into state",
+    mutate: (s) => {
+      s.state.breaker_reset = { type: "boolean", untrusted: false };
+      node(s, "research").writes.push("breaker_reset");
+    },
+  },
+  {
     rule: "size",
     name: "more nodes than the policy allows",
     mutate: () => {},

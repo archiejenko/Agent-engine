@@ -1,0 +1,171 @@
+import { loadGuardrailsConfig, loadMarketPacksConfig } from "@ae/config";
+import {
+  type CheckFn,
+  type ComplianceRuleDef,
+  type GuardrailsConfig,
+  type Lane,
+  type Market,
+  type MarketPacksConfig,
+  usableForOwnOutreach,
+} from "@ae/contracts";
+
+/**
+ * comply@1 (PLAN.md §3, §6.2): deterministic, no model. Every send passes every rule in its market's pack
+ * or it doesn't go. Rules are config (market-packs.json); the checks they name are the functions below.
+ * Unknown means no: a missing fact blocks the send, it never allows it.
+ */
+
+export interface ComplyInput {
+  market: Market;
+  channel_id: string;
+  lane: Lane;
+  recipient: {
+    email: string;
+    recipient_type: "corporate" | "sole_trader" | "partnership" | "unknown";
+    company_type: string | null;
+    /** The business is matched to its Companies House record (UK). */
+    ch_matched: boolean;
+  };
+  contact_source: { source_id: string; registered: boolean; harvested: boolean };
+  message: {
+    from_name: string;
+    from_address: string;
+    reply_to: string | null;
+    subject: string;
+    body: string;
+    /** First email to this recipient (not a follow-up in a real thread). */
+    first_touch: boolean;
+  };
+  sender: {
+    /** Registered name, number and office (UK trading disclosures). */
+    legal_line: string;
+    postal_address: string | null;
+    sending_domain: string;
+  };
+  /** From the suppression check (address, domain, business). */
+  suppressed: boolean;
+  last_contact_at: string | null;
+  now: string;
+}
+
+export interface RuleResult {
+  rule_id: string;
+  check_fn: CheckFn;
+  ok: boolean;
+  reason: string | null;
+}
+
+export interface ComplyResult {
+  allow: boolean;
+  pack: string;
+  results: RuleResult[];
+  blocked_by: string[];
+  basis: "corporate_b2b" | null;
+}
+
+type Check = (
+  i: ComplyInput,
+  params: Record<string, unknown>,
+  g: GuardrailsConfig,
+) => string | null;
+const lc = (s: string) => s.toLowerCase();
+const domainOf = (e: string) => lc(e.split("@")[1] ?? "");
+const words = (p: Record<string, unknown>, k: string) => (p[k] as string[] | undefined) ?? [];
+const includesAny = (text: string, list: string[]) => list.some((w) => lc(text).includes(lc(w)));
+
+/** Each check returns null when it passes, or the reason it blocks. */
+export const CHECKS: Record<CheckFn, Check> = {
+  suppression_clear: (i) => (i.suppressed ? "recipient is on the suppression list" : null),
+  lane_allows_outreach: (i) =>
+    usableForOwnOutreach(i.lane) ? null : `data in the ${i.lane} lane can't feed a send`,
+  channel_allowed: (i, p) =>
+    words(p, "allowed").includes(i.channel_id) ? null : `channel ${i.channel_id} isn't allowed`,
+  contact_source_registered: (i) =>
+    !i.contact_source.registered
+      ? `contact source ${i.contact_source.source_id} isn't registered`
+      : i.contact_source.harvested
+        ? "contact was harvested"
+        : null,
+  truthful_labelling: (i, p) =>
+    includesAny(`${i.message.subject}\n${i.message.body}`, words(p, "forbidden"))
+      ? "poses as something other than a commercial approach"
+      : null,
+  opt_out_present: (i, p) =>
+    includesAny(i.message.body, words(p, "patterns")) ? null : "no way to opt out",
+  uk_recipient_type_known: (i) =>
+    i.recipient.recipient_type === "unknown" ? "recipient type unknown" : null,
+  uk_corporate_subscriber_only: (i) =>
+    i.recipient.recipient_type === "corporate"
+      ? null
+      : `${i.recipient.recipient_type} needs prior consent, which we don't hold`,
+  uk_corporate_evidence: (i, p) =>
+    !i.recipient.ch_matched
+      ? "not matched to Companies House"
+      : !words(p, "company_types").includes(lc(i.recipient.company_type ?? ""))
+        ? `company type ${i.recipient.company_type ?? "unknown"} isn't a limited company`
+        : null,
+  uk_sender_identified: (i) =>
+    i.message.from_name.trim() === ""
+      ? "no sender name"
+      : domainOf(i.message.from_address) !== lc(i.sender.sending_domain)
+        ? "from address isn't on our sending domain"
+        : null,
+  uk_trading_disclosures: (i) =>
+    i.sender.legal_line.trim() !== "" && i.message.body.includes(i.sender.legal_line)
+      ? null
+      : "trading disclosures missing",
+  uk_cooldown: (i, _p, g) => {
+    if (!i.last_contact_at) return null;
+    const days = (Date.parse(i.now) - Date.parse(i.last_contact_at)) / 86_400_000;
+    return days >= g.cooldown_days
+      ? null
+      : `contacted ${Math.floor(days)} days ago (cooldown ${g.cooldown_days})`;
+  },
+  us_postal_address: (i) =>
+    i.sender.postal_address && i.message.body.includes(i.sender.postal_address)
+      ? null
+      : "no valid physical postal address in the email",
+  us_header_accurate: (i) =>
+    domainOf(i.message.from_address) !== lc(i.sender.sending_domain)
+      ? "From isn't on our sending domain"
+      : i.message.reply_to && domainOf(i.message.reply_to) !== lc(i.sender.sending_domain)
+        ? "Reply-To isn't on our sending domain"
+        : null,
+  us_subject_not_deceptive: (i) =>
+    i.message.first_touch && /^\s*(re|fwd?)\s*:/i.test(i.message.subject)
+      ? "a first email can't pretend to be a reply or forward"
+      : null,
+  us_ad_identified: (i, p) =>
+    includesAny(i.message.body, words(p, "phrases")) ? null : "not identified as an advertisement",
+};
+
+export function packFor(market: Market, cfg: MarketPacksConfig = loadMarketPacksConfig()) {
+  const pack = cfg.packs.find((p) => p.market === market && p.region === null);
+  if (!pack) throw new Error(`no market pack for ${market}`);
+  const rules = pack.compliance_rule_ids.map(
+    (id) => cfg.rules.find((r) => r.rule_id === id) as ComplianceRuleDef,
+  );
+  return { pack, rules, ref: `${pack.pack_id}@${pack.version}` };
+}
+
+export function comply(
+  input: ComplyInput,
+  o: { packs?: MarketPacksConfig; guardrails?: GuardrailsConfig } = {},
+): ComplyResult {
+  const g = o.guardrails ?? loadGuardrailsConfig();
+  const { rules, ref } = packFor(input.market, o.packs);
+  const results: RuleResult[] = rules
+    .filter((r) => r.channel_id === input.channel_id || r.check_fn === "channel_allowed")
+    .map((r) => {
+      let reason: string | null;
+      try {
+        reason = CHECKS[r.check_fn](input, r.params, g);
+      } catch (e) {
+        reason = `check failed: ${(e as Error).message}`; // fail closed
+      }
+      return { rule_id: r.rule_id, check_fn: r.check_fn, ok: reason === null, reason };
+    });
+  const blocked_by = results.filter((r) => !r.ok).map((r) => r.rule_id);
+  const allow = blocked_by.length === 0 && results.length > 0;
+  return { allow, pack: ref, results, blocked_by, basis: allow ? "corporate_b2b" : null };
+}

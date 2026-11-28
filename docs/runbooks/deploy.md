@@ -130,7 +130,7 @@ The R2 bucket `agent-engine-files` exists (created 2026-11-26 21:06 UTC by deplo
 remotely); `0029_indexes` rebuilds two small tables WITHOUT ROWID, keeping their rows. Both still work
 with the previous Worker code, since migrations run first.
 
-To check: `/api/health` (behind Access) reports `databases: { core: 33, facts: 5, telemetry: 4 }` once the v4
+To check: `/api/health` (behind Access) reports `databases: { core: 34, facts: 5, telemetry: 4 }` once the v4
 Phase 1 and 2 migrations are applied.
 
 **Turn on read replication (free, optional, once).** In the Cloudflare dashboard, go to Storage &

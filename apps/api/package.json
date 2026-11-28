@@ -14,6 +14,8 @@
     "@ae/agent-runner": "workspace:*",
     "@ae/config": "workspace:*",
     "@ae/contracts": "workspace:*",
+    "@ae/graph": "workspace:*",
+    "@ae/guardrails": "workspace:*",
     "@ae/infra": "workspace:*",
     "@ae/opportunity": "workspace:*",
     "@ae/products": "workspace:*",
@@ -26,8 +28,7 @@
     "hono": "4.13.16",
     "jose": "6.2.15",
     "pdf-lib": "1.17.1",
-    "zod": "4.6.7",
-    "@ae/graph": "workspace:*"
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "wrangler": "4.158.0"

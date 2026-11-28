@@ -159,7 +159,18 @@ export function dumpSqlite(file: string): string {
     const out = ["PRAGMA defer_foreign_keys=TRUE;"];
     for (const o of objs.filter((x) => x.type === "table")) {
       out.push(`${o.sql};`);
-      for (const r of db.prepare(`SELECT * FROM "${o.name}"`).all() as Record<string, unknown>[]) {
+      // Generated columns are computed, never stored or inserted (sqlite3 .dump leaves them out too).
+      const stored = (
+        db
+          .prepare(`SELECT name FROM pragma_table_xinfo('${o.name}') WHERE hidden NOT IN (2, 3)`)
+          .all() as {
+          name: string;
+        }[]
+      ).map((c) => `"${c.name}"`);
+      for (const r of db.prepare(`SELECT ${stored.join(", ")} FROM "${o.name}"`).all() as Record<
+        string,
+        unknown
+      >[]) {
         const cols = Object.keys(r);
         const vals = cols.map((c) => {
           const v = r[c];

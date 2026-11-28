@@ -1276,3 +1276,47 @@ Choices made while building:
   count is reported.
 - **Not done yet: the production backfill.** Deploys apply the v4 migrations (empty tables); filling
   them in production is a separate step for Archie to decide (recommendation at the Phase 2 gate).
+
+## 2026-11-28 — v4 Phase 2: the guardrail layer (built; gate 17/17, waiting for Archie)
+
+- **The third lane, end to end.** `Lane` is `open | paid_own_use | licensed`, and facts take the most
+  restrictive lane of their claims.
+  - A paid claim agreeing with an open one still makes the fact `paid_own_use`. That's deliberately
+    cautious: the field is dropped from x402.
+  - facts `0005` and core `0033` rebuild the eight tables whose CHECK named two lanes, keeping rows, child
+    rows, indexes, append-only triggers and the generated `entity_ref`. Foreign-key checks are deferred,
+    per Cloudflare's D1 guidance (no table here cascades).
+  - x402 and the human check are refused for any non-open lane, and the query layer also drops any
+    non-open fact for them.
+  - A `paid_own_use` task or graph may act externally (our own outreach) but never serve a customer, and
+    a tool can't even be declared `serves_customer` with that lane.
+  - `apps/api/src/gates/v4-paid-lane.ts` proves it end to end, through the paid x402 HTTP route.
+- **`packages/guardrails`** (deterministic, no model, read-only to agents):
+  - `comply@1` with packs `uk@1` (12 rules) and `us@1` (10 rules) in `market-packs.json`. Each rule
+    has a pass and a fail test, and unknown means no.
+  - scoped suppression (address, domain, entity, business) that only grows: there is no remove anywhere;
+  - opportunity, day and stage caps as budget-book scopes;
+  - inbox warm-up limits (10 a day, doubling weekly while healthy, capped at 40);
+  - seven circuit breakers as a pure function over events. A trip pauses its target, records a
+    `breaker_trips` row (core `0034`), writes the audit log and opens one decision whose safe default is
+    "stay paused";
+  - `checkSend`: every send check reads the suppression list itself and writes one audit entry with the
+    recipient hashed and the guardrail bundle hash.
+- **Compliance wording isn't checked against source yet.** `www.ftc.gov` and `ico.org.uk` were added to
+  the environment's allowlist (Archie approved), but this session's fetch tool still couldn't resolve
+  them, and a direct fetch was refused by the session's permission settings. The rules follow
+  PLAN.md §6.2 as approved; each says `checked_against_source: false`. The legal check stays cutover
+  Stage 0, before any real send.
+- **Immutability.**
+  - The rule-14 architecture test now covers guardrail writes (inbox limits, packs, breaker trips,
+    source health, opportunity status). The gate proves it bites by planting a write and seeing CI fail.
+  - Compiler rule 17 (`guardrail_state`) refuses any graph holding or writing guardrail state.
+  - `.github/CODEOWNERS` covers the safety layer. It only bites once branch protection requires
+    code-owner review (cutover Stage 1d): turn that on before Phase 4's first send.
+- **Departures from the plan:**
+  - The existing UK outreach checks in `packages/infra/src/outreach.ts` stay where they are and still
+    guard `sme_outreach`. The new `comply@1` is what the v4 send node (Phase 3) will call. Moving the old
+    checks without a new send path to test against would risk the working one.
+  - Breaker "resume" is a decision option; acting on it lands with the send node in Phase 3/4.
+- **Found while building:** a SQL dump must leave out generated columns (SQLite's own `.dump` does). If
+  D1's export ever includes them, the rehearsal fails and the deploy stops (fail-safe).

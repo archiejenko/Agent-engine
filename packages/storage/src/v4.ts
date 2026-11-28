@@ -568,6 +568,13 @@ export function v4Storage(db: SqlDriver, bodies: Bodies) {
           } as unknown as Record<string, SqlValue>);
           await db.run(st.sql, st.params);
         },
+        /** Status only (a breaker pausing it, Archie approving it). The config never changes in place. */
+        setStatus: async (id: string, version: number, status: OpportunityRow["status"]) => {
+          await db.run(
+            "UPDATE opportunities SET status = ?, updated_at = ? WHERE opportunity_id = ? AND version = ?",
+            [status, now(), id, version],
+          );
+        },
         get: async (id: string, version?: number): Promise<OpportunityRow | null> => {
           const [r] = version
             ? await db.all("SELECT * FROM opportunities WHERE opportunity_id = ? AND version = ?", [
@@ -580,6 +587,198 @@ export function v4Storage(db: SqlDriver, bodies: Bodies) {
               );
           return r ? opportunityRow(r) : null;
         },
+      },
+    },
+
+    guardrails: {
+      /**
+       * Suppression, scoped (v4 Phase 2). It only grows: there is no remove here or anywhere else in the
+       * API. Keys are an address, `@domain`, `entity:<company number>` (letters, existing) or
+       * `business:<business_id>`. Expired entries (expires_at in the past) no longer block.
+       */
+      suppression: {
+        add: async (s: {
+          key: string;
+          reason: string;
+          scope: "address" | "domain" | "business";
+          market: Market | null;
+          source: "opt_out" | "complaint" | "bounce" | "manual" | "regulator";
+          expires_at?: string | null;
+        }): Promise<void> => {
+          await db.run(
+            `INSERT INTO suppressions (address, reason, added_at, scope, market, source, expires_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?)
+             ON CONFLICT (address) DO UPDATE SET
+               expires_at = CASE WHEN suppressions.expires_at IS NULL OR excluded.expires_at IS NULL THEN NULL
+                                 ELSE max(suppressions.expires_at, excluded.expires_at) END`,
+            [
+              s.key.toLowerCase(),
+              s.reason,
+              now(),
+              s.scope,
+              s.market,
+              s.source,
+              s.expires_at ?? null,
+            ],
+          );
+        },
+        /** The first listed key, or null. */
+        firstListed: async (keys: string[], at: string): Promise<string | null> => {
+          if (!keys.length) return null;
+          const ks = keys.map((k) => k.toLowerCase());
+          const [r] = await db.all<{ address: string }>(
+            `SELECT address FROM suppressions WHERE address IN (${ks.map(() => "?").join(", ")})
+             AND (expires_at IS NULL OR expires_at > ?) LIMIT 1`,
+            [...ks, at],
+          );
+          return r?.address ?? null;
+        },
+      },
+      inboxes: {
+        add: async (i: {
+          inbox_id: string;
+          domain: string;
+          market: Market;
+          warmup_started_at: string;
+        }) => {
+          await db.run(
+            `INSERT INTO inboxes (inbox_id, domain, market, warmup_started_at, daily_limit, health, created_at)
+             VALUES (?, ?, ?, ?, 0, 'warming', ?) ON CONFLICT (inbox_id) DO NOTHING`,
+            [i.inbox_id, i.domain.toLowerCase(), i.market, i.warmup_started_at, now()],
+          );
+        },
+        list: async (market?: Market) =>
+          (market
+            ? await db.all("SELECT * FROM inboxes WHERE market = ? ORDER BY inbox_id", [market])
+            : await db.all("SELECT * FROM inboxes ORDER BY inbox_id")
+          ).map((r) => ({
+            inbox_id: r.inbox_id as string,
+            domain: r.domain as string,
+            market: r.market as Market,
+            warmup_started_at: (r.warmup_started_at as string | null) ?? null,
+            daily_limit: Number(r.daily_limit),
+            health: r.health as "warming" | "ok" | "paused",
+          })),
+        setHealth: async (
+          inboxId: string,
+          health: "warming" | "ok" | "paused",
+          dailyLimit: number,
+        ) => {
+          await db.run("UPDATE inboxes SET health = ?, daily_limit = ? WHERE inbox_id = ?", [
+            health,
+            dailyLimit,
+            inboxId,
+          ]);
+        },
+      },
+      /** Market packs and compliance rules, synced from config (the config file is the truth). */
+      packs: {
+        sync: async (
+          packs: (Record<string, unknown> & {
+            pack_id: string;
+            version: number;
+            config_hash: string;
+          })[],
+          rules: (Record<string, unknown> & { rule_id: string; version: number })[],
+        ): Promise<void> => {
+          const stmts: SqlStatement[] = [];
+          for (const p of packs)
+            stmts.push(
+              insert(
+                "market_packs",
+                {
+                  pack_id: p.pack_id,
+                  version: p.version,
+                  market: p.market as string,
+                  region: (p.region as string | null) ?? null,
+                  sources: j(p.sources),
+                  compliance_rule_ids: j(p.compliance_rule_ids),
+                  templates: j({}),
+                  send_windows: j(p.send_windows),
+                  sending_domains: j(p.sending_domains),
+                  locale: p.locale as string,
+                  currency: p.currency as string,
+                  status: p.status as string,
+                  config_hash: p.config_hash,
+                },
+                `ON CONFLICT (pack_id, version) DO UPDATE SET sources = excluded.sources,
+                   compliance_rule_ids = excluded.compliance_rule_ids, send_windows = excluded.send_windows,
+                   sending_domains = excluded.sending_domains, status = excluded.status, config_hash = excluded.config_hash`,
+              ),
+            );
+          for (const r of rules)
+            stmts.push(
+              insert(
+                "compliance_rules",
+                {
+                  rule_id: r.rule_id,
+                  version: r.version,
+                  market: r.market as string,
+                  region: (r.region as string | null) ?? null,
+                  channel_id: r.channel_id as string,
+                  check_fn: r.check_fn as string,
+                  params: j(r.params),
+                  source_url: r.source_url as string,
+                  checked_at: (r.checked_at as string | null) ?? "unchecked",
+                  effective_from: r.effective_from as string,
+                },
+                `ON CONFLICT (rule_id, version) DO UPDATE SET params = excluded.params,
+                   source_url = excluded.source_url, checked_at = excluded.checked_at`,
+              ),
+            );
+          if (stmts.length) await db.batch(stmts);
+        },
+        count: async () => ({
+          packs: await count(db, "SELECT COUNT(*) AS n FROM market_packs"),
+          rules: await count(db, "SELECT COUNT(*) AS n FROM compliance_rules"),
+        }),
+      },
+      breakers: {
+        trip: async (t: {
+          trip_id: string;
+          kind: string;
+          opportunity_id: string | null;
+          inbox_id: string | null;
+          source_id: string | null;
+          domain: string | null;
+          evidence: unknown;
+          decision_id: string | null;
+          synthetic: boolean;
+          at: string;
+        }) => {
+          await db.run(
+            `INSERT INTO breaker_trips (trip_id, kind, opportunity_id, inbox_id, source_id, domain, evidence, status,
+               decision_id, synthetic, tripped_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?)
+             ON CONFLICT (trip_id) DO NOTHING`,
+            [
+              t.trip_id,
+              t.kind,
+              t.opportunity_id,
+              t.inbox_id,
+              t.source_id,
+              t.domain,
+              j(t.evidence),
+              t.decision_id,
+              b(t.synthetic),
+              t.at,
+            ],
+          );
+        },
+        open: async () =>
+          (
+            await db.all(
+              "SELECT * FROM breaker_trips WHERE status = 'open' ORDER BY tripped_at, trip_id",
+            )
+          ).map((r) => ({
+            trip_id: r.trip_id as string,
+            kind: r.kind as string,
+            opportunity_id: (r.opportunity_id as string | null) ?? null,
+            inbox_id: (r.inbox_id as string | null) ?? null,
+            source_id: (r.source_id as string | null) ?? null,
+            domain: (r.domain as string | null) ?? null,
+            evidence: parse<unknown>(r.evidence, null),
+            decision_id: (r.decision_id as string | null) ?? null,
+          })),
       },
     },
 

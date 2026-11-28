@@ -4,6 +4,7 @@ import { parseArgs } from "node:util";
 import { type GateCriterion, gateMarkdown } from "@ae/agent-runner";
 import { openSqliteStorage } from "@ae/storage/sqlite";
 import { runV4Phase1Gate } from "../apps/api/src/gates/v4-phase1.ts";
+import { runV4Phase2Gate } from "../apps/api/src/gates/v4-phase2.ts";
 import { ROOT } from "./lib.ts";
 
 // v4 gates (PLAN.md §8): `pnpm gate:v4 --phase N` writes docs/gates/v4-phaseN.md.
@@ -13,6 +14,7 @@ const GATES: Record<
   (s: Awaited<ReturnType<typeof openSqliteStorage>>) => Promise<{ criteria: GateCriterion[] }>
 > = {
   "1": (s) => runV4Phase1Gate(s, ROOT),
+  "2": (s) => runV4Phase2Gate(s, ROOT),
 };
 const run = GATES[values.phase as string];
 if (!run) throw new Error(`no v4 gate for phase ${values.phase}`);

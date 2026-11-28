@@ -2,8 +2,10 @@ import {
   ConfidenceConfig,
   type FieldDefinition,
   FieldRegistry,
+  GuardrailsConfig,
   IndustriesConfig,
   Lane,
+  MarketPacksConfig,
   PortfolioConfig,
   SourceDefinition,
   UniverseConfig,
@@ -14,6 +16,7 @@ import confidenceJson from "./confidence.json" with { type: "json" };
 import decisionsJson from "./decisions.json" with { type: "json" };
 import registryJson from "./field-registry.json" with { type: "json" };
 import graphPolicyJson from "./graph-policy.json" with { type: "json" };
+import guardrailsJson from "./guardrails.json" with { type: "json" };
 import ideaCategoriesJson from "./idea-categories.json" with { type: "json" };
 import ideaFunctionsJson from "./idea-functions.json" with { type: "json" };
 import ideasJson from "./ideas.json" with { type: "json" };
@@ -21,6 +24,7 @@ import industriesJson from "./industries.json" with { type: "json" };
 import infraJson from "./infra.json" with { type: "json" };
 import infraPricesJson from "./infra-prices.json" with { type: "json" };
 import keysJson from "./keys.json" with { type: "json" };
+import marketPacksJson from "./market-packs.json" with { type: "json" };
 import modelsJson from "./models.json" with { type: "json" };
 import portfolioJson from "./portfolio.json" with { type: "json" };
 import productsJson from "./products.json" with { type: "json" };
@@ -747,4 +751,16 @@ export function loadIndustriesConfig(raw: unknown = industriesJson): IndustriesC
 export function loadPortfolioConfig(raw: unknown = portfolioJson): PortfolioConfig {
   const { _note, ...rest } = raw as Record<string, unknown>;
   return PortfolioConfig.parse(rest);
+}
+
+// ---- v4 Phase 2: guardrails (read by agents, never written by them).
+const withoutNote = (raw: unknown) => {
+  const { _note, ...rest } = raw as Record<string, unknown>;
+  return rest;
+};
+export function loadMarketPacksConfig(raw: unknown = marketPacksJson): MarketPacksConfig {
+  return MarketPacksConfig.parse(withoutNote(raw));
+}
+export function loadGuardrailsConfig(raw: unknown = guardrailsJson): GuardrailsConfig {
+  return GuardrailsConfig.parse(withoutNote(raw));
 }

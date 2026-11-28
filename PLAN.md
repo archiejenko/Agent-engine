@@ -1,6 +1,6 @@
 ---
 type: plan
-status: approved 2026-11-27 with amendments (§12); Phase 1 in build
+status: approved 2026-11-27 with amendments (§12); Phases 1–2 built, waiting at the Phase 2 gate
 date: 2026-11-27
 supersedes: v3 Milestone D (agents and autonomy), if approved
 ---

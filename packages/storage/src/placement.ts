@@ -103,6 +103,8 @@ const CORE = [
   "inboxes",
   "touches",
   "replies",
+  // v4 Phase 2: circuit-breaker trips
+  "breaker_trips",
   "outreach_cohorts",
   "cohort_members",
   // customers and outreach

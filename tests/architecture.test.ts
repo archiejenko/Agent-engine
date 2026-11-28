@@ -81,7 +81,7 @@ const AGENT_FACING = [
   /^playbooks\//,
 ];
 const SAFETY_WRITES =
-  /\b(setKillSwitch|setSpendTier|promotePlaybook|ownerApprovals|controls\.set|K\.(global|queuePaused|spendTier|autonomy|playbook))\b/;
+  /\b(setKillSwitch|setSpendTier|promotePlaybook|ownerApprovals|controls\.set|K\.(global|queuePaused|spendTier|autonomy|playbook))\b|\bguardrails\.(inboxes|packs|breakers)\.|\bapplyTrips\(|\bopportunities\.setStatus\(|\bsources\.(setHealth|connect|sync)\(/;
 
 describe("v2 rule 14: agents can't change the safety layer", () => {
   it("agent-facing code never writes kill switches, caps, tiers, autonomy or approvals", () => {
@@ -192,5 +192,53 @@ describe("planner eval isolation (rule 13: the proposer never grades itself)", (
       expect(src, f).not.toMatch(/evals\//);
       expect(src, f).not.toMatch(/node:fs|from "fs"/);
     }
+  });
+});
+
+describe("v4 Phase 2: the guardrail layer is deterministic and separate from the agents", () => {
+  const guard = files.filter(
+    (f) => /^packages\/guardrails\/src\//.test(f) && !f.includes("__tests__"),
+  );
+  it("guardrail code never reaches a model or the agent layer", () => {
+    expect(guard.length).toBeGreaterThan(5);
+    const offenders = guard.filter((f) =>
+      /from "@ae\/(ports|infra|agent-runner|graph)|anthropic|gemini|ModelClient/.test(
+        readFileSync(join(ROOT, f), "utf8"),
+      ),
+    );
+    expect(offenders).toEqual([]);
+  });
+  it("agent-facing code never writes guardrail state (inbox limits, packs, breaker trips, source health)", () => {
+    const agentFiles = files.filter(
+      (f) => AGENT_FACING.some((a) => a.test(f)) && !f.includes("__tests__"),
+    );
+    const offenders = agentFiles.filter((f) =>
+      /\bguardrails\.(inboxes|packs|breakers)\.|\bapplyTrips\(|\bsources\.(setHealth|connect|sync)\(/.test(
+        readFileSync(join(ROOT, f), "utf8"),
+      ),
+    );
+    expect(offenders).toEqual([]);
+  });
+});
+
+describe("CODEOWNERS covers the safety layer (rule 14)", () => {
+  it("every safety path has an owner", () => {
+    const co = readFileSync(join(ROOT, ".github/CODEOWNERS"), "utf8");
+    for (const p of [
+      "/packages/guardrails/",
+      "/packages/config/src/guardrails.json",
+      "/packages/config/src/market-packs.json",
+      "/packages/infra/src/tools.ts",
+      "/packages/infra/src/budget.ts",
+      "/packages/infra/src/controls.ts",
+      "/packages/infra/src/autonomy.ts",
+      "/packages/graph/src/compiler.ts",
+      "/evals/",
+      "/tests/architecture.test.ts",
+      "/.github/",
+    ])
+      expect(co, p).toMatch(
+        new RegExp(`^${p.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")}\\s+@\\S+`, "m"),
+      );
   });
 });
