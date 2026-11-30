@@ -9,6 +9,7 @@ import type { Claim, UniverseConfig } from "@ae/contracts";
 import type { EntityRow, Storage } from "@ae/storage";
 import type { VerificationContext } from "../context.ts";
 import { ingestClaims } from "../ingest.ts";
+import { classifySectorPlace } from "../sector-place.ts";
 import {
   bulkEntityClaims,
   bulkRowToEntity,
@@ -104,6 +105,8 @@ export async function buildUniverse(
       const batch = entities.splice(0);
       if (!batch.length) return;
       await storage.entities.upsertMany(batch, run.run_id);
+      // Missions plan §3: sector and place are set at ingest (same code as the backfill).
+      await storage.sectorPlace.setMany(classifySectorPlace(batch));
       const members = batch.map((e) => ({
         universe: universe.name,
         entity_id: e.entity_id,

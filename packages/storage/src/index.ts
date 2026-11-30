@@ -81,4 +81,11 @@ export function createD1Storage(d: {
     r2BlobStore(d.files),
   );
 }
+export type {
+  MissionMoney,
+  MissionStageRow,
+  OsStorage,
+  SectorPlaceCoverage,
+  SectorPlaceRow,
+} from "./os.ts";
 export type { SourceFetchRow, V4Storage } from "./v4.ts";

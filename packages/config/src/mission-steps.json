@@ -1,0 +1,107 @@
+{
+  "_note": "Missions plan §2.3: which graph node is which mission step, which agent does it (display name), the action line shown while it works ({company} = the Companies House name), and the reason codes it may write at step end. Only nodes listed here write to the live feed; frozen revenue paths aren't listed. Reasons are built in code from the node's structured output (never raw model text).",
+  "version": 1,
+  "steps": {
+    "find": { "label": "Find", "agent": "Scout" },
+    "read": { "label": "Read", "agent": "Reader" },
+    "demo": { "label": "Demo", "agent": "Designer" },
+    "contact_email": { "label": "Email", "agent": "Writer" },
+    "contact_letter": { "label": "Letter", "agent": "Writer" },
+    "reply": { "label": "Reply", "agent": "Replier" },
+    "close": { "label": "Close", "agent": "You" }
+  },
+  "reason_codes": {
+    "wrote": "What the step produced",
+    "cost": "What the step cost",
+    "model": "Which model did it",
+    "tools": "Which tools it used",
+    "check_passed": "Every claim matched a verified fact",
+    "check_failed": "A claim didn't match a verified fact",
+    "suppressed": "On the suppression list",
+    "cooldown": "Contacted in the last 90 days",
+    "clear": "Cleared to contact",
+    "error": "What went wrong"
+  },
+  "nodes": {
+    "pb-sme-outreach": {
+      "research": {
+        "step": "read",
+        "agent": "Reader",
+        "action": "Reading {company}'s website and filings"
+      },
+      "draft": {
+        "step": "contact_email",
+        "agent": "Writer",
+        "action": "Drafting an email to {company}"
+      },
+      "check": {
+        "step": "contact_email",
+        "agent": "Checker",
+        "action": "Checking the email to {company} against verified facts"
+      },
+      "suppression": {
+        "step": "contact_email",
+        "agent": "Checker",
+        "action": "Checking {company} against the suppression list"
+      },
+      "cooldown": {
+        "step": "contact_email",
+        "agent": "Checker",
+        "action": "Checking when {company} was last contacted"
+      },
+      "send": {
+        "step": "contact_email",
+        "agent": "Sender",
+        "action": "Sending the approved email to {company}"
+      }
+    },
+    "pb-sme-letter": {
+      "research": {
+        "step": "read",
+        "agent": "Reader",
+        "action": "Reading {company}'s website and filings"
+      },
+      "draft": {
+        "step": "contact_letter",
+        "agent": "Writer",
+        "action": "Drafting a letter to {company}"
+      },
+      "check": {
+        "step": "contact_letter",
+        "agent": "Checker",
+        "action": "Checking the letter to {company} against verified facts"
+      },
+      "suppression": {
+        "step": "contact_letter",
+        "agent": "Checker",
+        "action": "Checking {company} against the suppression list"
+      },
+      "cooldown": {
+        "step": "contact_letter",
+        "agent": "Checker",
+        "action": "Checking when {company} was last contacted"
+      },
+      "prepare": {
+        "step": "contact_letter",
+        "agent": "Writer",
+        "action": "Preparing the printed letter for {company}"
+      }
+    },
+    "pb-post-reply": {
+      "triage": { "step": "reply", "agent": "Replier", "action": "Reading {company}'s reply" },
+      "draft": { "step": "reply", "agent": "Replier", "action": "Drafting an answer to {company}" },
+      "check": {
+        "step": "reply",
+        "agent": "Checker",
+        "action": "Checking the answer to {company} against verified facts"
+      }
+    },
+    "pb-claim-site": {
+      "draft_site": {
+        "step": "close",
+        "agent": "Designer",
+        "action": "Building {company}'s new site"
+      }
+    }
+  }
+}

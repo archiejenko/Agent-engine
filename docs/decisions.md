@@ -1352,3 +1352,71 @@ Choices made while building:
   `pnpm gate:v4`); each now has a CI-sized test. Those, the paid-lane test and the prod-rehearsal test
   call `useFixedClock()`. The 29 test files that run gate code pass with the machine clock at
   2026-01-15 and 2028-03-01.
+
+## 2026-11-30 — Agent Engine OS, missions plan M0 (Foundations), built; gate passed, waiting for Archie
+
+Plan: `brain/build-reports/os-missions-plan.md` (approved 2026-11-30, D1–D5). Gate: `docs/gates/os-m0.md`.
+
+- **No missions table (D1).** A mission is a read model (`packages/infra/src/missions.ts`) over v4
+  `opportunities` in approved/running/paused/scaled, plus running `experiments` (D3), each read from its
+  own store and joined in code. Definitions, in plain words:
+  - a step's **count** = distinct companies an agent *finished* that step for, on this mission;
+  - **spend** = real cost events against the mission (live, not dry run); dry-run spend is shown apart;
+  - **result** = real revenue only. With none, it says "none": no £0 "estimate" is shown as a result;
+  - **tag** priority: earning > needs you > live > paused/running;
+  - **targets** come from the `mission` block of a signed config; without one they're the
+    `missions.json` defaults, labelled **assumed**.
+- **The mission block** (`MissionBlock` contract: title, bet, targets, optional SIC and LAD codes) is
+  read from `opportunities.config.mission`. v4's config is untyped until its Phase 4 spec, which takes
+  this block in. No column was added.
+- **One new table, `agent_actions` (telemetry).** Graph nodes write a start row and an end/fail row.
+  - **Where:** role nodes in `runGraphNodeJob`; function nodes inside their durable workflow step.
+  - **No duplicates:** action ids are built from run, node, iteration and phase, and a repeat id is
+    ignored, so a replayed step or re-delivered job adds nothing (tested on a real `sme_outreach` run).
+  - **The "why":** 2–3 short `{code, text}` reasons built in code from the node's structured output,
+    capped at 90 characters, codes from a fixed list. Never raw model text.
+  - **A refused row** (too many reasons, unknown code, too long, key-shaped text) is logged and
+    skipped. The node carries on.
+  - **Not covered:** frozen paths' nodes aren't in `mission-steps.json`, so they write nothing.
+- **"Acting now"** = a start with no end or fail for the same run and node, within 120 s. That one rule
+  drives the pill count and pulses.
+- **Sector and place** live on `entities` only (facts `0006`). v4 `businesses` is derived from entities
+  by id, so they're read through it rather than copied.
+  - **Sector:** set at ingest (same function as the backfill), from the first matching 5-digit SIC.
+  - **Place:** from the registered office's LAD, never guessed. Only the 10 GM boroughs are named today
+    because every entity is in GM. Counties come from the ONS LAD-to-county lookup when the universe
+    grows.
+- **The Companies House SIC list** is checked in as `packages/config/src/ch-sic-codes.json` (731 codes)
+  by `pnpm sources:sic`.
+  - All nine mission codes are on it (test).
+  - This session's environment was allowed `resources.companieshouse.gov.uk` (Archie approved the
+    change) to fetch it.
+- **Live feed:** `/api/live` (server-sent events) polls the feed every 3 s and closes after 55 s with
+  a `retry` hint. The browser reconnects with `Last-Event-ID`.
+  - **Fallback:** `/api/live/recent` takes over with 30 s polling when the stream never opens or fails
+    3 times.
+  - **Why this works on Workers:** their docs (checked 2026-11-30) say an HTTP Worker has no wall-time
+    limit while the client is connected.
+  - Never cached; simulated rows only with the setting on.
+- **Engine sheet.**
+  - **Dry run:** sets the global kill switch on.
+  - **Pause queue:** uses the existing queue switch.
+  - **Stop everything:** kill switch on and queue paused.
+  - Each sits behind a confirm.
+  - **Deviation from the plan:** Go live is a disabled button that says why (rule 9: dry run is enforced
+    in this build; going live is a recorded decision at v4 Phase 4's first real send). The plan said it
+    would raise a `go_live` decision that can't be approved; a decision that can never be approved
+    would only clutter the queue.
+- **Old pages** live under Engine › More at `/more/<page>`, unchanged and re-themed navy. Every old
+  path redirects once (tested). `/` shows the old cockpit inside the new shell until M1 builds Command.
+- **Theme:** tokens compile to CSS variables and a TS object (`pnpm gen:tokens`, freshness test).
+  - Fonts are self-hosted (`@fontsource/*` 5.3.0, OFL), so there's no font call behind Access.
+  - Old chart series that aren't sectors use a neutral grey ramp, so no sector ink or status colour is
+    borrowed.
+  - Dark only.
+- **Home screen:** manifest, icons and `apple-mobile-web-app-*` tags. The manifest link uses
+  `crossorigin="use-credentials"` so the Access cookie goes with it. Only Archie's iPhone can confirm
+  the install (live pending).
+- **Forced-failure hook:** `AE_FAIL_PANEL` (Node server only; a test checks the Worker never sets it).
+- **Gate test isolation:** the M0 browser test saves screenshots with `AE_OS_SCREENS`, so the older
+  layout test's `AE_SCREENS` doesn't add every page twice.

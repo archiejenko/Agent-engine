@@ -204,5 +204,45 @@
       ["Works on every phone", "Fast, readable and easy to tap: most visitors arrive on a mobile."],
       ["Easy to contact", "One obvious button to call, email or ask for a quote."]
     ]
+  },
+  "mission_sectors": {
+    "_note": "Missions plan D2 (approved by Archie 2026-11-30): the six mission sectors at 5-digit SIC level. Every code is on the Companies House condensed list (ch-sic-codes.json; a config test checks). A company takes the sector of its first SIC code that matches; anything else is 'other'. Keys are stable forever (inks in tokens.json are keyed by them). Bump version when the map changes so the backfill redoes every company.",
+    "version": 1,
+    "sectors": [
+      {
+        "key": "dental",
+        "label": "Dental",
+        "sic": ["86230"]
+      },
+      {
+        "key": "joinery",
+        "label": "Joinery",
+        "sic": ["16230", "43320"]
+      },
+      {
+        "key": "plumbing",
+        "label": "Plumbing",
+        "sic": ["43220"]
+      },
+      {
+        "key": "electrical",
+        "label": "Electrical",
+        "sic": ["43210"]
+      },
+      {
+        "key": "cafes",
+        "label": "Cafes",
+        "sic": ["56102"]
+      },
+      {
+        "key": "accountants",
+        "label": "Accountants",
+        "sic": ["69201", "69202", "69203"]
+      }
+    ],
+    "other": {
+      "key": "other",
+      "label": "Other"
+    }
   }
 }

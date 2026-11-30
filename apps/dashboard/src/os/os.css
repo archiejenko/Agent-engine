@@ -1,0 +1,353 @@
+/* Agent Engine OS shell (missions plan §6–7). Every colour, size and radius comes from
+   theme/tokens.css (generated from packages/config/src/tokens.json). Phone first (390 px). */
+
+html,
+body {
+  background: var(--ink);
+  color: var(--text);
+}
+body {
+  font-family: var(--font-ui);
+  font-size: var(--fs-16);
+  line-height: 1.45;
+  -webkit-text-size-adjust: 100%;
+  font-variant-numeric: tabular-nums;
+}
+h1,
+h2,
+h3,
+.display {
+  font-family: var(--font-display);
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--text);
+}
+.num,
+.figure {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- shell ------------------------------------------------------------------------------------ */
+.os {
+  min-height: 100dvh;
+  padding-bottom: calc(68px + env(safe-area-inset-bottom));
+}
+.os-top {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: calc(8px + env(safe-area-inset-top)) var(--gutter) 8px;
+  background: var(--ink);
+  border-bottom: 1px solid var(--line);
+}
+.os-top h1 {
+  font-size: var(--fs-19);
+  margin: 0;
+  white-space: nowrap;
+}
+.os-main {
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: 12px var(--gutter) 24px;
+}
+.os-bottom {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 20;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  background: var(--panel);
+  border-top: 1px solid var(--line);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.os-bottom a {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-height: 56px;
+  min-width: var(--touch);
+  color: var(--muted);
+  text-decoration: none;
+  font-size: var(--fs-12);
+  font-weight: 600;
+}
+.os-tab-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: transparent;
+}
+.os-bottom a[aria-current="page"] {
+  color: var(--text);
+}
+.os-bottom a[aria-current="page"] .os-tab-dot {
+  background: var(--text);
+}
+
+/* ---- the engine pill -------------------------------------------------------------------------- */
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--touch);
+  padding: 0 14px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--raised);
+  color: var(--text);
+  font: 600 var(--fs-13) / 1 var(--font-ui);
+  cursor: pointer;
+}
+.pill[data-state="broken"] {
+  color: var(--broken);
+}
+.pill[data-state="paused"],
+.pill[data-state="stopped"] {
+  color: var(--needs-you);
+}
+
+/* ---- status marks: colour always comes with its cue (halo, ring or word tag) --------------- */
+.mark {
+  position: relative;
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex: none;
+}
+.mark[data-status="live"] {
+  background: var(--live);
+}
+/* live = orange plus a halo (and a pulse, unless motion is reduced) */
+.mark[data-status="live"]::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+  border: 2px solid var(--live);
+  opacity: 0.45;
+}
+.mark[data-status="earning"] {
+  background: var(--earning);
+  box-shadow:
+    0 0 0 2px var(--ink),
+    0 0 0 4px var(--earning); /* customer/earning = green plus a ring */
+}
+.mark[data-status="dry_run"] {
+  background: var(--dry-run);
+}
+.mark[data-status="needs_you"] {
+  background: var(--needs-you);
+}
+.mark[data-status="broken"] {
+  background: var(--broken);
+}
+.tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  border-radius: var(--r-chip);
+  background: var(--raised);
+  font-size: var(--fs-12);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.tag[data-status="needs_you"] {
+  color: var(--needs-you);
+}
+.tag[data-status="live"] {
+  color: var(--live);
+}
+.tag[data-status="earning"] {
+  color: var(--earning);
+}
+.tag[data-status="broken"] {
+  color: var(--broken);
+}
+.tag[data-status="dry_run"] {
+  color: var(--dry-run);
+}
+
+/* ---- motion: only for real events, all off under reduced motion ----------------------------- */
+@keyframes os-pulse {
+  0% {
+    transform: scale(0.8);
+    opacity: 0.6;
+  }
+  100% {
+    transform: scale(1.9);
+    opacity: 0;
+  }
+}
+.mark[data-status="live"][data-pulse="on"]::after {
+  animation: os-pulse var(--pulse-ms) ease-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .mark[data-status="live"][data-pulse="on"]::after {
+    animation: none;
+  }
+}
+
+/* ---- cards, chips, buttons ------------------------------------------------------------------- */
+.card {
+  background: var(--panel);
+  border-radius: var(--r-panel);
+  padding: 16px;
+  margin: 0 0 12px;
+}
+.tile {
+  background: var(--raised);
+  border-radius: var(--r-tile);
+  padding: 12px;
+}
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 0 10px;
+  border-radius: var(--r-chip);
+  background: var(--raised);
+  font-size: var(--fs-13);
+  font-weight: 600;
+}
+.chip .swatch {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+}
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: var(--touch);
+  min-width: var(--touch);
+  padding: 0 16px;
+  border: 0;
+  border-radius: var(--r-tile);
+  background: var(--raised);
+  color: var(--text);
+  font: 600 var(--fs-14) / 1.2 var(--font-ui);
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.btn.primary {
+  background: var(--text);
+  color: var(--ink);
+}
+.btn.danger {
+  background: var(--broken);
+  color: var(--ink);
+}
+.btn[disabled] {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.muted {
+  color: var(--muted);
+}
+.small {
+  font-size: var(--fs-13);
+}
+.divider {
+  border: 0;
+  border-top: 1px solid var(--line);
+  margin: 12px 0;
+}
+
+/* ---- sheets (engine sheet, confirm) ---------------------------------------------------------- */
+.sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  background: rgb(5 10 20 / 0.6);
+}
+.sheet {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 41;
+  max-height: 88dvh;
+  overflow-y: auto;
+  background: var(--panel);
+  border-radius: var(--r-panel) var(--r-panel) 0 0;
+  padding: 16px var(--gutter) calc(16px + env(safe-area-inset-bottom));
+}
+.sheet h2 {
+  font-size: var(--fs-22);
+  margin: 4px 0 12px;
+}
+.sheet-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: var(--touch);
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}
+.sheet-row:first-of-type {
+  border-top: 0;
+}
+.sheet-list a:first-child {
+  border-top: 0;
+}
+.sheet-list a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: var(--touch);
+  padding: 0 4px;
+  border-top: 1px solid var(--line);
+  color: var(--text);
+  text-decoration: none;
+}
+
+/* ---- empty, error, placeholder --------------------------------------------------------------- */
+.os-empty,
+.failed {
+  text-align: left;
+  font-style: normal;
+}
+.os-empty h3,
+.failed h3,
+.placeholder h2 {
+  font-size: var(--fs-19);
+  margin: 0 0 6px;
+}
+.failed h3 {
+  color: var(--broken);
+}
+.cost {
+  font-size: var(--fs-12);
+  color: var(--muted);
+}
+.placeholder h2 {
+  font-size: var(--fs-22);
+}
+
+/* ---- the old pages, inside the new shell (More): same tokens, no horizontal scroll ---------- */
+.legacy {
+  overflow-x: hidden;
+}
+@media (min-width: 900px) {
+  .os-bottom {
+    left: 50%;
+    right: auto;
+    width: 520px;
+    transform: translateX(-50%);
+    border-radius: var(--r-panel) var(--r-panel) 0 0;
+  }
+}

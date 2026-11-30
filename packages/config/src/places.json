@@ -1,0 +1,33 @@
+{
+  "_note": "Missions plan §3: ONS local authority district (LAD) code → the place name shown on screen. Greater Manchester's ten districts are boroughs (names as in universe.lead_gen.json). Districts outside GM map to their county from the ONS LAD-to-county lookup when the universe grows beyond GM (no entity outside GM exists yet). A LAD that isn't listed shows as 'Place unknown' and is counted; it is never guessed.",
+  "version": 1,
+  "places": [
+    { "lad": "E08000001", "name": "Bolton", "kind": "borough" },
+    { "lad": "E08000002", "name": "Bury", "kind": "borough" },
+    { "lad": "E08000003", "name": "Manchester", "kind": "borough" },
+    { "lad": "E08000004", "name": "Oldham", "kind": "borough" },
+    { "lad": "E08000005", "name": "Rochdale", "kind": "borough" },
+    { "lad": "E08000006", "name": "Salford", "kind": "borough" },
+    { "lad": "E08000007", "name": "Stockport", "kind": "borough" },
+    { "lad": "E08000008", "name": "Tameside", "kind": "borough" },
+    { "lad": "E08000009", "name": "Trafford", "kind": "borough" },
+    { "lad": "E08000010", "name": "Wigan", "kind": "borough" }
+  ],
+  "regions": [
+    {
+      "name": "Greater Manchester",
+      "lads": [
+        "E08000001",
+        "E08000002",
+        "E08000003",
+        "E08000004",
+        "E08000005",
+        "E08000006",
+        "E08000007",
+        "E08000008",
+        "E08000009",
+        "E08000010"
+      ]
+    }
+  ]
+}

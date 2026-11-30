@@ -16,6 +16,13 @@ import {
   runGraph,
 } from "@ae/graph";
 import type { RunStore, Storage, StoredRunLog, StoredTask } from "@ae/storage";
+import {
+  type ActionContext,
+  actionContextFor,
+  endReasons,
+  failReasons,
+  recordAgentAction,
+} from "./agent-actions.ts";
 import { K, queuePaused } from "./controls.ts";
 import { legacyBindings } from "./graph-legacy.ts";
 import type { PlaybookRunner } from "./runner.ts";
@@ -73,6 +80,26 @@ export interface GraphRuntimeDeps {
    * the policy's per-attempt sandbox cap. Defaults to "live".
    */
   mode?: "live" | "sandbox";
+  /** External actions are simulated (rule 9). Shown on the live feed. Defaults to true. */
+  dryRun?: boolean;
+}
+
+/** Writes one live-feed row; the feed never breaks the work (a refused row is only logged). */
+async function feed(
+  d: GraphRuntimeDeps,
+  ctx: ActionContext,
+  phase: "start" | "end" | "fail",
+  o: Parameters<typeof recordAgentAction>[3],
+): Promise<void> {
+  try {
+    const refused = await recordAgentAction(d.storage, ctx, phase, o);
+    if (refused)
+      console.warn(`live feed: ${ctx.graphId}.${ctx.nodeId} ${phase} refused: ${refused}`);
+  } catch (e) {
+    console.warn(
+      `live feed: ${ctx.graphId}.${ctx.nodeId} ${phase} not written: ${(e as Error).message}`,
+    );
+  }
 }
 
 const NODE_TIMEOUT_MS = (p: GraphPolicy, n: GraphNode) =>
@@ -272,6 +299,17 @@ export async function runGraphNodeJob(
   const latest = new Map((await d.runs.latest(job.run_id)).map((v) => [v.key, v.value]));
   const inputs = Object.fromEntries(node.reads.map((k) => [k, latest.get(k)]));
   const before = (await d.storage.runLog.forTask(task.task_id)).length;
+  const actx = await actionContextFor(d.storage, {
+    graphId: job.graph_id,
+    version: job.version,
+    specGraphId: compiled.spec.graphId,
+    runId: job.run_id,
+    nodeId: job.node_id,
+    iteration: job.iteration,
+    task,
+    dryRun: d.dryRun ?? true,
+  });
+  await feed(d, actx, "start", { at: new Date().toISOString() });
   // A node that throws (a tool down, a model error) is a recorded failure, not a lost job: its costs so
   // far are recorded and the run is told, so it can end as "failed" with the reason.
   let out: NodeOutcome | null = null;
@@ -297,6 +335,11 @@ export async function runGraphNodeJob(
   for (const entry of log) cost += stepCost(d, { entry, dry_run: true });
   if (failure || out?.status !== "done") {
     const failed = { error: failure ?? "no result", cost_gbp: cost };
+    await feed(d, actx, "fail", {
+      at: new Date().toISOString(),
+      costGbp: cost,
+      reasons: failReasons(failed.error),
+    });
     await d.runs.finish(job.run_id, job.node_id, job.iteration, {
       status: "failed",
       cost_gbp: cost,
@@ -307,6 +350,21 @@ export async function runGraphNodeJob(
     return;
   }
   assertStateSize(out.writes, d.policy.runtime.state_value_max_bytes);
+  const lastCheck = [...log].reverse().find((e) => e.check_result)?.check_result ?? null;
+  await feed(d, actx, "end", {
+    at: new Date().toISOString(),
+    costGbp: cost,
+    reasons: endReasons({
+      wrote: Object.keys(out.writes),
+      costGbp: cost,
+      dryRun: actx.dryRun,
+      model: [...log].reverse().find((e) => e.model)?.model ?? null,
+      tools: [...new Set(log.flatMap((e) => e.tool_calls.map((c) => c.tool)))],
+      check: lastCheck
+        ? { passed: lastCheck.passed, failed: lastCheck.passed ? 0 : lastCheck.reasons.length }
+        : null,
+    }),
+  });
   const payload = { writes: out.writes, cost_gbp: cost };
   await d.runs.finish(job.run_id, job.node_id, job.iteration, {
     status: "done",
@@ -444,7 +502,35 @@ export function graphRunWorkflow(d: GraphRuntimeDeps): WorkflowDef<GraphRunParam
             return { status: "done", writes };
           }
           if (n.kind === "function") {
-            const out = await step.do(`${key}`, () => legacy.run(ctx));
+            const out = await step.do(`${key}`, async () => {
+              const actx = await actionContextFor(d.storage, {
+                graphId: p.graph_id,
+                version: p.version,
+                specGraphId: compiled.spec.graphId,
+                runId: p.run_id,
+                nodeId: n.id,
+                iteration: ctx.iteration,
+                task,
+                dryRun: d.dryRun ?? true,
+              });
+              await feed(d, actx, "start", { at: new Date().toISOString() });
+              const r = await legacy.run(ctx);
+              if (r.status === "done")
+                await feed(d, actx, "end", {
+                  at: new Date().toISOString(),
+                  reasons: endReasons({
+                    wrote: Object.keys(r.writes),
+                    costGbp: 0,
+                    dryRun: actx.dryRun,
+                  }),
+                });
+              else if (r.status === "rejected")
+                await feed(d, actx, "fail", {
+                  at: new Date().toISOString(),
+                  reasons: failReasons(r.reason ?? "Stopped by a deterministic check"),
+                });
+              return r;
+            });
             if (out.status === "done")
               await step.do(`post:${key}`, async () => {
                 await persist(ctx, out.writes, 0);

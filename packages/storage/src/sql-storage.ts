@@ -7,6 +7,7 @@ import { graphStorage } from "./graph.ts";
 import { ideaMatrixStorage } from "./idea-matrix.ts";
 import { ideasStorage } from "./ideas.ts";
 import { lettersStorage } from "./letters.ts";
+import { osStorage } from "./os.ts";
 import { phase2 } from "./phase2.ts";
 import { phase3 } from "./phase3.ts";
 import { phase4 } from "./phase4.ts";
@@ -175,6 +176,7 @@ export class SqlStorage implements Storage {
       ideasStorage(db),
       ideaMatrixStorage(db),
       v4Storage(db, bodies),
+      osStorage(db),
     );
   }
   declare signals: Storage["signals"];
@@ -230,6 +232,9 @@ export class SqlStorage implements Storage {
   declare vault: Storage["vault"];
   declare portfolio: Storage["portfolio"];
   declare auditLog: Storage["auditLog"];
+  declare sectorPlace: Storage["sectorPlace"];
+  declare missionReads: Storage["missionReads"];
+  declare agentActions: Storage["agentActions"];
   declare guardrails: Storage["guardrails"];
   declare scoutSignals: Storage["scoutSignals"];
   declare ideaCards: Storage["ideaCards"];

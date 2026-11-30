@@ -8,6 +8,7 @@
       "!**/worker-configuration.d.ts",
       "!**/playbooks.generated.ts",
       "!**/brain.generated.ts",
+      "!apps/dashboard/src/theme/tokens.*",
       "!**/dist",
       "!data",
       "!**/.wrangler",

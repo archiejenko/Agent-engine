@@ -42,7 +42,7 @@ export function Company({ id }: { id: string }) {
   return (
     <>
       <h2>
-        {data.entity?.name ?? id} <small style={{ color: "#666" }}>{id}</small>
+        {data.entity?.name ?? id} <small style={{ color: "var(--muted)" }}>{id}</small>
       </h2>
       {data.entity && (
         <p>
@@ -52,7 +52,7 @@ export function Company({ id }: { id: string }) {
       )}
       <table style={{ width: "100%", fontSize: "0.9rem" }}>
         <thead>
-          <tr style={{ textAlign: "left", borderBottom: "1px solid #ccc" }}>
+          <tr style={{ textAlign: "left", borderBottom: "1px solid var(--line)" }}>
             <th>Field</th>
             <th>Value</th>
             <th>Conf.</th>
@@ -101,8 +101,8 @@ function FactRow({
     <>
       <tr
         style={{
-          borderBottom: "1px solid #eee",
-          background: f.status === "conflict" ? "#fff4e5" : undefined,
+          borderBottom: "1px solid var(--line)",
+          background: f.status === "conflict" ? "var(--raised)" : undefined,
         }}
       >
         <td>{label(f.field)}</td>
@@ -122,7 +122,7 @@ function FactRow({
       </tr>
       {open && (
         <tr>
-          <td colSpan={8} style={{ background: "#f7f7f7" }}>
+          <td colSpan={8} style={{ background: "var(--raised)" }}>
             {list.map(({ id, role }) => {
               const c = claims[id];
               return (
@@ -136,7 +136,7 @@ function FactRow({
                     evidence: <code>{c?.evidence?.ref}</code>
                     {c?.evidence?.text && <q>{c.evidence.text}</q>}
                   </div>
-                  <div style={{ color: "#888" }}>
+                  <div style={{ color: "var(--muted)" }}>
                     claim {id} · run {c?.run_id}
                   </div>
                 </div>
