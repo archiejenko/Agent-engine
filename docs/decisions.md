@@ -1336,3 +1336,19 @@ Choices made while building:
 - **Checked:** `pnpm check` green on the real date; the 25 files also pass with the machine clock at
   2026-01-15 and 2028-03-01. The `pnpm gate:*` scripts still use the real clock (they record evidence
   at the time they're run).
+
+## 2026-11-30 — v4 Phase 2 approved (Archie); merged with the default branch
+
+- **Phase 2 gate approved** (17/17, synthetic). v4 Phases 1–2 merge into the default branch.
+- **Backfill on production:** a one-off, idempotent job on the Worker, started from a decision card
+  Archie approves, running the same code as the pre-deploy rehearsal (`rehearse:prod`). Built at the
+  start of v4 Phase 3.
+- **Compliance wording stays marked "not checked against source".** Checking each rule's wording
+  against ico.org.uk (UK packs) and ftc.gov (US packs) is a **hard blocker before any real send**
+  (cutover Stage 0).
+- **Branch protection with code-owner review must be on before Phase 4's first real send.** Remind
+  Archie at the Phase 4 gate.
+- **Fixed clock extended to v4:** the v4 Phase 1 and Phase 2 gates had no tests (they ran only through
+  `pnpm gate:v4`); each now has a CI-sized test. Those, the paid-lane test and the prod-rehearsal test
+  call `useFixedClock()`. The 29 test files that run gate code pass with the machine clock at
+  2026-01-15 and 2028-03-01.

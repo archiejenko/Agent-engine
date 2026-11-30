@@ -6,6 +6,9 @@ import { loadMigrations, migrationsDirFor } from "@ae/storage/migrations-fs";
 import { dumpSqlite, sqliteDriver } from "@ae/storage/sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { rehearseOnDumps } from "../apps/api/src/gates/v4-prod-rehearsal.ts";
+import { useFixedClock } from "./fixed-clock.ts";
+
+useFixedClock();
 
 const ROOT = join(import.meta.dirname, "..");
 const dirs: string[] = [];
