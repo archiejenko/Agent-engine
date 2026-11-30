@@ -1156,3 +1156,19 @@ Choices made while building:
   (environment or `.dev.vars`).
 - **`pnpm compare:extractors` reads both its keys that way.**
 - **An alias belongs to its own key only,** and no value is ever shown.
+
+## 2026-11-30 — Gate tests run on a fixed clock
+
+- **What broke:** from 2026-11-30, nine gate tests failed with no code change. The synthetic world has
+  fixed filing and file dates, and the tests ran it on the real clock, so its facts aged out.
+- **Fix:** every test that runs a gate (the gate tests, plus the panel and phone-layout tests that reuse
+  them, 25 files) calls `useFixedClock()` from `tests/fixed-clock.ts`. It starts `Date` at
+  2026-11-27 12:00 UTC (the last green CI run) and lets it run forward at the real rate. It applies from
+  the moment it's called, so module-level dates use it too, and it's restored after each file.
+- **Why not vitest's fake timers:** they move the clock in steps on a timer, so it stands still during
+  synchronous SQLite work and events got identical timestamps (two tests failed that way).
+- **Why not thread a clock through the code:** about 184 production call sites read the clock; that is a
+  large change with no product benefit. Production code is unchanged.
+- **Checked:** `pnpm check` green on the real date; the 25 files also pass with the machine clock at
+  2026-01-15 and 2028-03-01. The `pnpm gate:*` scripts still use the real clock (they record evidence
+  at the time they're run).

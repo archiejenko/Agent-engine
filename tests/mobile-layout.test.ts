@@ -15,6 +15,9 @@ import { createApp } from "../apps/api/src/app.ts";
 import { runPhase5Gate } from "../apps/api/src/gates/phase5.ts";
 import { markTestWorldLeadsSimulated } from "../apps/api/src/gates/test-world.ts";
 import { seedIdeaFixtures } from "../apps/api/src/gates/v3-phase6.ts";
+import { useFixedClock } from "./fixed-clock.ts";
+
+useFixedClock();
 
 /**
  * Layout guard: every dashboard page, at phone (390px) and desktop (1440px) widths, with seeded data

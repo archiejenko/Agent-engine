@@ -1,7 +1,10 @@
 import { join } from "node:path";
 import { openSqliteStorage } from "@ae/storage/sqlite";
 import { expect, it } from "vitest";
+import { useFixedClock } from "../../../../tests/fixed-clock.ts";
 import { runPhase2Gate } from "./phase2.ts";
+
+useFixedClock();
 
 it("Phase 2 gate passes on a small synthetic world (CI-sized)", async () => {
   const storage = await openSqliteStorage(":memory:");
