@@ -3,9 +3,12 @@ import { crmList, recordOutcome, writeAgentNote } from "@ae/infra";
 import type { Storage } from "@ae/storage";
 import { openSqliteStorage } from "@ae/storage/sqlite";
 import { beforeAll, describe, expect, it } from "vitest";
+import { useFixedClock } from "../../../tests/fixed-clock.ts";
 import { createApp } from "./app.ts";
 import { runPhase5Gate } from "./gates/phase5.ts";
 import { seedIdeaFixtures } from "./gates/v3-phase6.ts";
+
+useFixedClock();
 
 /** Cockpit U3: the panel queries behind Ideas, Board, CRM, Inbox and the Vault. */
 type Body = {

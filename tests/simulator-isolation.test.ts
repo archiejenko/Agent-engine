@@ -4,6 +4,9 @@ import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import { stripComments } from "./cockpit-static.helpers.ts";
+import { useFixedClock } from "./fixed-clock.ts";
+
+useFixedClock();
 
 /**
  * Archie, U2 gate: prove the simulator and rehearsal loaders cannot write to the production D1

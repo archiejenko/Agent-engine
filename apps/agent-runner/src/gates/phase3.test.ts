@@ -3,7 +3,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openSqliteStorage } from "@ae/storage/sqlite";
 import { expect, it } from "vitest";
+import { useFixedClock } from "../../../../tests/fixed-clock.ts";
 import { runPhase3Gate } from "./phase3.ts";
+
+useFixedClock();
 
 it("Phase 3 gate passes on a small synthetic world (CI-sized)", async () => {
   const storage = await openSqliteStorage(":memory:");

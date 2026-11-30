@@ -5,6 +5,7 @@ import type { CostEventRow, Storage } from "@ae/storage";
 import { openSqliteStorage } from "@ae/storage/sqlite";
 import { beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
+import { useFixedClock } from "../../../tests/fixed-clock.ts";
 import { createApp } from "./app.ts";
 import { memoryCache } from "./cache.ts";
 import { runPhase5Gate } from "./gates/phase5.ts";
@@ -17,6 +18,8 @@ import {
   runwayFigures,
   toPanelResult,
 } from "./panels.ts";
+
+useFixedClock();
 
 /** The one shape every panel returns (cockpit UI plan §3.2). */
 const Kind = z.enum(["real", "estimated", "assumed", "dry_run", "synthetic"]);
