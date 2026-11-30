@@ -126,6 +126,8 @@ export class ToolRegistry {
       await refuse(`lane ${ctx.task.lane} not allowed`, true);
     if (ctx.task.lane === "licensed" && (reg.external || reg.serves_customer))
       await refuse("licensed tasks can't act externally or serve customers", true);
+    if (ctx.task.lane === "paid_own_use" && reg.serves_customer)
+      await refuse("paid_own_use tasks can't serve customers (own outreach only)", true);
     const window = (this.recent.get(name) ?? []).filter((x) => this.now() - x < 60_000);
     if (window.length >= reg.rate_limit_per_min) await refuse("rate limit", false);
     window.push(this.now());

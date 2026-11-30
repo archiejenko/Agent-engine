@@ -3,15 +3,23 @@ import { join, relative, resolve } from "node:path";
 import { ROOT } from "./lib.ts";
 
 // Bundles brain/**/*.md and brain/**/*.csv into the Worker (no filesystem on Cloudflare) for the Vault.
-// `pnpm cf:deploy` runs this first, so a deploy always carries the current notes. Locally the API reads
-// brain/ from disk instead.
+// `pnpm cf:deploy` runs this first, so a deploy always carries the current notes; CI runs it before its
+// checks, so tests run against the bundle that would deploy. Locally the API reads brain/ from disk.
+
+/**
+ * Folders never bundled into the Worker (Archie, 2026-11-28). Build reports describe simulator runs and
+ * quote synthetic markers; they stay readable locally (the Node API reads brain/ from disk) but never ship.
+ */
+export const EXCLUDED_DIRS = ["brain/build-reports"];
+
 export function collect(dir = resolve(ROOT, "brain")): { path: string; body: string }[] {
   const out: { path: string; body: string }[] = [];
   const walk = (d: string) => {
     for (const name of readdirSync(d).sort()) {
       const p = join(d, name);
-      if (statSync(p).isDirectory()) walk(p);
-      else if (/\.(md|csv)$/i.test(name))
+      if (statSync(p).isDirectory()) {
+        if (!EXCLUDED_DIRS.includes(relative(ROOT, p).split("\\").join("/"))) walk(p);
+      } else if (/\.(md|csv)$/i.test(name))
         out.push({ path: relative(ROOT, p).split("\\").join("/"), body: readFileSync(p, "utf8") });
     }
   };

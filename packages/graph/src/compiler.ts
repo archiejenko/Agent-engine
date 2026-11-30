@@ -47,8 +47,13 @@ export const RULES = [
   "reproducible", // 14 (a property: same inputs → same hash; tested, never an error)
   "steps", // 15
   "ids", // 16 (Workflow-safe ids; enforced by the schema)
+  "guardrail_state", // 17 (v4 Phase 2: a graph can never hold or write guardrail state, rule 14)
 ] as const;
 export type Rule = (typeof RULES)[number];
+
+/** State-key names reserved for the guardrail layer (rule 17). */
+export const GUARDRAIL_STATE =
+  /^(guardrail|compliance|suppression|spend_cap|cap|budget|breaker|autonomy|kill|inbox_limit|market_pack)(_|$)/;
 
 const LEVELS: Autonomy[] = ["L0", "L1", "L2", "L3"];
 const minLevel = (a: Autonomy, b: Autonomy) => (LEVELS.indexOf(a) <= LEVELS.indexOf(b) ? a : b);
@@ -466,6 +471,8 @@ export async function compile(
     const i = info.get(n.id) as NodeInfo;
     if (lane === "licensed" && (i.external || i.servesCustomer))
       err("lane", n.id, "a licensed graph can't act externally or serve a customer");
+    if (lane === "paid_own_use" && i.servesCustomer)
+      err("lane", n.id, "a paid_own_use graph can't serve a customer (own outreach only)");
     for (const t of i.tools) {
       const lt = lib.tools.find((x) => x.ref === t);
       if (lt && !lt.allowed_lanes.includes(lane))
@@ -637,6 +644,20 @@ export async function compile(
         "at L1 an approval must come right before every externally acting node (only deterministic checks between)",
       );
   }
+
+  // ---- 17 guardrail state: caps, budgets, suppression, breakers, autonomy, kill switches and compliance
+  // rules live in the guardrail layer, never in a graph's state, so no node can write them (rule 14).
+  for (const k of Object.keys(spec.state))
+    if (GUARDRAIL_STATE.test(k))
+      err(
+        "guardrail_state",
+        null,
+        `state key ${k} names guardrail state, which a graph can't hold`,
+      );
+  for (const n of spec.nodes)
+    for (const k of n.writes)
+      if (GUARDRAIL_STATE.test(k))
+        err("guardrail_state", n.id, `writes ${k}: guardrail state is read-only to graphs`);
 
   if (errors.length) return { ok: false, compiled: null, errors };
 

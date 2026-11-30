@@ -116,6 +116,14 @@ export const ToolRegistration = z
         message: "external or customer-serving tools cannot allow the licensed lane",
       });
     }
+    if (t.serves_customer && t.allowed_lanes.includes("paid_own_use")) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["allowed_lanes"],
+        message:
+          "customer-serving tools cannot allow the paid_own_use lane (bought for our own outreach, never resold)",
+      });
+    }
     if (t.external && t.allowed_roles.some((r) => r !== "operator")) {
       ctx.addIssue({
         code: "custom",

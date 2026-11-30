@@ -23,11 +23,18 @@ export type Caller = z.infer<typeof Caller>;
 export const OPEN_ONLY_CALLERS: readonly Caller[] = ["x402", "human_check"];
 
 export class LaneRefusedError extends Error {
-  constructor(caller: Caller) {
-    super(`caller "${caller}" may only read open-lane facts; licensed lane refused`);
+  constructor(caller: Caller, lanes: readonly string[] = []) {
+    const refused = lanes.filter((l) => l !== "open");
+    super(
+      `caller "${caller}" may only read open-lane facts; ${refused.length ? refused.join(" and ") : "non-open"} lane refused`,
+    );
     this.name = "LaneRefusedError";
   }
 }
+
+/** True when an open-only caller asks for any lane but open (licensed or paid_own_use). */
+const breachesOpenOnly = (caller: Caller, lanes: readonly string[]) =>
+  OPEN_ONLY_CALLERS.includes(caller) && lanes.some((l) => l !== "open");
 
 export const Filter = z.object({
   field: FieldName,
@@ -56,7 +63,7 @@ export const GetVerifiedFactsParams = z
     mode: PointInTimeMode.default("reconstructed"),
   })
   .superRefine((p, ctx) => {
-    if (OPEN_ONLY_CALLERS.includes(p.caller) && p.lanes.includes("licensed")) {
+    if (breachesOpenOnly(p.caller, p.lanes)) {
       ctx.addIssue({
         code: "custom",
         path: ["lanes"],
@@ -74,12 +81,8 @@ export function parseGetVerifiedFactsParams(
   input: unknown,
 ): z.output<typeof GetVerifiedFactsParams> {
   const loose = z.object({ caller: Caller, lanes: z.array(Lane) }).safeParse(input);
-  if (
-    loose.success &&
-    OPEN_ONLY_CALLERS.includes(loose.data.caller) &&
-    loose.data.lanes.includes("licensed")
-  ) {
-    throw new LaneRefusedError(loose.data.caller);
+  if (loose.success && breachesOpenOnly(loose.data.caller, loose.data.lanes)) {
+    throw new LaneRefusedError(loose.data.caller, loose.data.lanes);
   }
   return GetVerifiedFactsParams.parse(input);
 }

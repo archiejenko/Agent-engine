@@ -1,3 +1,4 @@
+import type { Lane } from "@ae/contracts";
 import type { SqlDriver, SqlValue } from "./driver.ts";
 
 /**
@@ -33,7 +34,7 @@ export interface GraphSpecRow {
   content_hash: string | null;
   registry_version: string | null;
   compiled: unknown;
-  lane: "open" | "licensed" | null;
+  lane: Lane | null;
   worst_case_cost_gbp: number | null;
   autonomy: "L0" | "L1" | "L2" | "L3" | null;
   shape_fingerprint: string | null;
@@ -303,7 +304,7 @@ export function graphStorage(db: SqlDriver) {
           content_hash: string;
           registry_version: string;
           compiled: unknown;
-          lane: "open" | "licensed";
+          lane: Lane;
           worst_case_cost_gbp: number;
           autonomy: "L0" | "L1" | "L2" | "L3";
           shape_fingerprint: string;

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { Lane } from "./common.ts";
 
 /**
  * v3 Phase 6 (with v2 Phase 7): signals, idea cards, the thread, and the Board.
@@ -40,7 +41,7 @@ export const Signal = z
     field: z.string().regex(/^[a-z][a-z0-9_]{1,40}$/),
     source_name: z.string().regex(/^[a-z][a-z0-9_]{1,40}$/),
     source_url: z.string().url().max(500),
-    lane: z.enum(["open", "licensed"]),
+    lane: Lane,
     entity_id: z.string().max(20).nullable(),
     signal_type: z.string().regex(/^[a-z][a-z0-9_]{1,40}$/),
     /** A number, a boolean, or a short lowercase token (a status or code): never a sentence. */
@@ -96,7 +97,7 @@ export const IdeaCard = z
     thesis: z.string().min(1).max(800),
     taxonomy_node: z.string().min(1),
     route: MonetisationRoute,
-    lane: z.enum(["open", "licensed"]),
+    lane: Lane,
     regulated: z.boolean(),
     /** Filled in by Archie on a regulated introduction card before it can be passed. */
     legal_check: z.object({ by: z.string(), note: z.string().min(1), at: z.string() }).nullable(),

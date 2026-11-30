@@ -1,0 +1,37 @@
+{
+  "_note": "v4 Phase 2 (PLAN.md \u00a76.3, \u00a79): guardrail thresholds. Agents read these; they never write them (rule 14). Warm-up: ~10/day per inbox, doubling weekly while healthy, capped at 40/day in the first quarter. Breakers trip before the provider lines (complaints 0.08% against the 0.1% line).",
+  "version": 1,
+  "cooldown_days": 90,
+  "warmup": {
+    "start_per_day": 10,
+    "double_every_days": 7,
+    "max_per_day": 40,
+    "healthy_bounce_max": 0.02,
+    "healthy_complaint_max": 0.001
+  },
+  "breakers": {
+    "bounce_spike": {
+      "window_sends": 100,
+      "max_rate": 0.03,
+      "per_inbox_per_hour": 5
+    },
+    "complaint_rate": {
+      "window_days": 7,
+      "max_rate": 0.0008
+    },
+    "opt_out_spike": {
+      "window_sends": 100,
+      "max_rate": 0.03
+    },
+    "spend_overrun": {
+      "forecast_multiple": 1.2
+    },
+    "schema_drift": {
+      "max_invalid_rate": 0.05
+    },
+    "verifier_collapse": {
+      "window": 20,
+      "min_pass_rate": 0.8
+    }
+  }
+}

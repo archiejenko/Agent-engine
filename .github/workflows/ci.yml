@@ -16,6 +16,10 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # Regenerate the Worker's brain/ bundle first, so typecheck and tests check what would deploy
+      # (the committed copy can be stale). Build reports are excluded (scripts/gen-brain.ts).
+      - name: Bundle brain/ as it would deploy
+        run: pnpm gen:brain
       - name: Typecheck
         run: pnpm typecheck
       - name: Lint

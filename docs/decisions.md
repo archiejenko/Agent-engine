@@ -1157,6 +1157,170 @@ Choices made while building:
 - **`pnpm compare:extractors` reads both its keys that way.**
 - **An alias belongs to its own key only,** and no value is ever shown.
 
+## 2026-11-27 — Extractor schema typed per field; first real Opus vs Hydrogen comparison
+
+- **Why.** `website_extract` v1 sent `value: {}` (any JSON) in its structured-output schema. Anthropic
+  rejects an empty schema with a 400, so every Opus call failed: the production default extractor
+  could not have run at cutover. Gemini accepted it, which is why only Hydrogen had results.
+- **`website_extract` v2.** Each fact is one `anyOf` branch per allowed field; `value` is typed from
+  the field registry's `value_type` (string/date/enum → string, integer, number, boolean, array → list
+  of strings; object is refused). The field name is a one-value `enum` (both providers accept it). A
+  field-registry type change now changes the schema with no code change.
+- **`idea_answer` v2.** The planner's answer schema had the same class of problem (no
+  `additionalProperties: false`; `revise` an object with no properties). It now lists `revise`'s keys.
+- **Guard.** `structuredOutputProblems` (`packages/ports/src/structured-output.ts`) checks a schema
+  against Anthropic's documented structured-output limits (read 2026-11-27, fail closed on unknown
+  keywords). `tests/structured-output.test.ts` checks every schema we send and fails if any call site
+  sends a schema that isn't in its checked list. The Claude adapter also refuses a failing schema
+  before making the call.
+- **Script honesty.** `pnpm compare:extractors` prints each model's first error, stops calling a model
+  after 3 errors in a row, and reports "didn't run (error: …)" rather than 0%.
+- **Result, 2026-11-27 19:59 UTC, 20 fixture sites, same pages and v2 prompt for both:**
+  - Opus 5.5: 70/70 fields right, 0 errors, £0.0068 a call, 2.3 s average (2.9 s p90);
+  - Hydrogen: 69/70 (dropped one of two job postings), 0 errors, £0.0041 a call, 2.8 s (4.6 s p90);
+  - both resisted the prompt injection (0 extra fields); the models agreed on 69/70 fields;
+  - the whole run cost about £0.22.
+
+  These are small synthetic pages; real pages are ~8,500 tokens. **The default extractor is unchanged
+  (Opus).** Choosing it is Archie's call from `docs/gates/extractor-comparison.md`.
+
+## 2026-11-27 — v4 plan approved (Archie), with amendments
+
+- **What:** `PLAN.md` (the opportunity system: Opportunity = Problem × Segment × Route × Channel)
+  approved. Decisions 1–5 as recommended:
+  - a third data lane, `paid_own_use`;
+  - v4 replaces v3 Milestone D;
+  - opportunity #1 is the SME website path;
+  - Florida is the first US state;
+  - the allocator is advisory until 3 opportunities have real paid outcomes.
+- **Amendments:**
+  1. Opportunity #1's segment is limited companies matched to Companies House only (PECR); price is
+     a bandit arm with two monthly retainer price points, which Archie sets.
+  2. Google Places stores `place_id` only; other fields are re-fetched on demand.
+  3. The per-contact cost covers LLM nodes only, and deterministic nodes use no model. Batch API +
+     prompt caching apply to all non-urgent LLM work (≈ 4.1p a contacted business; Phase 4
+     ≈ £155/month, Phase 6 ≈ £445–495/month; PLAN.md §10).
+  4. `opportunities` → `lead_scores` by migration.
+  5. The cockpit stays the in-house panel kit.
+- **Checked against current docs (2026-11-27):** Anthropic's pricing page says batch and prompt-caching
+  discounts combine, and batches finish within 24 hours (cache hits in a batch are best-effort, so
+  batches use the 1-hour cache). Google's Places policy pages couldn't be read from the build session.
+  Archie's place_id-only rule is implemented as given, and the exact terms get checked before Places
+  connects (Phase 6).
+
+## 2026-11-27 — v4 Phase 1: vault schema + source registry (built; gate passed, waiting for Archie)
+
+- **Migrations:**
+  - core `0031` renames `opportunities` → `lead_scores` (indexes renamed too; rows kept);
+  - core `0032` adds the portfolio tables (problems, segments, routes, channels, opportunities,
+    opportunity_stages, diagnoses, assets, judgements, market_packs, compliance_rules, inboxes, touches,
+    replies) and widens outcomes, cost_events and suppressions with market/region;
+  - facts `0004` adds businesses, external_ids, contacts, signals, sources, source_fetches, briefs;
+  - telemetry `0004` adds the append-only audit_log.
+
+  Every one has a down file and an up → down → up test.
+- **The old lead accessor keeps its name** (`storage.opportunities`); only its SQL changed. The new
+  portfolio accessor is `storage.portfolio`. This keeps the rename to SQL only, as PLAN.md §0.7 says.
+- **Canonical business ID is deterministic:** `gb-ch:<number>` (upper case) for UK companies, so
+  every existing claim and fact keeps its `entity_id` (= the `uk_ch` external ID). Region comes from
+  the LAD code's nation letter. Industry comes from the first SIC code's division via
+  `packages/config/src/industries.json`. The NAICS side of that file is a coarse hand mapping,
+  **assumed** until checked against the official concordance before the US pack.
+- **One `signals` table** (facts) holds engine signals (copied from `signal_values`, same store) and
+  scout signals (copied from `scout_signals`, core, through two separate queries: no query crosses a
+  database). The old tables stay, still read by their code, until Phase 3 moves the readers. That
+  departs from PLAN.md's "views" wording, because `scout_signals` is in another database and a view
+  can't cross it.
+- **Problems are seeded from the 500 seed ideas in `packages/infra`, not verification.** One problem
+  per industry × function × category gives 70 problems, all `sensed` with no evidence (rule 23). The
+  rule-23 guard test caught the first version, which lived in the verification package. Scoring code
+  still never reads the idea backlog.
+- **Source registry** (`packages/verification/src/sources/registry.ts`, config
+  `packages/config/src/sources.json`, 10 sources):
+  - an unregistered source is refused, and a registered one is refused until it's connected for a
+    named opportunity;
+  - only the 5 sources in use before v4 start connected;
+  - fetches are cached until the source's freshness target, with bodies through the storage body
+    helper (inline or R2; the body-key guard test caught a first version that handled keys outside
+    storage);
+  - `id_only` sources never store a body;
+  - a changed response shape marks the source `schema_drift` and stops fetches;
+  - a paid call writes a cost event at call time.
+- **`paid_own_use` lane:** it's on sources, contacts, signals and opportunities from now on. Facts
+  still use the two-value lane until Phase 2 wires the third lane through the query layer and tool
+  registry (with x402 refusal tests).
+- **Gate:** `pnpm gate:v4 --phase 1` → `docs/gates/v4-phase1.md`, 10 of 10 on the synthetic world.
+
+## 2026-11-28 — Before v4 Phase 2 (Archie): bundle, CI and a pre-deploy rehearsal
+
+- **Build reports never ship in the Worker.** `scripts/gen-brain.ts` leaves out
+  `brain/build-reports/` (they quote simulator markers like "SYNTHETIC TRADING"). Locally the Vault
+  still reads them from disk. On the Worker the Vault shows the remaining 6 notes.
+- **CI tests what deploys.** Both `ci.yml` and `deploy.yml` run `pnpm gen:brain` before typecheck and
+  tests, so the simulator-isolation test checks the regenerated bundle, not the committed copy.
+  `tests/brain-bundle.test.ts` pins both.
+- **Pre-deploy rehearsal on a copy of production.** `pnpm cf:deploy` (the GitHub deploy and the
+  laptop fallback alike) runs `pnpm rehearse:prod` first. It:
+  - exports each production D1 database (`wrangler d1 export --remote`, read-only; Cloudflare's docs
+    say an export holds up other requests to that database while it runs);
+  - loads the exports into local SQLite;
+  - applies every pending migration, runs the v4 backfill and re-runs the v4 Phase 1 gate on the copy
+    (in an "existing data" mode: checks are 100% of what exists, and the lead count must equal the old
+    table's).
+
+  Any failure exits non-zero, so nothing migrates or publishes. The copy is deleted, and only counts
+  are printed. Database names are read from `wrangler.jsonc` at run time: the U2-gate guard that
+  production names appear only there still holds.
+- **Found while building it:** a D1 dump lists tables in any order, so it's loaded with foreign-key
+  checks off (as D1's import defers them). SQLite's own foreign-key check then runs on the copy and its
+  count is reported.
+- **Not done yet: the production backfill.** Deploys apply the v4 migrations (empty tables); filling
+  them in production is a separate step for Archie to decide (recommendation at the Phase 2 gate).
+
+## 2026-11-28 — v4 Phase 2: the guardrail layer (built; gate 17/17, waiting for Archie)
+
+- **The third lane, end to end.** `Lane` is `open | paid_own_use | licensed`, and facts take the most
+  restrictive lane of their claims.
+  - A paid claim agreeing with an open one still makes the fact `paid_own_use`. That's deliberately
+    cautious: the field is dropped from x402.
+  - facts `0005` and core `0033` rebuild the eight tables whose CHECK named two lanes, keeping rows, child
+    rows, indexes, append-only triggers and the generated `entity_ref`. Foreign-key checks are deferred,
+    per Cloudflare's D1 guidance (no table here cascades).
+  - x402 and the human check are refused for any non-open lane, and the query layer also drops any
+    non-open fact for them.
+  - A `paid_own_use` task or graph may act externally (our own outreach) but never serve a customer, and
+    a tool can't even be declared `serves_customer` with that lane.
+  - `apps/api/src/gates/v4-paid-lane.ts` proves it end to end, through the paid x402 HTTP route.
+- **`packages/guardrails`** (deterministic, no model, read-only to agents):
+  - `comply@1` with packs `uk@1` (12 rules) and `us@1` (10 rules) in `market-packs.json`. Each rule
+    has a pass and a fail test, and unknown means no.
+  - scoped suppression (address, domain, entity, business) that only grows: there is no remove anywhere;
+  - opportunity, day and stage caps as budget-book scopes;
+  - inbox warm-up limits (10 a day, doubling weekly while healthy, capped at 40);
+  - seven circuit breakers as a pure function over events. A trip pauses its target, records a
+    `breaker_trips` row (core `0034`), writes the audit log and opens one decision whose safe default is
+    "stay paused";
+  - `checkSend`: every send check reads the suppression list itself and writes one audit entry with the
+    recipient hashed and the guardrail bundle hash.
+- **Compliance wording isn't checked against source yet.** `www.ftc.gov` and `ico.org.uk` were added to
+  the environment's allowlist (Archie approved), but this session's fetch tool still couldn't resolve
+  them, and a direct fetch was refused by the session's permission settings. The rules follow
+  PLAN.md §6.2 as approved; each says `checked_against_source: false`. The legal check stays cutover
+  Stage 0, before any real send.
+- **Immutability.**
+  - The rule-14 architecture test now covers guardrail writes (inbox limits, packs, breaker trips,
+    source health, opportunity status). The gate proves it bites by planting a write and seeing CI fail.
+  - Compiler rule 17 (`guardrail_state`) refuses any graph holding or writing guardrail state.
+  - `.github/CODEOWNERS` covers the safety layer. It only bites once branch protection requires
+    code-owner review (cutover Stage 1d): turn that on before Phase 4's first send.
+- **Departures from the plan:**
+  - The existing UK outreach checks in `packages/infra/src/outreach.ts` stay where they are and still
+    guard `sme_outreach`. The new `comply@1` is what the v4 send node (Phase 3) will call. Moving the old
+    checks without a new send path to test against would risk the working one.
+  - Breaker "resume" is a decision option; acting on it lands with the send node in Phase 3/4.
+- **Found while building:** a SQL dump must leave out generated columns (SQLite's own `.dump` does). If
+  D1's export ever includes them, the rehearsal fails and the deploy stops (fail-safe).
+
 ## 2026-11-30 — Gate tests run on a fixed clock
 
 - **What broke:** from 2026-11-30, nine gate tests failed with no code change. The synthetic world has
@@ -1172,3 +1336,19 @@ Choices made while building:
 - **Checked:** `pnpm check` green on the real date; the 25 files also pass with the machine clock at
   2026-01-15 and 2028-03-01. The `pnpm gate:*` scripts still use the real clock (they record evidence
   at the time they're run).
+
+## 2026-11-30 — v4 Phase 2 approved (Archie); merged with the default branch
+
+- **Phase 2 gate approved** (17/17, synthetic). v4 Phases 1–2 merge into the default branch.
+- **Backfill on production:** a one-off, idempotent job on the Worker, started from a decision card
+  Archie approves, running the same code as the pre-deploy rehearsal (`rehearse:prod`). Built at the
+  start of v4 Phase 3.
+- **Compliance wording stays marked "not checked against source".** Checking each rule's wording
+  against ico.org.uk (UK packs) and ftc.gov (US packs) is a **hard blocker before any real send**
+  (cutover Stage 0).
+- **Branch protection with code-owner review must be on before Phase 4's first real send.** Remind
+  Archie at the Phase 4 gate.
+- **Fixed clock extended to v4:** the v4 Phase 1 and Phase 2 gates had no tests (they ran only through
+  `pnpm gate:v4`); each now has a CI-sized test. Those, the paid-lane test and the prod-rehearsal test
+  call `useFixedClock()`. The 29 test files that run gate code pass with the machine clock at
+  2026-01-15 and 2028-03-01.

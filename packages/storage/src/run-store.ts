@@ -1,3 +1,4 @@
+import type { Lane } from "@ae/contracts";
 import type { BlobStore } from "./blobs.ts";
 import { bodyOf, makeBodies } from "./bodies.ts";
 import type { SqlDriver, SqlValue } from "./driver.ts";
@@ -21,7 +22,7 @@ export interface StateValueRow {
   iteration: number;
   value: unknown;
   untrusted: boolean;
-  lane: "open" | "licensed";
+  lane: Lane;
   written_by: string;
 }
 
@@ -90,7 +91,7 @@ export const RUN_STORE_SCHEMA = [
   iteration INTEGER NOT NULL,
   value TEXT NOT NULL,
   untrusted INTEGER NOT NULL DEFAULT 0,
-  lane TEXT NOT NULL CHECK (lane IN ('open', 'licensed')),
+  lane TEXT NOT NULL CHECK (lane IN ('open', 'paid_own_use', 'licensed')),
   written_by TEXT NOT NULL,
   created_at TEXT NOT NULL,
   PRIMARY KEY (run_id, key, iteration)
@@ -121,7 +122,7 @@ const toState = (r: Row) => ({
   iteration: Number(r.iteration),
   value: pj(r.value),
   untrusted: r.untrusted === 1 || r.untrusted === true,
-  lane: r.lane as "open" | "licensed",
+  lane: r.lane as Lane,
   written_by: r.written_by as string,
   created_at: r.created_at as string,
 });
