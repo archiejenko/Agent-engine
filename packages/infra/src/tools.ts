@@ -175,8 +175,10 @@ export class ToolRegistry {
     // or resumed step with the same task, tool and arguments gets the first result back, or is refused
     // while the first attempt's outcome is unknown (until a person checks, or the tool confirms it didn't
     // happen). A dry run and a live run of the same call are different effects.
+    // A variable-cost call (an Actor run, a payment) is recorded the same way: a crash after the provider
+    // ran it and before its result was saved must never run (and pay for) it again (integrations I2 fix).
     let effectKey: string | null = null;
-    if (reg.external) {
+    if (reg.external || reg.max_cost_gbp !== undefined) {
       effectKey = await effectKeyFor(ctx.task.task_id, name, args, dryRun);
       const prior = await this.storage.effects.get(effectKey);
       if (prior?.status === "done") {
@@ -222,6 +224,8 @@ export class ToolRegistry {
     }
     // What the tool reported (provider message id…), kept if recording it afterwards fails.
     let reported: unknown = null;
+    // What this call cost, once the tool said so (kept for the failure path below).
+    let knownPrice: number | null = null;
     try {
       const recorded: ((s: Storage) => Promise<void>)[] = [];
       const raw = await t.handler(args, {
@@ -260,34 +264,12 @@ export class ToolRegistry {
       // recorded on its own before the call ran (rule 17).
       // One cost event per completed call, written now (data layer plan, commit 0). A dry-run call
       // didn't incur its price: recorded as dry_run at £0, so it never counts as live spend.
-      const m = { ...taskMeter(ctx.task, null), ...(ctx.meter ?? {}) };
+      knownPrice = price;
       await this.storage.unit(async (s) => {
         for (const fn of recorded) await fn(s);
         if (effectKey) await s.effects.finish(effectKey, "done", out.result, null, untrusted);
         if (price > 0) await s.tasks.addCost(ctx.task.task_id, price);
-        await s.costEvents.add({
-          event_id: crypto.randomUUID(),
-          at: new Date(this.now()).toISOString(),
-          run_id: m.run_id ?? null,
-          graph_id: m.graph_id ?? null,
-          graph_version: m.graph_version ?? null,
-          node_id: m.node_id ?? null,
-          task_id: ctx.task.task_id,
-          opportunity_id: m.opportunity_id ?? null,
-          revenue_path: m.revenue_path ?? null,
-          shape_fingerprint: m.shape ?? null,
-          mode: m.mode ?? (this.sandbox ? "sandbox" : "live"),
-          category: "tool",
-          unit: `call:${name}`,
-          quantity: 1,
-          unit_price_gbp: price,
-          amount_gbp: dryRun ? 0 : price,
-          price_table_version: this.priceTableVersion,
-          synthetic: m.synthetic === true,
-          dry_run: dryRun,
-          playbook: m.playbook ?? null,
-          step_id: m.step_id ?? null,
-        });
+        await s.costEvents.add(this.costEvent(ctx, name, price, dryRun));
       });
       this.calls.push({ tool: name, args, result: out.result, blocked: false, error: null });
       return { result: out.result, untrusted, dry_run: dryRun };
@@ -317,6 +299,23 @@ export class ToolRegistry {
             reg.max_cost_gbp ?? 0,
           );
       }
+      // A spending tool that failed after it may have reached the provider (a timeout, a lost response,
+      // a crash while saving): its price is recorded as spent, at what it reported or else its maximum
+      // (or listed price), because we can't tell what was charged. Never under-count money.
+      if (
+        reg.spends &&
+        !dryRun &&
+        !(e instanceof ToolBlockedError || e instanceof KeyFailedError)
+      ) {
+        const spent = knownPrice ?? reg.max_cost_gbp ?? reg.cost_gbp_per_call;
+        if (spent > 0)
+          await this.storage
+            .unit(async (s) => {
+              await s.tasks.addCost(ctx.task.task_id, spent);
+              await s.costEvents.add(this.costEvent(ctx, name, spent, false));
+            })
+            .catch(() => undefined); // the original error matters more; budgets already hold it
+      }
       if (e instanceof KeyFailedError && this.keys)
         await this.keys.used(e.key, false, message, secrets);
       if (effectKey)
@@ -333,6 +332,37 @@ export class ToolRegistry {
         throw new ToolBlockedError(e.tool, scrub(e.reason, secrets));
       throw new Error(message);
     }
+  }
+
+  /**
+   * One cost event per completed call (data layer plan, commit 0). A dry-run call didn't incur its
+   * price: recorded as dry_run at £0, so it never counts as live spend.
+   */
+  private costEvent(ctx: ToolContext, name: string, price: number, dryRun: boolean) {
+    const m = { ...taskMeter(ctx.task, null), ...(ctx.meter ?? {}) };
+    return {
+      event_id: crypto.randomUUID(),
+      at: new Date(this.now()).toISOString(),
+      run_id: m.run_id ?? null,
+      graph_id: m.graph_id ?? null,
+      graph_version: m.graph_version ?? null,
+      node_id: m.node_id ?? null,
+      task_id: ctx.task.task_id,
+      opportunity_id: m.opportunity_id ?? null,
+      revenue_path: m.revenue_path ?? null,
+      shape_fingerprint: m.shape ?? null,
+      mode: m.mode ?? (this.sandbox ? ("sandbox" as const) : ("live" as const)),
+      category: "tool" as const,
+      unit: `call:${name}`,
+      quantity: 1,
+      unit_price_gbp: price,
+      amount_gbp: dryRun ? 0 : price,
+      price_table_version: this.priceTableVersion,
+      synthetic: m.synthetic === true,
+      dry_run: dryRun,
+      playbook: m.playbook ?? null,
+      step_id: m.step_id ?? null,
+    };
   }
 
   drainCalls(): ToolCallRecord[] {

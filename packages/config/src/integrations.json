@@ -1,14 +1,25 @@
 {
   "_note": "Integrations (brain/build-reports/integrations-plan.md). The ONLY outside tools agents can reach, each listed by hand with our own description, lane, roles, price and keys. Nothing is ever registered from a server's own tool list. Each tool's input schema is pinned by hash (schema_sha256): a tool with no pin runs dry only, and a live schema that differs from the pin is refused and pauses the source. Pins are written by `pnpm integrations:pin <server>` on Archie's machine and reviewed in a PR. CODEOWNERS-protected (rule 14).",
   "version": 1,
-  "defaults": { "timeout_ms": 20000, "max_bytes": 524288, "schema_cache_minutes": 10 },
+  "defaults": {
+    "timeout_ms": 20000,
+    "max_bytes": 524288,
+    "schema_cache_minutes": 10
+  },
   "servers": [
     {
       "server": "exa",
       "transport": "mcp",
       "url": "https://mcp.exa.ai/mcp",
-      "auth": { "header": "x-api-key", "key": "EXA_API_KEY", "prefix": "" },
-      "tool_selection": { "kind": "query", "param": "tools" },
+      "auth": {
+        "header": "x-api-key",
+        "key": "EXA_API_KEY",
+        "prefix": ""
+      },
+      "tool_selection": {
+        "kind": "query",
+        "param": "tools"
+      },
       "extra_headers": {},
       "source_id": "exa",
       "docs_url": "https://exa.ai/docs/reference/exa-mcp",
@@ -27,6 +38,22 @@
           "rate_limit_per_min": 30,
           "cost_gbp_per_call": 0.0055,
           "_cost_note": "$7 per 1,000 searches (exa.ai/docs/reference/pricing, read 2026-12-01) x 0.79 USD->GBP; contents for the first 10 results included.",
+          "args": {
+            "query": {
+              "type": "string",
+              "required": true,
+              "max_length": 300,
+              "refuse_patterns": ["\\bcategory\\s*:\\s*(people|personal\\s*site)\\b"]
+            },
+            "numResults": {
+              "type": "integer",
+              "required": false,
+              "min": 1,
+              "max": 10
+            }
+          },
+          "response": "exa_search_text",
+          "_args_note": "At most 10 results: Exa includes page contents for the first 10 in the search price, so a call costs one search. A query containing category:people (LinkedIn profiles) or category:personal site is refused: no people searches (PECR/GDPR). Exa's source: exa-labs/exa-mcp-server src/tools/webSearch.ts, read 2026-12-01.",
           "schema_sha256": null
         },
         {
@@ -40,6 +67,30 @@
           "rate_limit_per_min": 30,
           "cost_gbp_per_call": 0.0008,
           "_cost_note": "$1 per 1,000 pages per content type (pricing page, read 2026-12-01) x 0.79; one URL per call.",
+          "args": {
+            "urls": {
+              "type": "string_array",
+              "required": true,
+              "max_items": 1,
+              "item_max_length": 500,
+              "item_pattern": "^https://[^\\s]+$",
+              "refuse_patterns": [
+                "linkedin\\.com/(in|pub)/",
+                "facebook\\.com/",
+                "instagram\\.com/",
+                "x\\.com/",
+                "twitter\\.com/"
+              ]
+            },
+            "maxCharacters": {
+              "type": "integer",
+              "required": false,
+              "min": 500,
+              "max": 10000
+            }
+          },
+          "response": "exa_fetch_text",
+          "_args_note": "One https page per call (one page = one price). Personal social profiles are refused. Exa's source: src/tools/webFetch.ts, read 2026-12-01.",
           "schema_sha256": null
         }
       ]
@@ -48,8 +99,15 @@
       "server": "apify",
       "transport": "mcp",
       "url": "https://mcp.apify.com",
-      "auth": { "header": "authorization", "key": "APIFY_TOKEN", "prefix": "Bearer " },
-      "tool_selection": { "kind": "query", "param": "tools" },
+      "auth": {
+        "header": "authorization",
+        "key": "APIFY_TOKEN",
+        "prefix": "Bearer "
+      },
+      "tool_selection": {
+        "kind": "query",
+        "param": "tools"
+      },
       "extra_headers": {},
       "source_id": null,
       "docs_url": "https://docs.apify.com/platform/integrations/mcp",

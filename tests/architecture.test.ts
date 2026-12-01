@@ -239,6 +239,7 @@ describe("CODEOWNERS covers the safety layer (rule 14)", () => {
       // Integrations I1: which outside tools exist, what they may do, and the transport's limits.
       "/packages/config/src/integrations.json",
       "/packages/infra/src/integrations.ts",
+      "/packages/infra/src/integration-parsers.ts",
       "/packages/ports/src/mcp.ts",
       "/packages/ports/src/mcp-real.ts",
     ])

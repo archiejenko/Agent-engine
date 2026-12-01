@@ -1421,3 +1421,27 @@ Choices made while building:
   - the source registry gained `metered_by_caller` so a tool call isn't costed twice;
   - the pin check runs only before a real network call (a cache hit needs no server).
 
+## 2026-12-01 — Integrations I1 approved; Archie's two fixes; I2 (Exa only) built (gate 13/13)
+
+- **Fix 1 (lanes):** `send_email` allows `paid_own_use` (its own outreach, never a customer deliverable),
+  so research done with Exa can lead to a send. The graph's send step follows, because it uses
+  `send_email`'s registration (the v4 Phase 3 `send` node will reuse it). Customer tools (`send_report`,
+  the claim tools) stay open-only; the x402 and human-check callers still refuse paid data.
+- **Fix 2 (no double charge):** any tool with `max_cost_gbp` is effect-recorded before it runs (rule 17).
+  New config field `max_charge_arg` makes the handler pass our cap as the provider's own per-run maximum:
+  GBP→USD at `models.json` `usd_to_gbp`, rounded down to the cent, never settable by the caller. A
+  variable-cost tool without it is refused by the config check.
+- **I2, Exa only:**
+  - per-tool `args` in config (anything undeclared is refused): at most 10 results and one https page
+    per call, so the price per call stays fixed; people searches (`category:people`, which searches
+    LinkedIn) and personal social profiles refused;
+  - a response parser per tool (`integration-parsers.ts`) that drops authors' names, and pauses the
+    source when Exa's format changes;
+  - fixtures built from Exa's own server source (no key in the build session).
+- **Three gaps found and fixed:**
+  - the key is scrubbed before a response is cached;
+  - parsed tools give the source registry a fixed fingerprint (one source, two shapes, and empty lists
+    would otherwise have tripped false drift on the first fetch after a search);
+  - a spending tool that fails after it may have reached the provider records its price, never £0.
+- **Still not live:** Exa's tools are unpinned (dry only), and the `exa` source isn't connected.
+

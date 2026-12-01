@@ -19,7 +19,7 @@ import {
 } from "@ae/ports";
 import type { Storage } from "@ae/storage";
 import { openSqliteStorage } from "@ae/storage/sqlite";
-import { SourceRegistry } from "@ae/verification";
+import { fetchKey, SourceRegistry } from "@ae/verification";
 import { beforeEach, describe, expect, it } from "vitest";
 import { BudgetBook, LocalBudgetPort, MapKv } from "../budget.ts";
 import { setKillSwitch } from "../controls.ts";
@@ -35,6 +35,7 @@ import { KeyRing } from "../keys.ts";
 import { parsePlaybook } from "../playbook.ts";
 import { createTask } from "../tasks.ts";
 import { ToolBlockedError, ToolRegistry } from "../tools.ts";
+import { ACME_PAGE, EXA_FETCH_SCHEMA, EXA_SEARCH_SCHEMA, exaSearchText } from "./fixtures/exa.ts";
 
 const SKILL = readFileSync(
   join(import.meta.dirname, "../../../../playbooks/sme_outreach/SKILL.md"),
@@ -49,18 +50,13 @@ function must<T>(v: T | undefined | null): T {
 }
 const KEY = "exa-test-key-0123456789abcdef"; // a planted value: it must never appear anywhere we keep
 
-const SEARCH_SCHEMA = {
-  type: "object",
-  properties: { query: { type: "string" }, numResults: { type: "number" } },
-  required: ["query"],
-};
-const FETCH_SCHEMA = {
-  type: "object",
-  properties: { urls: { type: "array", items: { type: "string" } } },
-};
-const searchResult = (args: Record<string, unknown>) => ({
-  results: [{ title: `About ${String(args.query)}`, url: "https://acme.example/", text: "Acme" }],
-});
+const SEARCH_SCHEMA = EXA_SEARCH_SCHEMA;
+const FETCH_SCHEMA = EXA_FETCH_SCHEMA;
+/** As Exa's server formats it (text), so the call goes through the real parser. */
+const searchResult = (args: Record<string, unknown>) =>
+  exaSearchText([
+    { title: `About ${String(args.query)}`, url: "https://acme.example/", text: "Acme" },
+  ]);
 
 /** The shipped config with pins set to the fixtures' schemas (the pinning run's output). */
 async function pinnedConfig(): Promise<IntegrationsConfig> {
@@ -86,7 +82,7 @@ async function setup(o: { cfg?: IntegrationsConfig; keys?: boolean } = {}) {
   mcp = new FakeMcpToolClient({
     exa: {
       web_search_exa: { inputSchema: SEARCH_SCHEMA, result: searchResult },
-      web_fetch_exa: { inputSchema: FETCH_SCHEMA, result: { text: "page" } },
+      web_fetch_exa: { inputSchema: FETCH_SCHEMA, result: ACME_PAGE },
     },
   });
   const counting = mcp.callTool.bind(mcp);
@@ -286,10 +282,23 @@ describe("integration tools through the registry (I1 gate)", () => {
 
   it("a key never appears in any result, call log, cost event or stored fetch", async () => {
     await liveOn();
-    must(mcp.fixtures.exa?.web_search_exa).result = { echoed: `x-api-key: ${KEY}` }; // a server echoing it back
+    must(mcp.fixtures.exa?.web_search_exa).result = exaSearchText([
+      { url: "https://acme.example/", highlights: [`x-api-key: ${KEY}`] }, // a server echoing it back
+    ]);
     const r = await tools.call("exa_search", { query: "leak" }, ctx(t.paid));
-    const kept = JSON.stringify([r, tools.calls, await costFor(t.paid.task_id), mcp.calls]);
+    const cached = await storage.vault.fetches.get(
+      await fetchKey("exa", { tool: "web_search_exa", args: { query: "leak" } }),
+    );
+    expect(cached?.body).toBeTruthy(); // the response WAS cached...
+    const kept = JSON.stringify([
+      r,
+      tools.calls,
+      await costFor(t.paid.task_id),
+      mcp.calls,
+      cached, // ...with the key removed
+    ]);
     expect(kept).not.toContain(KEY);
+    expect(JSON.stringify(cached)).toContain("[key removed]");
   });
 
   it("a tool with no pin runs dry only: a live call is refused before the network", async () => {

@@ -752,6 +752,50 @@ const LANE_ORDER = { open: 0, paid_own_use: 1, licensed: 2 } as const;
 const KEY_NAME = z.string().regex(/^[A-Z][A-Z0-9_]{2,63}$/);
 const SHA256 = z.string().regex(/^[0-9a-f]{64}$/);
 
+/**
+ * One argument a caller may pass to an integration tool (integrations I2). Anything not declared is
+ * refused, so a caller can't raise the cost of a call (more results, more pages) or ask for personal
+ * data (a refused pattern), whatever the server itself would accept.
+ */
+const RegexSource = z.string().refine((r) => {
+  try {
+    new RegExp(r, "i");
+    return true;
+  } catch {
+    return false;
+  }
+}, "not a valid regular expression");
+export const IntegrationArg = z.discriminatedUnion("type", [
+  z.strictObject({
+    type: z.literal("string"),
+    required: z.boolean(),
+    max_length: z.number().int().positive(),
+    /** Case-insensitive patterns that refuse the call (e.g. a people search). */
+    refuse_patterns: z.array(RegexSource).default([]),
+  }),
+  z.strictObject({
+    type: z.literal("integer"),
+    required: z.boolean(),
+    min: z.number().int(),
+    max: z.number().int(),
+  }),
+  z.strictObject({
+    type: z.literal("string_array"),
+    required: z.boolean(),
+    max_items: z.number().int().positive(),
+    item_max_length: z.number().int().positive(),
+    /** Every item must match (case-insensitive), e.g. https only. */
+    item_pattern: RegexSource.optional(),
+    refuse_patterns: z.array(RegexSource).default([]),
+  }),
+  z.strictObject({
+    type: z.literal("object"),
+    required: z.boolean(),
+    max_keys: z.number().int().positive(),
+  }),
+]);
+export type IntegrationArg = z.infer<typeof IntegrationArg>;
+
 export const IntegrationTool = z
   .strictObject({
     /** The tool's name on the server. */
@@ -769,9 +813,27 @@ export const IntegrationTool = z
     max_cost_gbp: z.number().positive().optional(),
     /** Fixed arguments set by our code, never by the caller (e.g. which Apify Actor runs). */
     fixed_args: z.record(z.string(), z.json()).optional(),
+    /**
+     * For a variable-cost tool: the argument (dot path) that carries the provider's OWN per-run cap, e.g.
+     * Apify's `callOptions.maxTotalChargeUsd`. Our code fills it from `max_cost_gbp`, converted to USD and
+     * rounded down to the cent, so the provider enforces the cap too. The caller can never set it.
+     */
+    max_charge_arg: z
+      .string()
+      .regex(/^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$/)
+      .optional(),
     /** SHA-256 of the tool's input schema (canonical JSON). Null: not pinned yet, so dry runs only. */
     schema_sha256: SHA256.nullable(),
+    /** The arguments a caller may pass (anything else is refused). */
+    args: z.record(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/), IntegrationArg),
+    /**
+     * How the server's response is read: `json` as it comes, or a named parser in
+     * packages/infra/src/integration-parsers.ts (which also drops personal fields). A response the
+     * parser can't read pauses the source (format drift).
+     */
+    response: z.enum(["json", "exa_search_text", "exa_fetch_text"]),
     _cost_note: z.string().optional(),
+    _args_note: z.string().optional(),
   })
   .refine((t) => !t.spends || t.cost_gbp_per_call > 0 || t.max_cost_gbp !== undefined, {
     message: "a tool that spends money needs a price (cost_gbp_per_call or max_cost_gbp)",
@@ -865,6 +927,16 @@ export function loadIntegrationsConfig(
             );
       if (t.external && t.allowed_roles.some((r) => r !== "operator"))
         problems.push(`${t.name}: only the operator role may call an external tool`);
+      if (t.max_cost_gbp !== undefined && !t.max_charge_arg)
+        problems.push(
+          `${t.name}: a variable-cost tool must pass its cap to the provider too (max_charge_arg)`,
+        );
+      if (t.max_charge_arg && t.max_cost_gbp === undefined)
+        problems.push(`${t.name}: max_charge_arg needs a max_cost_gbp to convert`);
+      for (const k of Object.keys(t.fixed_args ?? {}))
+        if (k in t.args) problems.push(`${t.name}: ${k} is both fixed and open to the caller`);
+      if (t.max_charge_arg && (t.max_charge_arg.split(".")[0] ?? "") in t.args)
+        problems.push(`${t.name}: the caller could reach ${t.max_charge_arg}`);
     }
   }
   if (problems.length) throw new Error(`integrations.json refused: ${problems.join("; ")}`);

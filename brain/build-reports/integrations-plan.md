@@ -1,6 +1,6 @@
 ---
 title: Integrations plan (Exa, Apify, Smartlead, GitHub, Coinbase x402 buyer)
-status: approved 2026-12-01 (all six decisions as recommended, plus §8); I1 built, gate 12/12 (docs/gates/integrations-I1.md), stopped for Archie
+status: approved 2026-12-01 (all six decisions as recommended, plus §8); I1 approved (gate 12/12); I2 (Exa only) built with Archie's two fixes, gate 13/13 (docs/gates/integrations-I2.md), stopped for Archie
 date: 2026-12-01
 phases: [I0, I1, I2, I3, I4, I5]
 ---
@@ -72,6 +72,15 @@ its phase.
   **$1 per 1,000 pages** per content type. The Starter plan gives $10 of free credit a month.
   [direct: exa.ai/docs/reference/pricing.md]
 - Exa also takes x402 payments. Not used: a normal key is simpler.
+- **Re-read at the start of I2 (2026-12-01), from Exa's own MCP server source** (exa-labs/exa-mcp-server
+  `src/tools/webSearch.ts`, `webFetch.ts`, read first-hand):
+  - both tools answer in **text**, not JSON: per result `Title:`, `URL:`, `Published:`, `Author:`, then
+    `Highlights:` (or `Text:`), results separated by `---`. A small parser reads it (§4 I2);
+  - `web_search_exa` takes `query` and `numResults` (default 10); `web_fetch_exa` takes `urls` and
+    `maxCharacters` (default 3,000);
+  - **a query containing `category:people` searches LinkedIn profiles** (personal data). Refused in
+    code, with `category:personal site`;
+  - `Author` is a person's name: never read.
 
 ### 1.3 Apify (re-read first-hand 2026-12-01)
 
@@ -341,6 +350,31 @@ commit, push, **stop for you**.
   5. Personal fields dropped.
   6. Per-call cost on fakes within 1.5× of the estimate.
 
+**As built (2026-12-01), Exa only:**
+- **Archie's fix 1:** `send_email` (and so the graph's send step, which uses its registration) accepts
+  `paid_own_use`, so research done with Exa can lead to our own sends. Customer tools stay open-only,
+  and the x402 and human-check callers still refuse paid data.
+- **Archie's fix 2:** a variable-cost tool is effect-recorded like an external one (rule 17), so a crash
+  after an Apify run never runs or pays for it again. Its cap goes to Apify as Apify's own
+  `maxTotalChargeUsd` (GBP→USD at `models.json` `usd_to_gbp`, rounded down to the cent), via a config
+  field (`max_charge_arg`) the caller can't set.
+- **Argument limits in config** (`args`): anything undeclared is refused.
+  - `exa_search`: `query` (≤ 300 characters; no `category:people` or `category:personal site`) and
+    `numResults` (1–10, so the price per call stays fixed).
+  - `exa_fetch`: one https URL; no LinkedIn profiles, Facebook, Instagram or X.
+- **Response parsers** (`packages/infra/src/integration-parsers.ts`): typed JSON before anything is
+  cached, authors dropped. A response the parser can't read pauses the source (format drift, one
+  decision), and the call is still costed.
+- **Found while building, fixed with tests:**
+  - **The key could reach the cache:** a server echoing our key back would have had it cached in
+    `source_fetches` before the registry scrubbed it. The handler now scrubs before caching.
+  - **False drift:** the source registry keeps one response-shape fingerprint per source. Exa's two tools
+    share a source and their shapes differ (and an empty result looks different from a full one), so
+    the first fetch after a search would have paused Exa. Parsed tools now give a fixed fingerprint per
+    server; the strict parser is their drift check.
+  - **Failed paid calls weren't costed:** a spending tool that fails after it may have reached the
+    provider now records its price (or its maximum), never £0.
+
 ### I3: Smartlead as the email provider (inside v4 Phase 3, decision 2 approved)
 
 - Starts by confirming §1.4's open items. **If the docs contradict the design below, I stop and tell you
@@ -536,4 +570,15 @@ All six decisions approved as recommended, plus:
    first-hand at the start of its phase and §1 updated wherever they've changed (done for Exa, Apify, the
    CDP buyer page and Smartlead signing on 2026-12-01).
 
-I1 is built: gate 12/12, `docs/gates/integrations-I1.md`. Stopped for Archie before I2.
+I1 is built: gate 12/12, `docs/gates/integrations-I1.md`. Approved by Archie, with two fixes for I2
+(below).
+
+## 9. Fixes approved by Archie before I2 (2026-12-01)
+
+1. **Lane mismatch:** `send_email` (and the v4 send node, which uses its registration) accept
+   `paid_own_use`; customer and x402 paths still refuse it. Gate test: a paid_own_use outreach task that
+   used `exa_search` sends through `checkSend`.
+2. **Double charge on retry:** effects are recorded for any tool with `max_cost_gbp`, like external
+   tools; the Apify handler passes our cap as Apify's own per-run max charge (USD, rounded down).
+
+Both are built and in the I2 gate (13/13, `docs/gates/integrations-I2.md`). Stopped for Archie before I3.

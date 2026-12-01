@@ -72,7 +72,10 @@ export function registerOutreachTools(
     {
       name: "send_email",
       description: "Send an approved outreach email (operator only). Guardrails enforced in code.",
-      allowed_lanes: ["open"],
+      // Our own outreach, never a customer deliverable: data bought for our own use (paid_own_use, e.g.
+      // research found with Exa) may feed it (v4 decision 1, integrations I2 fix). Licensed data never
+      // can (the contract refuses external tools on that lane). Customer tools stay open-only.
+      allowed_lanes: ["open", "paid_own_use"],
       external: true,
       serves_customer: false,
       allowed_roles: ["operator"],
