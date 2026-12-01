@@ -39,3 +39,4 @@ phase; commit + push per phase with CI green. Branch: `claude/nifty-curie-91l1nq
 - 2026-11-16: v3 plan written (no code): brain/build-reports/v3-plan.md. Waiting for Archie's approval before Milestone C.
 - 2026-11-27: v4 plan approved with amendments (PLAN.md). **v4 Phase 1 built (vault schema + source registry); gate 10/10 (`docs/gates/v4-phase1.md`). STOPPED for Archie.** Report: brain/build-reports/v4-phase1.md.
 - 2026-11-28: before v4 Phase 2: build reports out of the Worker bundle, CI tests the regenerated bundle, `pnpm cf:deploy` rehearses migrations on a copy of prod D1 first. **v4 Phase 2 built (guardrail layer + paid_own_use end to end); gate 17/17 (`docs/gates/v4-phase2.md`). STOPPED for Archie.** Report: brain/build-reports/v4-phase2.md.
+- 2026-12-01: **Integrations Phase I0 (plan only): `brain/build-reports/integrations-plan.md`. STOPPED for Archie** (6 decisions). v4 Phase 2 was approved 2026-11-30; v4 Phase 3 is next.

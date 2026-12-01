@@ -1352,3 +1352,21 @@ Choices made while building:
   `pnpm gate:v4`); each now has a CI-sized test. Those, the paid-lane test and the prod-rehearsal test
   call `useFixedClock()`. The 29 test files that run gate code pass with the machine clock at
   2026-01-15 and 2028-03-01.
+
+## 2026-12-01 — Integrations Phase I0: plan written (no code)
+
+- **What:** plan for Exa, Apify, Smartlead, GitHub and the Coinbase x402 buyer, all behind the tool
+  registry: `brain/build-reports/integrations-plan.md`. **Stopped for Archie's approval.**
+- **MCP transport:** `@modelcontextprotocol/client` called directly from tool handlers, not the Agents
+  SDK `addMcpServer` (that needs a Durable Object per Agent and exposes every tool a server offers).
+- **Found in the audit (fixes proposed for I1, all CODEOWNERS files):** paid read tools aren't covered by
+  the kill switch (new `spends` flag); fixed price per call only (new `max_cost_gbp` with
+  reserve/settle); a replayed effect comes back marked trusted; rate limits are per isolate (money stays
+  capped by `BudgetObject`).
+- **Departures from the brief, for Archie to decide:** no Google Maps scrapers on Apify (Google's terms
+  and the place-ID-only rule); Smartlead built as v4 Phase 3's email adapter; `CdpX402Client` set to the
+  `exact` scheme only with a database-backed spend tracker (its defaults are no cap, an in-memory
+  tracker, and `upto` on).
+- **Docs:** exa.ai, apify.com, smartlead.ai and coinbase.com are blocked from the build session. GitHub
+  docs and the CDP SDK source (npm, 1.62.0) were read directly; Exa, Apify and Smartlead from search
+  summaries only, marked as such. Each phase re-reads its docs first.
