@@ -457,7 +457,7 @@ describe("engine controls sit behind a confirm", () => {
     expect(await p.isDisabled('.sheet button:has-text("Go live")')).toBe(true);
     expect((await controls()).kill_global).toBe(true);
     await p.context().close();
-  });
+  }, 60_000);
 
   it("stop everything switches external actions off and pauses the queue", async () => {
     const p = await open(seededUrl, "/missions");

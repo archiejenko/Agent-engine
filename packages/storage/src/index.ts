@@ -86,6 +86,7 @@ export type {
   MissionStageRow,
   OsStorage,
   SectorPlaceCoverage,
+  SectorPlacePending,
   SectorPlaceRow,
 } from "./os.ts";
 export type { SourceFetchRow, V4Storage } from "./v4.ts";

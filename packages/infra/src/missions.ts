@@ -1,4 +1,5 @@
 import {
+  classifySector,
   loadMissionSectors,
   loadMissionStepsConfig,
   loadMissionsConfig,
@@ -6,18 +7,20 @@ import {
   type MissionSectors,
   type MissionStepsConfig,
   type MissionsConfig,
-  missionSectorFor,
   type PlacesConfig,
-  placeOfLads,
+  placeOfCodes,
 } from "@ae/config";
 import {
   type AgentActionRow,
+  type IndustryCode,
   type Mission,
   MissionBlock,
   MissionStep,
   type MissionStepView,
   type MissionTargets,
+  naics2022,
   type OpportunityRow,
+  sic2007,
 } from "@ae/contracts";
 import type { ExperimentRow, Storage } from "@ae/storage";
 
@@ -42,6 +45,9 @@ const NATIONS: Record<string, string> = {
   WAL: "Wales",
   NIR: "Northern Ireland",
 };
+/** A region's display name: a UK nation, or a US state named in places.json (else its code). */
+const regionName = (region: string, places: PlacesConfig) =>
+  NATIONS[region] ?? places.us_state_names[region] ?? region;
 
 export interface MissionDeps {
   storage: Storage;
@@ -51,6 +57,8 @@ export interface MissionDeps {
   steps?: MissionStepsConfig;
   sectors?: MissionSectors;
   places?: PlacesConfig;
+  /** Only missions in this market (UK or US). */
+  market?: "UK" | "US";
 }
 
 /** One source of missions. Two adapters: v4 opportunities and today's experiments. */
@@ -66,13 +74,32 @@ export function missionBlockOf(raw: unknown): MissionBlock | null {
   return parsed.success ? parsed.data : null;
 }
 
-/** A mission's sector from its SIC codes: one sector, "mixed" when several, "other" when none. */
-export function sectorOfCodes(codes: string[], sectors: MissionSectors): string {
-  const found = new Set(codes.map((c) => missionSectorFor([c], sectors)));
+/**
+ * A mission's sector from its industry codes (each with its system and version): one sector, "mixed"
+ * when several, "other" when its codes match none, "unclassified" when it has none.
+ */
+export function sectorOfCodes(codes: IndustryCode[], sectors: MissionSectors): string {
+  if (!codes.length) return sectors.unclassified.key;
+  const found = new Set(codes.map((c) => classifySector([c], sectors).sector));
   found.delete("other");
   if (found.size === 1) return [...found][0] as string;
   return found.size > 1 ? "mixed" : "other";
 }
+
+/** Industry codes from a segment's filters: sic_codes (SIC 2007) and naics_codes (NAICS 2022). */
+const segmentCodes = (filters: Record<string, unknown> | undefined): IndustryCode[] => [
+  ...strings(filters?.sic_codes)
+    .filter((c) => /^\d{5}$/.test(c))
+    .map(sic2007),
+  ...strings(filters?.naics_codes)
+    .filter((c) => /^\d{6}$/.test(c))
+    .map(naics2022),
+];
+/** Place codes from a segment's filters: lad_codes (UK) and county_fips (US). */
+const segmentPlaces = (filters: Record<string, unknown> | undefined): string[] => [
+  ...strings(filters?.lad_codes),
+  ...strings(filters?.county_fips).filter((c) => /^\d{5}$/.test(c)),
+];
 
 const strings = (v: unknown): string[] =>
   Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
@@ -127,6 +154,7 @@ export function statusTag(o: {
 interface Common {
   id: string;
   kind: Mission["kind"];
+  market: Mission["market"];
   title: string;
   challenge: string | null;
   bet: string | null;
@@ -175,6 +203,7 @@ async function finish(d: MissionDeps, c: Common): Promise<Mission> {
   return {
     id: c.id,
     kind: c.kind,
+    market: c.market,
     title: c.title,
     challenge: c.challenge,
     bet: c.bet,
@@ -242,8 +271,8 @@ async function opportunityCommon(
     d.storage.missionReads.segment(o.segment_id),
     d.storage.missionReads.stages(o.opportunity_id, o.version),
   ]);
-  const sic = block?.sic_codes ?? strings(segment?.filters.sic_codes);
-  const lads = block?.lad_codes ?? strings(segment?.filters.lad_codes);
+  const codes = block?.industry_codes ?? segmentCodes(segment?.filters);
+  const placeCodes = block?.place_codes ?? segmentPlaces(segment?.filters);
   const region = o.region ?? segment?.region ?? null;
   return {
     id: o.opportunity_id,
@@ -252,8 +281,9 @@ async function opportunityCommon(
     challenge,
     bet: block?.bet ?? null,
     block,
-    sector: sectorOfCodes(sic, sectors),
-    place: placeOfLads(lads, places) ?? (region ? (NATIONS[region] ?? region) : null),
+    market: o.market,
+    sector: sectorOfCodes(codes, sectors),
+    place: placeOfCodes(placeCodes, places) ?? (region ? regionName(region, places) : null),
     status: o.status,
     budget: stages.reduce((t, st) => t + st.cap_gbp, 0),
     start: stages[0]?.entered_at ?? null,
@@ -295,9 +325,15 @@ async function experimentCommon(
     challenge: hyp?.idea ?? null,
     bet: block?.bet ?? (typeof card?.thesis === "string" ? card.thesis : null),
     block,
-    // Today's market_key is a board market (e.g. "smes"), not a sector or place (plan §2.4).
-    sector: sectorOfCodes(block?.sic_codes ?? [], sectors),
-    place: placeOfLads(block?.lad_codes ?? [], places),
+    // Today's market_key is a board market (e.g. "smes"), not a sector or place (plan §2.4). An
+    // experiment works in the US only when its mission block says so (US industry codes or counties).
+    market:
+      block?.industry_codes?.some((c) => c.system === "naics") ||
+      block?.place_codes?.some((c) => /^\d{5}$/.test(c))
+        ? "US"
+        : "UK",
+    sector: sectorOfCodes(block?.industry_codes ?? [], sectors),
+    place: placeOfCodes(block?.place_codes ?? [], places),
     status: e.status,
     budget: e.budget_gbp,
     start: e.started_at,
@@ -323,5 +359,5 @@ export async function listMissions(d: MissionDeps): Promise<Mission[]> {
     (await d.storage.experiments.running()).map((e) => [e.id, e.hypothesis_id]),
   );
   const kept = exps.filter((m) => !oppHyps.has(expHyp.get(m.id) ?? "__none__"));
-  return [...opps, ...kept];
+  return [...opps, ...kept].filter((m) => !d.market || m.market === d.market);
 }

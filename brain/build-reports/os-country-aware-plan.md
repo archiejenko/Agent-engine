@@ -1,11 +1,17 @@
 ---
 type: build-report
 date: 2026-11-30
-status: proposal, no code. Waiting for Archie's approval
+status: approved 2026-12-01 (C1, C3, C4, C5; C2 with the Census check). Built; gate docs/gates/os-m0b.md
 plan: brain/build-reports/os-missions-plan.md (M0 approved 2026-11-30)
 ---
 
 # Sector and place for every country (before M1)
+
+> **Approved and built (2026-12-01).** Archie's additions: NAICS 2022 is pinned, with the version
+> stored on every code; counties are 5-digit FIPS; ZIP → county uses the Census ZCTA–county file, with
+> the largest overlap taken and flagged approximate, and a ZCTA is never treated as the ZIP; the Census
+> files are committed as versioned fixtures and tests make no network calls; UK parity must pass before
+> the gate. All 13 NAICS codes are on the Census list. See `docs/decisions.md` (2026-12-01).
 
 **The ask.** M0 gives every UK company a sector (from its 5-digit SIC code) and a place (its Greater
 Manchester borough). US companies must fit alongside, on the same radar and the same missions, using

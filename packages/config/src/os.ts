@@ -1,11 +1,19 @@
-import { MissionStep, MissionTargets } from "@ae/contracts";
+import {
+  type IndustryCode,
+  industryCodeKey,
+  MissionStep,
+  MissionTargets,
+  sic2007,
+} from "@ae/contracts";
 import { z } from "zod";
 import chSicJson from "./ch-sic-codes.json" with { type: "json" };
 import missionStepsJson from "./mission-steps.json" with { type: "json" };
 import missionsJson from "./missions.json" with { type: "json" };
+import naicsJson from "./naics-2022.json" with { type: "json" };
 import placesJson from "./places.json" with { type: "json" };
 import sicSectorsJson from "./sic-sectors.json" with { type: "json" };
 import tokensJson from "./tokens.json" with { type: "json" };
+import usPlacesJson from "./us-places.json" with { type: "json" };
 
 /** Agent Engine OS config (brain/build-reports/os-missions-plan.md): sectors, places, steps, tokens. */
 
@@ -33,25 +41,37 @@ export function loadChSicCodes(raw: unknown = chSicJson): ChSicCodes {
   return ChSicCodes.parse(withoutNote(raw));
 }
 
-// ---- Mission sectors (D2) -----------------------------------------------------------------------
+// ---- Mission sectors (D2, country-aware C2) ------------------------------------------------------
+
+const SystemCodes = z.discriminatedUnion("system", [
+  z.object({ system: z.literal("sic"), version: z.literal("2007"), codes: z.array(SIC5).min(1) }),
+  z.object({
+    system: z.literal("naics"),
+    version: z.literal("2022"),
+    codes: z.array(z.string().regex(/^\d{6}$/)).min(1),
+  }),
+]);
 
 export const MissionSectors = z
   .object({
     version: z.number().int().min(1),
     sectors: z
-      .array(z.object({ key: KEY, label: z.string().min(2), sic: z.array(SIC5).min(1) }))
+      .array(z.object({ key: KEY, label: z.string().min(2), codes: z.array(SystemCodes).min(1) }))
       .min(1)
       .max(6),
     other: z.object({ key: z.literal("other"), label: z.string() }),
+    unclassified: z.object({ key: z.literal("unclassified"), label: z.string() }),
   })
   .superRefine((m, ctx) => {
     const seen = new Set<string>();
     for (const s of m.sectors)
-      for (const c of s.sic) {
-        if (seen.has(c))
-          ctx.addIssue({ code: "custom", message: `SIC ${c} is in two mission sectors` });
-        seen.add(c);
-      }
+      for (const g of s.codes)
+        for (const c of g.codes) {
+          const key = `${g.system}:${g.version}:${c}`;
+          if (seen.has(key))
+            ctx.addIssue({ code: "custom", message: `${key} is in two mission sectors` });
+          seen.add(key);
+        }
     if (new Set(m.sectors.map((s) => s.key)).size !== m.sectors.length)
       ctx.addIssue({ code: "custom", message: "duplicate mission sector key" });
   });
@@ -63,69 +83,212 @@ export function loadMissionSectors(
   return MissionSectors.parse(withoutNote(raw));
 }
 
-/** The mission sector of a company: its first SIC code that's in a sector, else "other". */
+/** Every code of one system and version in the sector map. */
+export function sectorCodes(
+  system: IndustryCode["system"],
+  version: IndustryCode["version"],
+  m: MissionSectors = loadMissionSectors(),
+): string[] {
+  return m.sectors.flatMap((s) =>
+    s.codes.filter((g) => g.system === system && g.version === version).flatMap((g) => g.codes),
+  );
+}
+
+export interface SectorOf {
+  /** A sector key, "other" (codes, none of ours) or "unclassified" (no codes at all). */
+  sector: string;
+  /** The code that decided it, as system:version:code (null when unclassified). */
+  source: string | null;
+}
+
+/**
+ * The mission sector of a company: its first industry code (same system and version) that's in a
+ * sector; "other" when it has codes but none match; "unclassified" when it has none.
+ */
+export function classifySector(
+  codes: IndustryCode[],
+  m: MissionSectors = loadMissionSectors(),
+): SectorOf {
+  if (!codes.length) return { sector: m.unclassified.key, source: null };
+  for (const c of codes) {
+    const hit = m.sectors.find((s) =>
+      s.codes.some(
+        (g) => g.system === c.system && g.version === c.version && g.codes.includes(c.code),
+      ),
+    );
+    if (hit) return { sector: hit.key, source: industryCodeKey(c) };
+  }
+  return { sector: m.other.key, source: industryCodeKey(codes[0] as IndustryCode) };
+}
+
+/** UK shorthand: the sector key for a list of SIC 2007 codes. */
 export function missionSectorFor(
   sicCodes: string[],
   m: MissionSectors = loadMissionSectors(),
 ): string {
-  for (const code of sicCodes) {
-    const hit = m.sectors.find((s) => s.sic.includes(String(code).trim()));
-    if (hit) return hit.key;
-  }
-  return m.other.key;
+  return classifySector(
+    sicCodes.map((c) => sic2007(String(c).trim())),
+    m,
+  ).sector;
 }
 
-/** Every code in the sector map that isn't on the Companies House list (should be none). */
+/** Every SIC code in the sector map that isn't on the Companies House list (should be none). */
 export function sectorCodesMissingFromCh(
   m: MissionSectors = loadMissionSectors(),
   ch: ChSicCodes = loadChSicCodes(),
 ): string[] {
   const known = new Set(ch.codes.map((c) => c.code));
-  return m.sectors.flatMap((s) => s.sic).filter((c) => !known.has(c));
+  return sectorCodes("sic", "2007", m).filter((c) => !known.has(c));
+}
+
+export const Naics2022 = z.object({
+  system: z.literal("naics"),
+  version: z.literal("2022"),
+  source: z.url(),
+  retrieved: z.iso.date(),
+  codes: z
+    .array(z.object({ code: z.string().regex(/^\d{6}$/), title: z.string().min(2) }))
+    .min(900),
+});
+export type Naics2022 = z.infer<typeof Naics2022>;
+export function loadNaics2022(raw: unknown = naicsJson): Naics2022 {
+  return Naics2022.parse(withoutNote(raw));
+}
+
+/** Every NAICS code in the sector map that isn't on the Census NAICS 2022 list (should be none). */
+export function sectorCodesMissingFromNaics(
+  m: MissionSectors = loadMissionSectors(),
+  n: Naics2022 = loadNaics2022(),
+): string[] {
+  const known = new Set(n.codes.map((c) => c.code));
+  return sectorCodes("naics", "2022", m).filter((c) => !known.has(c));
 }
 
 // ---- Places -------------------------------------------------------------------------------------
 
 const LAD = z.string().regex(/^[ENSW]\d{8}$/);
+const FIPS = z.string().regex(/^\d{5}$/);
 export const PlacesConfig = z.object({
   version: z.number().int().min(1),
   places: z.array(
     z.object({ lad: LAD, name: z.string().min(2), kind: z.enum(["borough", "county"]) }),
   ),
   regions: z.array(z.object({ name: z.string().min(2), lads: z.array(LAD).min(2) })),
+  us_states: z.array(z.string().regex(/^[A-Z]{2}$/)),
+  us_state_names: z.record(z.string().regex(/^[A-Z]{2}$/), z.string().min(2)),
 });
 export type PlacesConfig = z.infer<typeof PlacesConfig>;
 export function loadPlacesConfig(raw: unknown = placesJson): PlacesConfig {
   const p = PlacesConfig.parse(withoutNote(raw));
   if (new Set(p.places.map((x) => x.lad)).size !== p.places.length)
     throw new Error("places.json: a LAD is listed twice");
+  for (const st of p.us_states)
+    if (!p.us_state_names[st]) throw new Error(`places.json: no name for US state ${st}`);
   return p;
+}
+
+export const UsPlaces = z.object({
+  states: z.array(z.string().regex(/^[A-Z]{2}$/)),
+  sources: z.array(z.object({ url: z.url(), retrieved: z.iso.date(), version: z.string() })),
+  counties: z.array(z.object({ fips: FIPS, name: z.string().min(2), state: z.string().length(2) })),
+  zcta: z.record(
+    z.string().regex(/^\d{5}$/),
+    z.object({
+      fips: FIPS,
+      share: z.number().min(0).max(1),
+      counties: z.number().int().min(1),
+      approximate: z.boolean(),
+    }),
+  ),
+});
+export type UsPlaces = z.infer<typeof UsPlaces>;
+export function loadUsPlaces(raw: unknown = usPlacesJson): UsPlaces {
+  return UsPlaces.parse(withoutNote(raw));
 }
 
 export interface PlaceOf {
   place: string | null;
   place_kind: "borough" | "county" | null;
+  /** The LAD (UK) or 5-digit county FIPS (US). */
+  place_code: string | null;
+  /** How it was found: lad:<code>, zcta:<zip> (one county) or zcta-majority:<zip>, or why not. */
   place_source: string | null;
+  /** True when a ZIP's ZCTA crosses county lines and the largest-overlap county was taken. */
+  approximate: boolean;
 }
 
-/** The place for a registered office's LAD: never guessed (null when the LAD isn't known). */
+const NO_PLACE: PlaceOf = {
+  place: null,
+  place_kind: null,
+  place_code: null,
+  place_source: null,
+  approximate: false,
+};
+
+/** UK: the place for a registered office's LAD; never guessed (null when the LAD isn't known). */
 export function placeFor(lad: string | null, p: PlacesConfig = loadPlacesConfig()): PlaceOf {
   const hit = lad ? p.places.find((x) => x.lad === lad) : undefined;
   return hit
-    ? { place: hit.name, place_kind: hit.kind, place_source: `lad:${hit.lad}` }
-    : { place: null, place_kind: null, place_source: null };
+    ? {
+        place: hit.name,
+        place_kind: hit.kind,
+        place_code: hit.lad,
+        place_source: `lad:${hit.lad}`,
+        approximate: false,
+      }
+    : NO_PLACE;
 }
 
-/** A mission's place from the LADs it works in: one place, a whole named region, or "N places". */
-export function placeOfLads(lads: string[], p: PlacesConfig = loadPlacesConfig()): string | null {
-  const unique = [...new Set(lads)];
+/**
+ * US: the county for a ZIP code, through the Census ZCTA that has the same five digits. A ZCTA is an
+ * approximation of a ZIP, not the ZIP itself: a ZIP with no ZCTA (PO boxes, single buildings) gets no
+ * place, and a ZCTA that crosses county lines gives the largest-overlap county, flagged approximate.
+ */
+export function usPlaceForZip(zip: string | null, u: UsPlaces = loadUsPlaces()): PlaceOf {
+  const five = zip?.trim().match(/^(\d{5})(?:-\d{4})?$/)?.[1];
+  if (!five) return { ...NO_PLACE, place_source: zip ? "zip-unreadable" : null };
+  const z = u.zcta[five];
+  if (!z) return { ...NO_PLACE, place_source: `zip-without-zcta:${five}` };
+  const county = u.counties.find((c) => c.fips === z.fips);
+  if (!county) return { ...NO_PLACE, place_source: `county-unknown:${z.fips}` };
+  return {
+    place: county.name,
+    place_kind: "county",
+    place_code: county.fips,
+    place_source: `${z.approximate ? "zcta-majority" : "zcta"}:${five}`,
+    approximate: z.approximate,
+  };
+}
+
+/**
+ * A mission's place from the places it works in (LADs or county FIPS): one place, a whole named UK
+ * region, a whole US state, or "N places".
+ */
+export function placeOfCodes(
+  codes: string[],
+  p: PlacesConfig = loadPlacesConfig(),
+  u: UsPlaces = loadUsPlaces(),
+): string | null {
+  const unique = [...new Set(codes)];
   if (unique.length === 0) return null;
-  if (unique.length === 1) return placeFor(unique[0] ?? null, p).place;
+  const name = (c: string) =>
+    /^\d{5}$/.test(c) ? (u.counties.find((x) => x.fips === c)?.name ?? null) : placeFor(c, p).place;
+  if (unique.length === 1) return name(unique[0] as string);
   const region = p.regions.find(
     (r) => r.lads.length === unique.length && r.lads.every((l) => unique.includes(l)),
   );
-  return region ? region.name : `${unique.length} places`;
+  if (region) return region.name;
+  for (const st of p.us_states) {
+    const all = u.counties.filter((c) => c.state === st).map((c) => c.fips);
+    if (all.length === unique.length && all.every((f) => unique.includes(f)))
+      return p.us_state_names[st] ?? st;
+  }
+  return `${unique.length} places`;
 }
+
+/** UK shorthand kept from M0: a mission's place from its LADs. */
+export const placeOfLads = (lads: string[], p: PlacesConfig = loadPlacesConfig()) =>
+  placeOfCodes(lads, p);
 
 // ---- Missions -----------------------------------------------------------------------------------
 

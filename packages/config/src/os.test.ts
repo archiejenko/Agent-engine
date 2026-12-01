@@ -1,45 +1,79 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { naics2022, sic2007 } from "@ae/contracts";
 import { describe, expect, it } from "vitest";
 import {
+  classifySector,
   contrastRatio,
   loadChSicCodes,
   loadMissionSectors,
   loadMissionStepsConfig,
   loadMissionsConfig,
+  loadNaics2022,
   loadPlacesConfig,
   loadTokens,
   loadUniverseConfig,
+  loadUsPlaces,
   missionSectorFor,
   placeFor,
+  placeOfCodes,
   placeOfLads,
+  sectorCodes,
   sectorCodesMissingFromCh,
+  sectorCodesMissingFromNaics,
+  usPlaceForZip,
 } from "./index.ts";
 
 const ROOT = join(import.meta.dirname, "../../..");
 
-describe("mission sectors (D2)", () => {
-  it("are exactly the approved six, at 5-digit level", () => {
-    expect(Object.fromEntries(loadMissionSectors().sectors.map((s) => [s.key, s.sic]))).toEqual({
-      dental: ["86230"],
-      joinery: ["16230", "43320"],
-      plumbing: ["43220"],
-      electrical: ["43210"],
-      cafes: ["56102"],
-      accountants: ["69201", "69202", "69203"],
-    });
+const sic = (m: ReturnType<typeof loadMissionSectors>, key: string) =>
+  m.sectors.find((s) => s.key === key)?.codes.find((g) => g.system === "sic")?.codes;
+
+describe("mission sectors (D2, country-aware C2)", () => {
+  it("UK: exactly the approved SIC 2007 codes", () => {
+    expect(sectorCodes("sic", "2007")).toEqual([
+      "86230",
+      "16230",
+      "43320",
+      "43220",
+      "43210",
+      "56102",
+      "69201",
+      "69202",
+      "69203",
+    ]);
   });
 
-  it("every code is on the Companies House condensed list (fails if one is missing)", () => {
+  it("US: exactly the approved NAICS 2022 codes (payroll 541214 and restaurants stay out)", () => {
+    const m = loadMissionSectors();
+    expect(
+      Object.fromEntries(
+        m.sectors.map((s) => [s.key, s.codes.find((g) => g.system === "naics")?.codes]),
+      ),
+    ).toEqual({
+      dental: ["621210"],
+      joinery: ["321911", "321918", "238350"],
+      plumbing: ["238220"],
+      electrical: ["238210"],
+      cafes: ["722515"],
+      accountants: ["541211", "541213", "541219"],
+    });
+    for (const s of m.sectors)
+      for (const g of s.codes)
+        expect(`${g.system}:${g.version}`).toMatch(/^(sic:2007|naics:2022)$/);
+  });
+
+  it("every SIC code is on the Companies House condensed list (fails if one is missing)", () => {
     const ch = loadChSicCodes();
     expect(ch.codes.length).toBeGreaterThan(700);
     expect(sectorCodesMissingFromCh()).toEqual([]);
-    // The check really bites: a made-up code is reported.
-    const bad = loadMissionSectors();
+    const m = loadMissionSectors();
     expect(
       sectorCodesMissingFromCh({
-        ...bad,
-        sectors: [{ key: "x", label: "X", sic: ["00001"] }],
+        ...m,
+        sectors: [
+          { key: "x", label: "X", codes: [{ system: "sic", version: "2007", codes: ["00001"] }] },
+        ],
       }),
     ).toEqual(["00001"]);
     const desc = new Map(ch.codes.map((c) => [c.code, c.description]));
@@ -47,16 +81,50 @@ describe("mission sectors (D2)", () => {
     expect(desc.get("56102")).toMatch(/restaurants and cafes/i);
   });
 
-  it("licensed restaurants and take-aways stay out of Cafes", () => {
+  it("every NAICS code is on the Census NAICS 2022 list (fails if one is missing)", () => {
+    const n = loadNaics2022();
+    expect(n.version).toBe("2022");
+    expect(n.codes.length).toBeGreaterThan(1000);
+    expect(sectorCodesMissingFromNaics()).toEqual([]);
+    const m = loadMissionSectors();
+    expect(
+      sectorCodesMissingFromNaics({
+        ...m,
+        sectors: [
+          {
+            key: "x",
+            label: "X",
+            codes: [{ system: "naics", version: "2022", codes: ["999999"] }],
+          },
+        ],
+      }),
+    ).toEqual(["999999"]);
+    const title = new Map(n.codes.map((c) => [c.code, c.title]));
+    expect(title.get("621210")).toBe("Offices of Dentists");
+    expect(title.get("722515")).toBe("Snack and Nonalcoholic Beverage Bars");
+  });
+
+  it("licensed restaurants and take-aways stay out of Cafes, in both countries", () => {
     expect(missionSectorFor(["56101"])).toBe("other");
     expect(missionSectorFor(["56103"])).toBe("other");
     expect(missionSectorFor(["56102"])).toBe("cafes");
+    expect(classifySector([naics2022("722511")]).sector).toBe("other");
+    expect(classifySector([naics2022("722515")])).toEqual({
+      sector: "cafes",
+      source: "naics:2022:722515",
+    });
   });
 
-  it("a company takes the sector of its first matching code; no match is 'other'", () => {
+  it("first matching code wins; codes but no match is 'other'; no codes is 'unclassified'", () => {
     expect(missionSectorFor(["62012", "43220", "43210"])).toBe("plumbing");
     expect(missionSectorFor(["43210", "43220"])).toBe("electrical");
-    expect(missionSectorFor([])).toBe("other");
+    expect(classifySector([sic2007("62012")])).toEqual({
+      sector: "other",
+      source: "sic:2007:62012",
+    });
+    expect(classifySector([])).toEqual({ sector: "unclassified", source: null });
+    // A code only matches its own system and version: a SIC-looking NAICS code doesn't count.
+    expect(classifySector([naics2022("086230")]).sector).toBe("other");
   });
 
   it("refuses a code in two sectors", () => {
@@ -64,32 +132,90 @@ describe("mission sectors (D2)", () => {
     expect(() =>
       loadMissionSectors({
         ...m,
-        sectors: [...m.sectors.slice(0, 5), { key: "dup", label: "Dup", sic: ["86230"] }],
+        sectors: [
+          ...m.sectors.slice(0, 5),
+          {
+            key: "dup",
+            label: "Dup",
+            codes: [{ system: "sic", version: "2007", codes: ["86230"] }],
+          },
+        ],
       }),
     ).toThrow(/two mission sectors/);
+    expect(sic(m, "dental")).toEqual(["86230"]);
   });
 });
 
 describe("places", () => {
-  it("names every Greater Manchester borough the universe uses", () => {
+  it("UK: names every Greater Manchester borough the universe uses", () => {
     const u = loadUniverseConfig();
     for (const lad of u.region.lad_codes) expect(placeFor(lad).place).not.toBeNull();
     expect(placeFor("E08000003")).toEqual({
       place: "Manchester",
       place_kind: "borough",
+      place_code: "E08000003",
       place_source: "lad:E08000003",
+      approximate: false,
     });
   });
 
-  it("never guesses an unknown or missing LAD", () => {
-    expect(placeFor("E06000001")).toEqual({ place: null, place_kind: null, place_source: null });
+  it("UK: never guesses an unknown or missing LAD", () => {
+    expect(placeFor("E06000001").place).toBeNull();
     expect(placeFor(null).place).toBeNull();
   });
 
-  it("names a mission's place: one borough, the whole region, or a count", () => {
+  it("US: every Florida county by 5-digit FIPS, from the committed Census files", () => {
+    const u = loadUsPlaces();
+    expect(u.states).toEqual(["FL"]);
+    expect(u.counties.filter((c) => c.state === "FL")).toHaveLength(67);
+    for (const c of u.counties) expect(c.fips).toMatch(/^\d{5}$/);
+    expect(u.sources.every((x) => /census\.gov/.test(x.url) && x.version === "2020")).toBe(true);
+  });
+
+  it("US: a ZIP gets its county through the matching ZCTA, with a ZIP+4 read as its five digits", () => {
+    expect(usPlaceForZip("33101")).toEqual({
+      place: "Miami-Dade County",
+      place_kind: "county",
+      place_code: "12086",
+      place_source: "zcta:33101",
+      approximate: false,
+    });
+    expect(usPlaceForZip("33101-1234").place_code).toBe("12086");
+  });
+
+  it("US: a ZCTA across county lines takes the largest-overlap county, flagged approximate", () => {
+    const u = loadUsPlaces();
+    const [zip, z] = Object.entries(u.zcta).find(([, v]) => v.approximate) ?? [];
+    expect(zip && z).toBeTruthy();
+    const p = usPlaceForZip(zip as string);
+    expect(p.approximate).toBe(true);
+    expect(p.place_code).toBe(z?.fips);
+    expect(p.place_source).toBe(`zcta-majority:${zip}`);
+    expect(z?.share).toBeGreaterThanOrEqual(0.5 / (z?.counties ?? 1));
+  });
+
+  it("US: a ZIP with no ZCTA, or an unreadable one, gets no place (never guessed)", () => {
+    expect(usPlaceForZip("33199")).toMatchObject({
+      place: null,
+      place_source: "zip-without-zcta:33199",
+    });
+    expect(usPlaceForZip("Miami")).toMatchObject({ place: null, place_source: "zip-unreadable" });
+    expect(usPlaceForZip(null).place).toBeNull();
+  });
+
+  it("names a mission's place: one place, a whole region or state, or a count", () => {
     expect(placeOfLads(["E08000007"])).toBe("Stockport");
     expect(placeOfLads(loadPlacesConfig().regions[0]?.lads ?? [])).toBe("Greater Manchester");
     expect(placeOfLads(["E08000001", "E08000002"])).toBe("2 places");
+    expect(placeOfCodes(["12086"])).toBe("Miami-Dade County");
+    expect(
+      placeOfCodes(
+        loadUsPlaces()
+          .counties.filter((c) => c.state === "FL")
+          .map((c) => c.fips),
+      ),
+    ).toBe("Florida");
+    expect(placeOfCodes(["12086", "12011"])).toBe("2 places");
     expect(placeOfLads([])).toBeNull();
   });
 });

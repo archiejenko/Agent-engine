@@ -47,7 +47,7 @@ const action = (over: Partial<AgentAction> = {}): AgentAction => ({
 describe("M0 migrations (facts 0006, telemetry 0005)", () => {
   it("apply and reverse cleanly", async () => {
     for (const [store, name, table] of [
-      ["facts", "0006_sector_place", "entities"],
+      ["facts", "0006_sector_place", "businesses"],
       ["telemetry", "0005_agent_actions", "agent_actions"],
     ] as const) {
       const db = sqliteDriver(":memory:");
@@ -56,19 +56,19 @@ describe("M0 migrations (facts 0006, telemetry 0005)", () => {
         (await db.all<{ name: string }>(`SELECT name FROM pragma_table_info('${table}')`)).map(
           (c) => c.name,
         );
-      if (table === "entities") expect(await cols()).toContain("sector");
+      if (table === "businesses") expect(await cols()).toContain("place_code");
       else expect(await cols()).toContain("seq");
       const m = loadMigrations(migrationsDirFor(store)).find((x) => x.name.startsWith(name));
       if (!m) throw new Error(`no migration ${name}`);
       await rollback(db, m, loadDownMigrations(migrationsDownDirFor(store)).get(m.name) as string);
-      if (table === "entities") expect(await cols()).not.toContain("sector");
+      if (table === "businesses") expect(await cols()).not.toContain("sector");
       else expect(await cols()).toEqual([]);
     }
   });
 });
 
-describe("sectorPlace", () => {
-  it("pages pending companies by id, writes idempotently and reports coverage", async () => {
+describe("sectorPlace (on businesses, every market)", () => {
+  it("pages pending businesses by id with their UK inputs, writes idempotently, reports coverage", async () => {
     const s = await openSqliteStorage(":memory:");
     const run = await s.runs.start({ kind: "universe" });
     await s.entities.upsertMany(
@@ -79,41 +79,80 @@ describe("sectorPlace", () => {
       ],
       run.run_id,
     );
+    await s.vault.backfill.businessesFromEntities(new Date().toISOString(), { industries: [] });
+    await s.vault.businesses.putMany([
+      {
+        business_id: "us-fl:P12000012345",
+        name: "Sunshine Dental LLC",
+        name_normalised: "sunshine dental",
+        market: "US",
+        region: "FL",
+        status: "active",
+        company_type: null,
+        industry_code: null,
+        size_band: null,
+        primary_domain: null,
+        merged_into: null,
+        source_run_id: null,
+      },
+    ]);
     const first = await s.sectorPlace.pending(1, "", 2);
-    expect(first.map((r) => r.entity_id)).toEqual(["00000001", "00000002"]);
-    expect(first[0]).toEqual({
-      entity_id: "00000001",
-      sic_codes: ["86230"],
-      lad_code: "E08000003",
-    });
+    expect(first).toEqual([
+      { business_id: "gb-ch:00000001", market: "UK", sic_codes: ["86230"], lad_code: "E08000003" },
+      { business_id: "gb-ch:00000002", market: "UK", sic_codes: ["62012"], lad_code: null },
+    ]);
+    expect(await s.sectorPlace.pending(1, "", 10, { market: "US" })).toEqual([
+      { business_id: "us-fl:P12000012345", market: "US", sic_codes: [], lad_code: null },
+    ]);
     const row = {
-      entity_id: "00000001",
+      business_id: "gb-ch:00000001",
       sector: "dental",
+      sector_source: "sic:2007:86230",
+      sector_lane: "open" as const,
+      sector_map_version: 1,
       place: "Manchester",
       place_kind: "borough" as const,
-      sector_map_version: 1,
+      place_code: "E08000003",
       place_source: "lad:E08000003",
+      approximate: false,
     };
     await s.sectorPlace.setMany([row]);
     await s.sectorPlace.setMany([row]);
-    expect(await s.sectorPlace.get("00000001")).toEqual(row);
-    // Resumes after the last id; the done company is no longer pending at this map version...
-    expect((await s.sectorPlace.pending(1, "00000001", 10)).map((r) => r.entity_id)).toEqual([
-      "00000002",
-      "00000003",
-    ]);
-    expect((await s.sectorPlace.pending(1, "", 10)).map((r) => r.entity_id)).toEqual([
-      "00000002",
-      "00000003",
-    ]);
+    expect(await s.sectorPlace.get("gb-ch:00000001")).toEqual(row);
+    // v4's refresh of the business row keeps the sector (it never touches these columns).
+    await s.vault.backfill.businessesFromEntities(new Date().toISOString(), { industries: [] });
+    expect(await s.sectorPlace.get("gb-ch:00000001")).toEqual(row);
+    // Resumes after the last id; the done business is no longer pending at this map version...
+    expect(
+      (await s.sectorPlace.pending(1, "gb-ch:00000001", 10)).map((r) => r.business_id),
+    ).toEqual(["gb-ch:00000002", "gb-ch:00000003", "us-fl:P12000012345"]);
     // ...but a newer map version makes it pending again.
-    expect((await s.sectorPlace.pending(2, "", 10)).map((r) => r.entity_id)).toContain("00000001");
+    expect((await s.sectorPlace.pending(2, "", 10)).map((r) => r.business_id)).toContain(
+      "gb-ch:00000001",
+    );
+    await s.sectorPlace.setMany([
+      {
+        ...row,
+        business_id: "us-fl:P12000012345",
+        sector: "unclassified",
+        sector_source: null,
+        place: "Miami-Dade County",
+        place_kind: "county",
+        place_code: "12086",
+        place_source: "zcta-majority:33101",
+        approximate: true,
+      },
+    ]);
     expect(await s.sectorPlace.coverage()).toEqual({
-      total: 3,
-      with_sector: 1,
-      with_place: 1,
-      by_sector: { dental: 1 },
+      total: 4,
+      with_sector: 2,
+      classified: 1,
+      unclassified: 1,
+      with_place: 2,
+      approximate_place: 1,
+      by_sector: { dental: 1, unclassified: 1 },
     });
+    expect((await s.sectorPlace.coverage({ market: "US" })).by_sector).toEqual({ unclassified: 1 });
   });
 });
 

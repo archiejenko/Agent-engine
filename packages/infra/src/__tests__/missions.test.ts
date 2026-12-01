@@ -1,5 +1,11 @@
 import { loadPortfolioConfig } from "@ae/config";
-import type { AgentAction, Mission, OpportunityRow } from "@ae/contracts";
+import {
+  type AgentAction,
+  type Mission,
+  naics2022,
+  type OpportunityRow,
+  sic2007,
+} from "@ae/contracts";
 import type { SqlStorage } from "@ae/storage";
 import { openSqliteStorage } from "@ae/storage/sqlite";
 import { describe, expect, it } from "vitest";
@@ -100,7 +106,7 @@ async function world() {
         title: "Fix dental sites in Stockport",
         bet: "Dentists with no booking page reply to a free demo.",
         targets: { reply_rate: 0.04, reply_to_customer: 0.3333, max_cost_per_reply_gbp: 25 },
-        lad_codes: ["E08000007"],
+        place_codes: ["E08000007"],
       },
     },
     config_hash: "abcdef123456",
@@ -284,9 +290,50 @@ describe("the mission read model (D1, D3)", () => {
     expect(missionDay(null, NOW)).toBeNull();
     const { loadMissionSectors } = await import("@ae/config");
     const sectors = loadMissionSectors();
-    expect(sectorOfCodes(["86230"], sectors)).toBe("dental");
-    expect(sectorOfCodes(["86230", "43220"], sectors)).toBe("mixed");
-    expect(sectorOfCodes(["62012"], sectors)).toBe("other");
+    expect(sectorOfCodes([sic2007("86230")], sectors)).toBe("dental");
+    expect(sectorOfCodes([sic2007("86230"), sic2007("43220")], sectors)).toBe("mixed");
+    expect(sectorOfCodes([sic2007("62012")], sectors)).toBe("other");
+    expect(sectorOfCodes([naics2022("621210")], sectors)).toBe("dental");
+    expect(sectorOfCodes([], sectors)).toBe("unclassified");
+  });
+
+  it("a US opportunity: NAICS 2022 sector, county place, US market; the market filter works", async () => {
+    const s = await world();
+    await s.portfolio.segments.put({
+      segment_id: "seg_dental_fl",
+      market: "US",
+      region: "FL",
+      industry_code: "health",
+      size_band: null,
+      filters: { naics_codes: ["621210"], county_fips: ["12086"] },
+      est_population: 40,
+      population_source: "test",
+      as_of: at("2026-11-20T00:00:00Z"),
+      synthetic: false,
+    });
+    const uk = (await s.portfolio.opportunities.get("opp_dental_stockport")) as OpportunityRow;
+    await s.portfolio.opportunities.add({
+      ...uk,
+      opportunity_id: "opp_dental_miami",
+      segment_id: "seg_dental_fl",
+      market: "US",
+      region: "FL",
+      config: {},
+    });
+    const all = await listMissions({ storage: s, now: NOW });
+    const us = all.find((m) => m.id === "opp_dental_miami") as Mission;
+    expect(us).toMatchObject({
+      market: "US",
+      sector: "dental",
+      place: "Miami-Dade County",
+      targets_assumed: true,
+    });
+    expect((await listMissions({ storage: s, now: NOW, market: "US" })).map((m) => m.id)).toEqual([
+      "opp_dental_miami",
+    ]);
+    expect((await listMissions({ storage: s, now: NOW, market: "UK" })).map((m) => m.id)).toEqual([
+      "opp_dental_stockport",
+    ]);
   });
 });
 

@@ -1,30 +1,41 @@
-// Missions plan §3: sets sector and place on every company that hasn't got them at the current sector
-// map version. Idempotent and resumable (stop it any time; run it again to carry on).
+// Missions plan §3 (country-aware): sets sector and place on every business that hasn't got them at
+// the current sector map version, in every market. Idempotent and resumable (stop it any time; run it
+// again to carry on).
 //
-//   pnpm backfill:sector-place            # writes
-//   pnpm backfill:sector-place --dry      # counts only
+//   pnpm backfill:sector-place                 # writes, every market
+//   pnpm backfill:sector-place --market UK     # one market
+//   pnpm backfill:sector-place --dry           # counts only
 //   AE_DB=data/other.sqlite pnpm backfill:sector-place
 //
-// On Cloudflare the same function runs as the one-off backfill job (v4 Phase 3), never from a laptop
+// US businesses need US sources (v4 Phase 6); until then they're "unclassified" with no place. On
+// Cloudflare the same function runs as the one-off backfill job (v4 Phase 3), never from a laptop
 // against production.
 import { parseArgs } from "node:util";
 import { backfillSectorPlace } from "@ae/verification";
 import { log, openDb } from "./lib.ts";
 
 const { values } = parseArgs({
-  options: { dry: { type: "boolean", default: false }, batch: { type: "string", default: "500" } },
+  options: {
+    dry: { type: "boolean", default: false },
+    batch: { type: "string", default: "500" },
+    market: { type: "string" },
+  },
 });
+const market = values.market?.toUpperCase();
+if (market && market !== "UK" && market !== "US") throw new Error("--market is UK or US");
 const storage = await openDb();
 const r = await backfillSectorPlace(storage, {
   dry: values.dry,
   batch: Number(values.batch),
   log,
+  ...(market ? { market: market as "UK" | "US" } : {}),
 });
-const pct = (n: number) => (r.coverage.total ? ((100 * n) / r.coverage.total).toFixed(1) : "0.0");
+const c = r.coverage;
+const pct = (n: number) => (c.total ? ((100 * n) / c.total).toFixed(1) : "0.0");
 console.log(
-  `${r.dry ? "Dry run: would set" : "Set"} ${r.processed.toLocaleString()} companies in ${r.batches} batches.`,
+  `${r.dry ? "Dry run: would set" : "Set"} ${r.processed.toLocaleString()} businesses in ${r.batches} batches.`,
 );
 console.log(
-  `Coverage: ${r.coverage.with_sector.toLocaleString()} of ${r.coverage.total.toLocaleString()} have a sector (${pct(r.coverage.with_sector)}%), ${r.coverage.with_place.toLocaleString()} have a place (${pct(r.coverage.with_place)}%).`,
+  `Coverage${market ? ` (${market})` : ""}: ${c.with_sector.toLocaleString()} of ${c.total.toLocaleString()} have a sector (${pct(c.with_sector)}%), ${c.unclassified.toLocaleString()} of them unclassified; ${c.with_place.toLocaleString()} have a place (${pct(c.with_place)}%), ${c.approximate_place.toLocaleString()} approximate.`,
 );
-console.log(`By sector: ${JSON.stringify(r.coverage.by_sector)}`);
+console.log(`By sector: ${JSON.stringify(c.by_sector)}`);

@@ -1420,3 +1420,55 @@ Plan: `brain/build-reports/os-missions-plan.md` (approved 2026-11-30, D1–D5). 
 - **Forced-failure hook:** `AE_FAIL_PANEL` (Node server only; a test checks the Worker never sets it).
 - **Gate test isolation:** the M0 browser test saves screenshots with `AE_OS_SCREENS`, so the older
   layout test's `AE_SCREENS` doesn't add every page twice.
+
+## 2026-12-01 — Country-aware sector and place (Archie approved C1–C5; C2 with the Census check)
+
+Plan: `brain/build-reports/os-country-aware-plan.md`. Gate: `docs/gates/os-m0b.md`.
+
+- **C1: on `businesses`, not `entities`.** Facts migration `0006` was rewritten in place (M0 was never
+  merged or deployed) to add the columns to v4's `businesses` instead:
+  - `sector`, `sector_source`, `sector_lane`, `sector_map_version`;
+  - `place`, `place_kind`, `place_code`, `place_source`, `place_approximate`.
+
+  `entities` is unchanged from v4. UK ingest now runs v4's own `businessesFromEntities` and classifies
+  the companies it wrote in the same step. v4's refresh never touches the sector columns (tested).
+- **C2: NAICS 2022, pinned.**
+  - Every industry code carries its system and version (`IndustryCode`: `sic:2007` or `naics:2022`)
+    and is stored as `system:version:code`.
+  - US map: Dental 621210; Joinery 321911, 321918, 238350; Plumbing 238220; Electrical 238210; Cafes
+    722515; Accountants 541211, 541213, 541219. All 13 drafted codes are on the Census NAICS 2022 list.
+    Payroll (541214) and restaurants (722511, 722513) stay out.
+  - The sector map version went to 2, so the backfill redoes everyone, with the same UK answers.
+- **C3: counties as 5-digit FIPS (2020).** ZIP → county uses the Census 2020 ZCTA–county relationship
+  file:
+  - a ZIP is read as its 5 digits;
+  - a ZIP with no matching ZCTA gets no place (`zip-without-zcta:<zip>`);
+  - a ZCTA across county lines takes the largest land overlap and is flagged approximate
+    (`zcta-majority:<zip>`).
+
+  The code never treats a ZCTA as the ZIP. Only enabled states are loaded (`places.json us_states`:
+  FL).
+- **C4: "unclassified" is not "other".** A business with no industry codes is "unclassified". A UK
+  company with no SIC codes was "other" in M0; that's the only intended UK change, and the synthetic
+  world has none.
+- **C5: Census files as versioned fixtures.**
+  - `packages/config/sources/census/` holds the three downloads (NAICS 2022 xlsx; ZCTA–county 2020,
+    stored gzipped; 2020 county gazetteer), with `manifest.json` giving each one's URL, date and the
+    sha256 of the file as downloaded.
+  - `pnpm sources:census` generates `naics-2022.json` and `us-places.json` from them with no network.
+  - Tests check the hashes and never fetch.
+  - This environment was allowed `www.census.gov` and `www2.census.gov` (the files live on the
+    second).
+- **US inputs.** US codes and ZIP come through a `UsInputSource` (from v4 Phase 6's sources, read as
+  verified facts). Until then US businesses are "unclassified" with no place.
+  - A sector from `paid_own_use` facts carries that lane in `sector_lane`.
+  - x402 and the human report never read sector or place (static test).
+- **Missions:** each mission has a `market` (UK or US), and the read model takes a market filter. The
+  mission block now uses versioned `industry_codes` and `place_codes` (LAD or FIPS). A whole state's
+  counties name the state.
+- **UK parity test** (`tests/os-country.test.ts`): M0's rule is written out independently in the test.
+  On a 2,000-row synthetic Companies House world every company keeps its M0 sector and place. The
+  `M0b` gate runs it first and stops if it fails.
+- **Branch protection: not set from here.** The cloud session's GitHub proxy refuses the
+  branch-protection API path. The steps, and a bot identity so bypass can be off, are in
+  `docs/runbooks/bot-identity.md`.

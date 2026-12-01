@@ -202,6 +202,8 @@ default 120). That one rule drives the live pill count, the pulses and the ticke
 
 ## 3. Sector and place on every company
 
+> **Superseded 2026-12-01:** sector and place now live on v4 `businesses` (every country), with versioned SIC 2007 / NAICS 2022 codes and UK or US places. See `brain/build-reports/os-country-aware-plan.md` and `docs/gates/os-m0b.md`.
+
 - **Facts migration** adds `sector`, `place`, `place_kind` (`borough` | `county`), `sector_map_version`
   and `place_source` to `entities`, plus an index on `(sector, place)`. `entities` stays the one place
   they're stored: v4 `businesses` rows are derived from `entities` by id (`gb-ch:<number>`), so they're

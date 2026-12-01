@@ -20,6 +20,7 @@
     "rehearse:prod": "tsx scripts/rehearse-prod-migrations.ts",
     "sources:download": "tsx scripts/download-sources.ts",
     "sources:sic": "tsx scripts/import-ch-sic.ts",
+    "sources:census": "tsx scripts/import-census.ts",
     "backfill:sector-place": "tsx scripts/backfill-sector-place.ts",
     "gen:tokens": "tsx scripts/gen-tokens.ts",
     "ingest:universe": "tsx scripts/ingest-universe.ts",

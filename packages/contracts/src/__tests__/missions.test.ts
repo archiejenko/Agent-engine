@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { AgentAction, MissionBlock, trackStepOf } from "../index.ts";
+import {
+  AgentAction,
+  IndustryCode,
+  industryCodeKey,
+  MissionBlock,
+  naics2022,
+  sic2007,
+  trackStepOf,
+} from "../index.ts";
 
 const base = {
   action_id: "r1:research#0:start",
@@ -78,16 +86,32 @@ describe("MissionBlock (the signed mission config)", () => {
     title: "Fix dental sites in Stockport",
     bet: "Dentists with no booking page will reply to a free demo.",
     targets: { reply_rate: 0.04, reply_to_customer: 1 / 3, max_cost_per_reply_gbp: 25 },
-    sic_codes: ["86230"],
-    lad_codes: ["E08000007"],
+    industry_codes: [sic2007("86230"), naics2022("621210")],
+    place_codes: ["E08000007", "12086"],
   };
-  it("accepts a full block and refuses bad codes or rates", () => {
+  it("accepts versioned industry codes and LAD or FIPS places; refuses bad codes or rates", () => {
     expect(MissionBlock.safeParse(ok).success).toBe(true);
-    expect(MissionBlock.safeParse({ ...ok, sic_codes: ["8623"] }).success).toBe(false);
-    expect(MissionBlock.safeParse({ ...ok, lad_codes: ["Stockport"] }).success).toBe(false);
+    expect(MissionBlock.safeParse({ ...ok, industry_codes: ["86230"] }).success).toBe(false);
+    expect(
+      MissionBlock.safeParse({
+        ...ok,
+        industry_codes: [{ system: "naics", version: "2017", code: "621210" }],
+      }).success,
+    ).toBe(false);
+    expect(MissionBlock.safeParse({ ...ok, industry_codes: [naics2022("62121")] }).success).toBe(
+      false,
+    );
+    expect(MissionBlock.safeParse({ ...ok, place_codes: ["Stockport"] }).success).toBe(false);
     expect(
       MissionBlock.safeParse({ ...ok, targets: { ...ok.targets, reply_rate: 4 } }).success,
     ).toBe(false);
+  });
+
+  it("stores each code with its system and version", () => {
+    expect(industryCodeKey(naics2022("621210"))).toBe("naics:2022:621210");
+    expect(IndustryCode.safeParse({ system: "sic", version: "2007", code: "86230" }).success).toBe(
+      true,
+    );
   });
 });
 

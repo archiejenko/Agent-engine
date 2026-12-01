@@ -95,20 +95,47 @@ export const MissionTargets = z.strictObject({
 });
 export type MissionTargets = z.infer<typeof MissionTargets>;
 
-const SIC5 = z.string().regex(/^\d{5}$/);
-const LAD = z.string().regex(/^[ENSW]\d{8}$/);
+/**
+ * An industry code, always with its classification system and pinned version (Archie, 2026-12-01):
+ * UK SIC 2007 (5 digits, Companies House) or US NAICS 2022 (6 digits, Census). Stored as
+ * `<system>:<version>:<code>`, e.g. `naics:2022:621210`.
+ */
+export const IndustryCode = z.discriminatedUnion("system", [
+  z.strictObject({
+    system: z.literal("sic"),
+    version: z.literal("2007"),
+    code: z.string().regex(/^\d{5}$/),
+  }),
+  z.strictObject({
+    system: z.literal("naics"),
+    version: z.literal("2022"),
+    code: z.string().regex(/^\d{6}$/),
+  }),
+]);
+export type IndustryCode = z.infer<typeof IndustryCode>;
+export const industryCodeKey = (c: IndustryCode) => `${c.system}:${c.version}:${c.code}`;
+export const sic2007 = (code: string): IndustryCode => ({ system: "sic", version: "2007", code });
+export const naics2022 = (code: string): IndustryCode => ({
+  system: "naics",
+  version: "2022",
+  code,
+});
+
+/** A place code: a UK ONS district (LAD, e.g. E08000003) or a US county (5-digit FIPS, e.g. 12086). */
+export const PlaceCode = z.union([z.string().regex(/^[ENSW]\d{8}$/), z.string().regex(/^\d{5}$/)]);
 
 /**
  * The `mission` block of a signed opportunity config (and, optionally, of an idea card): the challenge
- * in plain words, the bet, its targets, and where it works. Read from `config.mission`; a missing or
- * invalid block means "Untitled bet" with assumed targets.
+ * in plain words, the bet, its targets, and where it works (industry codes with their versions, and
+ * place codes). Read from `config.mission`; a missing or invalid block means "Untitled bet" with
+ * assumed targets.
  */
 export const MissionBlock = z.strictObject({
   title: z.string().trim().min(3).max(90),
   bet: z.string().trim().min(3).max(400),
   targets: MissionTargets,
-  sic_codes: z.array(SIC5).max(50).optional(),
-  lad_codes: z.array(LAD).max(50).optional(),
+  industry_codes: z.array(IndustryCode).max(50).optional(),
+  place_codes: z.array(PlaceCode).max(100).optional(),
 });
 export type MissionBlock = z.infer<typeof MissionBlock>;
 
@@ -126,13 +153,15 @@ export interface MissionStepView {
 export interface Mission {
   id: string;
   kind: "opportunity" | "experiment";
+  /** UK or US: each mission works in one market, and its money is in that market's currency. */
+  market: "UK" | "US";
   title: string;
   challenge: string | null;
   bet: string | null;
   targets: MissionTargets;
   /** True until the targets are set in a signed config (D3, rule 23). */
   targets_assumed: boolean;
-  /** Mission sector key, "mixed" or "other". */
+  /** Mission sector key, "mixed", "other", or "unclassified" (no industry codes yet). */
   sector: string;
   /** Place name, or null when not set. */
   place: string | null;

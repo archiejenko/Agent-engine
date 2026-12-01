@@ -14,19 +14,39 @@ import { opportunityRow } from "./v4.ts";
  * touches one store only (placement.ts).
  */
 
+/** Sector and place of one business (v4 `businesses`, every market). */
 export interface SectorPlaceRow {
-  entity_id: string;
+  business_id: string;
   sector: string;
+  /** system:version:code of the deciding industry code (null when unclassified). */
+  sector_source: string | null;
+  sector_lane: "open" | "paid_own_use" | "licensed";
+  sector_map_version: number;
   place: string | null;
   place_kind: "borough" | "county" | null;
-  sector_map_version: number;
+  /** UK LAD or US 5-digit county FIPS. */
+  place_code: string | null;
   place_source: string | null;
+  approximate: boolean;
+}
+
+/** A business still to classify, with its UK inputs when it's a Companies House company. */
+export interface SectorPlacePending {
+  business_id: string;
+  market: "UK" | "US";
+  /** UK: the company's SIC 2007 codes and registered-office LAD (from `entities`); US: empty. */
+  sic_codes: string[];
+  lad_code: string | null;
 }
 
 export interface SectorPlaceCoverage {
   total: number;
   with_sector: number;
+  /** Known industry: a mission sector or "other" (excludes "unclassified"). */
+  classified: number;
+  unclassified: number;
   with_place: number;
+  approximate_place: number;
   by_sector: Record<string, number>;
 }
 
@@ -183,74 +203,105 @@ export function osStorage(db: SqlDriver) {
 
     sectorPlace: {
       /**
-       * Companies the backfill still has to do: no sector yet, or set by an older map version. Keyset
-       * paging by entity_id, so a stopped run resumes where it left off and a re-run finds nothing.
+       * Businesses the backfill still has to do: no sector yet, or set by an older map version. Keyset
+       * paging by business_id, so a stopped run resumes where it left off and a re-run finds nothing.
+       * UK rows bring their Companies House inputs from `entities` (same store, indexed join).
        */
       pending: async (
         mapVersion: number,
         afterId: string,
         limit: number,
-      ): Promise<{ entity_id: string; sic_codes: string[]; lad_code: string | null }[]> =>
+        o: { market?: "UK" | "US" } = {},
+      ): Promise<SectorPlacePending[]> =>
         (
           await db.all<Record<string, unknown>>(
-            `SELECT entity_id, sic_codes, lad_code FROM entities
-             WHERE entity_id > ? AND (sector IS NULL OR sector_map_version IS NULL OR sector_map_version < ?)
-             ORDER BY entity_id LIMIT ?`,
-            [afterId, mapVersion, limit],
+            `SELECT b.business_id, b.market, e.sic_codes, e.lad_code FROM businesses b
+             LEFT JOIN entities e ON b.market = 'UK'
+               AND e.entity_id IN (substr(b.business_id, 7), lower(substr(b.business_id, 7)))
+             WHERE b.business_id > ? AND b.merged_into IS NULL
+               AND (b.sector IS NULL OR b.sector_map_version IS NULL OR b.sector_map_version < ?)
+               ${o.market ? "AND b.market = ?" : ""}
+             ORDER BY b.business_id LIMIT ?`,
+            o.market ? [afterId, mapVersion, o.market, limit] : [afterId, mapVersion, limit],
           )
         ).map((r) => ({
-          entity_id: r.entity_id as string,
+          business_id: r.business_id as string,
+          market: r.market as "UK" | "US",
           sic_codes: parseCodes(r.sic_codes),
           lad_code: (r.lad_code as string | null) ?? null,
         })),
-      /** Writes sector and place for these companies (idempotent: the same input writes the same row). */
+      /** Writes sector and place (idempotent: the same input writes the same row). */
       setMany: async (rows: SectorPlaceRow[]): Promise<void> => {
         if (!rows.length) return;
         await db.batch(
           rows.map((r) => ({
-            sql: `UPDATE entities SET sector = ?, place = ?, place_kind = ?, sector_map_version = ?, place_source = ?
-                  WHERE entity_id = ?`,
+            sql: `UPDATE businesses SET sector = ?, sector_source = ?, sector_lane = ?, sector_map_version = ?,
+                    place = ?, place_kind = ?, place_code = ?, place_source = ?, place_approximate = ?
+                  WHERE business_id = ?`,
             params: [
               r.sector,
+              r.sector_source,
+              r.sector_lane,
+              r.sector_map_version,
               r.place,
               r.place_kind,
-              r.sector_map_version,
+              r.place_code,
               r.place_source,
-              r.entity_id,
+              r.approximate ? 1 : 0,
+              r.business_id,
             ] as SqlValue[],
           })),
         );
       },
-      get: async (entityId: string): Promise<SectorPlaceRow | null> => {
+      get: async (businessId: string): Promise<SectorPlaceRow | null> => {
         const r = (
           await db.all<Record<string, unknown>>(
-            "SELECT entity_id, sector, place, place_kind, sector_map_version, place_source FROM entities WHERE entity_id = ?",
-            [entityId],
+            `SELECT business_id, sector, sector_source, sector_lane, sector_map_version, place, place_kind,
+               place_code, place_source, place_approximate FROM businesses WHERE business_id = ?`,
+            [businessId],
           )
         )[0];
         if (!r || r.sector == null) return null;
         return {
-          entity_id: r.entity_id as string,
+          business_id: r.business_id as string,
           sector: r.sector as string,
+          sector_source: (r.sector_source as string | null) ?? null,
+          sector_lane: r.sector_lane as SectorPlaceRow["sector_lane"],
+          sector_map_version: Number(r.sector_map_version),
           place: (r.place as string | null) ?? null,
           place_kind: (r.place_kind as SectorPlaceRow["place_kind"]) ?? null,
-          sector_map_version: Number(r.sector_map_version),
+          place_code: (r.place_code as string | null) ?? null,
           place_source: (r.place_source as string | null) ?? null,
+          approximate: Number(r.place_approximate) === 1,
         };
       },
-      coverage: async (): Promise<SectorPlaceCoverage> => {
-        const totals = (
+      coverage: async (o: { market?: "UK" | "US" } = {}): Promise<SectorPlaceCoverage> => {
+        const where = o.market
+          ? "WHERE merged_into IS NULL AND market = ?"
+          : "WHERE merged_into IS NULL";
+        const args: SqlValue[] = o.market ? [o.market] : [];
+        const t = (
           await db.all<Record<string, unknown>>(
-            `SELECT COUNT(*) AS total, COUNT(sector) AS with_sector, COUNT(place) AS with_place FROM entities`,
+            `SELECT COUNT(*) AS total, COUNT(sector) AS with_sector,
+               SUM(CASE WHEN sector = 'unclassified' THEN 1 ELSE 0 END) AS unclassified,
+               COUNT(place) AS with_place, SUM(place_approximate) AS approximate
+             FROM businesses ${where}`,
+            args,
           )
         )[0];
         const by = await db.all<Record<string, unknown>>(
-          "SELECT sector, COUNT(*) AS n FROM entities WHERE sector IS NOT NULL GROUP BY sector ORDER BY sector",
+          `SELECT sector, COUNT(*) AS n FROM businesses ${where} AND sector IS NOT NULL GROUP BY sector ORDER BY sector`,
+          args,
         );
+        const withSector = Number(t?.with_sector ?? 0);
+        const unclassified = Number(t?.unclassified ?? 0);
         return {
-          total: Number(totals?.total ?? 0),
-          with_sector: Number(totals?.with_sector ?? 0),
-          with_place: Number(totals?.with_place ?? 0),
+          total: Number(t?.total ?? 0),
+          with_sector: withSector,
+          classified: withSector - unclassified,
+          unclassified,
+          with_place: Number(t?.with_place ?? 0),
+          approximate_place: Number(t?.approximate ?? 0),
           by_sector: Object.fromEntries(by.map((r) => [r.sector as string, Number(r.n)])),
         };
       },

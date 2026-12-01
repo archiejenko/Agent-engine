@@ -48,6 +48,8 @@ production. Everything is dry-run. **Nothing was sent, charged or deployed.**
 
 ## Where I changed the plan, and why
 
+> **Superseded 2026-12-01:** sector and place now live on v4 `businesses` (every country), with versioned SIC 2007 / NAICS 2022 codes and UK or US places. See `brain/build-reports/os-country-aware-plan.md` and `docs/gates/os-m0b.md`.
+
 1. **Go live is a disabled button, not a decision.** The plan had it raise a decision that can't be
    approved while dry run is enforced. A card you can never approve would only clutter Needs you.
    When v4 Phase 4's live step comes, it becomes a real decision.
