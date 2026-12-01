@@ -156,8 +156,22 @@ Live run
 ## Stage 6 — Email and letters (first cash)
 
 Keys and accounts
-- [ ] A sending domain you own (e.g. mail.ejtech.co.uk) with SPF, DKIM and DMARC
-- [ ] Email provider account + API key (e.g. Postmark, SES, Resend) → runner secret. Needs a real `EmailSender` adapter (about an hour)
+- [ ] **Start now, ahead of the v4 Phase 3 code (Archie, 2026-12-01; warm-up takes 4–6 weeks):**
+  1. Buy the sending domains (PLAN.md §9: 2 UK lookalikes now, the 3 US `.com`s before Phase 6; never the
+     main or claim-sites domain) and set SPF, DKIM and DMARC (`p=none` first).
+  2. Take a **Smartlead plan that includes API access** (the email provider: decision 2 of
+     `brain/build-reports/integrations-plan.md`).
+  3. Create the inboxes (2 per domain) and add each one to Smartlead as an email account.
+  4. **Turn on Smartlead warm-up for every inbox.** This replaces the manual warm-up schedule in
+     PLAN.md §9 step 4. The engine's own limits (`guardrails.json`: start 10/day, double weekly while
+     healthy, cap 40) stay the hard cap, and it sends no more than the lower of the two.
+  5. In Smartlead, set **open tracking and click tracking off** (PECR); the engine refuses any campaign
+     with either on.
+  6. Don't send anything from Smartlead by hand to prospects: every touch goes through the engine.
+- [ ] A sending domain you own (e.g. mail.ejtech.co.uk) with SPF, DKIM and DMARC (covered by the item above)
+- [ ] Email provider account + API key: **Smartlead** → `SMARTLEAD_API_KEY` in Controls → Keys, and the
+  webhook signing secret → `SMARTLEAD_WEBHOOK_SECRET`. The real `EmailSender` adapter is integrations
+  phase I3, built inside v4 Phase 3
 - [ ] Inbox access for replies (provider inbound webhook or IMAP) → needs a real `Inbox` adapter
 - [ ] Your real sender details in `packages/config/src/infra.json` → `sender`: from address, company name, **postal address** (letters must identify you; it's printed on every letter)
 - [ ] **Trading disclosures** in `infra.json` → `sender.legal`: EJTECH's exact registered name, company number and registered office (currently placeholders `00000000` / "Registered office placeholder"). They print on every letter, email footer and demo page; real sends refuse to run and Letters says "Don't print yet" until they're set
@@ -170,9 +184,9 @@ Verify against current guidance
 - [ ] Letters: post isn't covered by PECR, but GDPR's right to object is; confirm the letter opt-out wording, and how you'll record "no more letters" (add the company to the suppression list as `entity:<company number>`)
 - [ ] Email provider API and inbound reply format for the real adapters
 
-- [ ] **Sending-domain warm-up**: a dedicated sending subdomain (never the claim-sites domain, D6); start
-  at ~10 emails/day for the first week, double weekly while bounces stay < 2% and complaints < 0.1%;
-  watch DMARC reports. The per-playbook spend tier (S0) and daily caps already keep volume low.
+- [ ] **Sending-domain warm-up**: now run by Smartlead's warm-up (see the first item in this stage); the
+  engine's schedule (start ~10/day, double weekly while bounces stay < 2% and complaints < 0.1%) stays
+  the hard cap. Watch DMARC reports. The per-playbook spend tier (S0) and daily caps already keep volume low.
 - [ ] Note that each outreach approval adds a **random holdout** (15%, same compliance checks, looks the
   same in Review): that's how Metrics can say whether ranking beats random. Rejecting holdout drafts is
   fine; it's reported separately.

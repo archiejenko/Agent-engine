@@ -1370,3 +1370,24 @@ Choices made while building:
 - **Docs:** exa.ai, apify.com, smartlead.ai and coinbase.com are blocked from the build session. GitHub
   docs and the CDP SDK source (npm, 1.62.0) were read directly; Exa, Apify and Smartlead from search
   summaries only, marked as such. Each phase re-reads its docs first.
+
+## 2026-12-01 — Integrations plan approved (Archie)
+
+- **All six I0 decisions approved as recommended:** Exa and Apify in `paid_own_use`, no Google Maps
+  scrapers, Actors approved by name; Smartlead with the engine owning every touch, built inside v4
+  Phase 3; Smartlead runs warm-up under our hard cap; GitHub read tools now, PR creation behind a flag
+  that's off; x402 buyer testnet only; order I1 → I2 (Exa first) → I3 in Phase 3 → I4, I5.
+- **Additions:**
+  1. I3: a suppression or opt-out landing after a lead is queued in Smartlead removes or pauses that
+     lead before it sends (gate test: queued, then suppressed, never sends).
+  2. I3: open and click tracking off on every campaign (PECR); a config check refuses either. Measure
+     on replies and demo-page visits only.
+  3. Sending domains, Smartlead inboxes and warm-up start now (cutover Stage 6). **Smartlead's warm-up
+     replaces the manual warm-up schedule in PLAN.md §9**; `guardrails.json` warm-up limits stay the
+     hard cap.
+  4. Docs hosts for Exa, Apify, Smartlead and Coinbase added to the build environment's allowlist; each
+     service's docs are re-read first-hand at the start of its phase.
+- **First-hand re-read changed the plan:** Exa's tools are now `web_search_exa` / `web_fetch_exa` (no
+  company-research tool), and Exa's `agent_run` is on by default with a key and can buy email/phone
+  enrichment, so it's never pinned (config test). Apify's `call-actor` takes `maxTotalChargeUsd` and
+  `maxItems`, so the run cap works over MCP; the Actor name always comes from our config.

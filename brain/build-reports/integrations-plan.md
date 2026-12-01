@@ -1,13 +1,14 @@
 ---
 title: Integrations plan (Exa, Apify, Smartlead, GitHub, Coinbase x402 buyer)
-status: proposed — waiting for Archie (Phase I0 gate)
+status: approved 2026-12-01 (all six decisions as recommended, plus §8); I1 in progress
 date: 2026-12-01
 phases: [I0, I1, I2, I3, I4, I5]
 ---
 
 # Integrations plan: Exa, Apify, Smartlead, GitHub, Coinbase
 
-**Phase I0: audit and plan. No code in this phase.** I stop here for your approval.
+**Phase I0: audit and plan.** Approved by Archie on 2026-12-01: all six decisions as recommended, plus
+the four additions in §8. I1 is next.
 
 ## 0. The short version
 
@@ -26,16 +27,15 @@ phases: [I0, I1, I2, I3, I4, I5]
   2. **Smartlead overlaps with v4 Phase 3**, which already plans the "real `EmailSender` + inbound
      adapters". I recommend that Smartlead *is* that adapter, built as part of Phase 3 and not as a separate
      track. It also costs more than the £12/month email line in `PLAN.md` §10. See decisions 2 and 6.
-- **Docs I couldn't read directly.** This session's network blocks exa.ai, apify.com, smartlead.ai and
-  coinbase.com. GitHub's docs and the Coinbase SDK's own source code (from npm) I read directly. For Exa,
-  Apify and Smartlead I had search-engine summaries of their official pages only. Every fact below is
-  marked with how I got it. **Each phase re-reads its service's docs before building** (CLAUDE.md
-  rule 2). If you want, I can ask to add those five hosts to this environment's allowlist.
+- **Docs.** The docs hosts for Exa, Apify, Smartlead and Coinbase were added to the build environment's
+  allowlist on 2026-12-01 (Archie approved). The Exa, Apify, CDP buyer and Smartlead signing pages have
+  since been read first-hand and §1 updated. **Each phase re-reads its service's docs first-hand before
+  building** and updates §1 wherever they've changed (CLAUDE.md rule 2).
 
 ## 1. Docs checked (2026-12-01)
 
 Source key: **[direct]** = I read the page or source code myself. **[search]** = a search engine's
-summary of the official page (couldn't open it). **[unconfirmed]** = not found; confirmed at the start of
+summary of the official page only. **[unconfirmed]** = not found yet; confirmed first-hand at the start of
 its phase.
 
 ### 1.1 Cloudflare: how a Worker talks to an MCP server
@@ -58,31 +58,37 @@ its phase.
 - `nodejs_compat` is already on (`apps/api/wrangler.jsonc`, for the x402 middleware). The I1 gate includes
   a Worker build with the client bundled.
 
-### 1.2 Exa
+### 1.2 Exa (re-read first-hand 2026-12-01)
 
-- Hosted MCP at `https://mcp.exa.ai/mcp`. Key in the `x-api-key` header (also accepted as Bearer or a
-  URL parameter; we use the header so the key never sits in a URL that might be logged). Tools are chosen
-  with `?tools=…`. [search: exa.ai/docs/reference/exa-mcp]
-- **Tool names differ between server versions** (`web_search_exa`, `web_search_advanced_exa`,
-  `web_fetch_exa`, `company_research_exa` or `company_research`, `crawling_exa`). [search, several
-  listings that disagree] → this is exactly why we pin names and schemas (§3.3). The real names are
-  recorded by one pinning run (§3.3) before I2 goes live.
-- Price (official pricing page, via search): **Search $7 per 1,000** (Lite $4, Deep $12–15), with page
-  contents for the first 10 results included; **Contents $1 per 1,000 pages** per content type. Pay as you
-  go, no minimum. [search: exa.ai/docs/reference/pricing]
-- Exa also takes x402 payments [search: exa.ai/docs/reference/x402-guide]. Not used: a normal key is simpler.
+- Hosted MCP at `https://mcp.exa.ai/mcp`, key in the `x-api-key` header (we use the header, so the key
+  never sits in a URL that might be logged). [direct: exa.ai/docs/reference/exa-mcp.md]
+- **The current tools are `web_search_exa` (search, with page content), `web_fetch_exa` (read known URLs),
+  `web_search_advanced_exa` (opt-in filters) and `agent_run`.** There's no separate company-research tool
+  any more. An explicit `?tools=` list **replaces** the defaults. [direct]
+- **`agent_run` is on by default for any connection with a key**, and it can buy email ($0.02) and phone
+  ($0.07) contact enrichment, which is personal data. **Our pinned list never includes it**, and a config
+  test refuses it. [direct: exa-mcp.md and pricing.md]
+- Price: `/search` (auto/fast) **$7 per 1,000 requests**, Lite and Instant $4 per 1,000, contents
+  **$1 per 1,000 pages** per content type. The Starter plan gives $10 of free credit a month.
+  [direct: exa.ai/docs/reference/pricing.md]
+- Exa also takes x402 payments. Not used: a normal key is simpler.
 
-### 1.3 Apify
+### 1.3 Apify (re-read first-hand 2026-12-01)
 
 - Hosted MCP at `https://mcp.apify.com`, `Authorization: Bearer <APIFY_TOKEN>` (or OAuth, which we don't
-  use). `?tools=` **replaces** the default tools; naming an Actor (`?tools=apify/google-search-scraper`)
-  makes that Actor one tool. Running an Actor always needs the token. [search: docs.apify.com/platform/integrations/mcp]
-- **[unconfirmed]** a per-run spending cap through MCP. The REST run endpoint is documented with a
-  maximum charge for pay-per-event Actors and a maximum number of items. If MCP can't pass the cap, the
-  Apify tools use the REST endpoint for the run itself (same port, different adapter). I2 starts by
-  confirming this.
-- **[unconfirmed]** per-Actor output schemas and terms. Each Actor we allow gets its terms checked and
-  dated in `sources.json` before it's allowlisted.
+  use). `?tools=` **replaces** the defaults; naming an Actor (`?tools=apify/google-search-scraper`)
+  makes that Actor one tool. Running an Actor always needs a token. [direct: docs.apify.com/platform/integrations/mcp.md]
+- **The per-run cap is confirmed:** `call-actor` takes `maxTotalChargeUsd`, `maxItems`, `memory` and
+  `timeout` in `callOptions`. It returns the run status and dataset id, not the results; results come from
+  `get-dataset-items` (which can filter fields). [direct]
+- Loading `call-actor` or any Actor tool **also loads** `get-actor-run`, `get-dataset-items`,
+  `get-key-value-store-record` and `abort-actor-run`. That's harmless for us: our client only ever calls
+  the tool names in our config. `call-actor` can name any Actor, so **the Actor name is set by our code
+  from config, never from the caller's arguments.** [direct]
+- Output schemas: an Actor that declares dataset `fields` exposes them (`fetch-actor-details` with
+  `outputSchema: true`). An Actor without declared fields has no schema; we don't allow those. [direct]
+- **[unconfirmed until an Actor is proposed]** each Actor's terms and pricing; checked and dated in
+  `sources.json` before it's allowlisted.
 
 ### 1.4 Smartlead
 
@@ -92,8 +98,10 @@ its phase.
   `webhook-timestamp` and `webhook-signature`, and a `whsec_…` secret. You turn signing on per webhook
   (Settings → Webhooks, or `POST /api/v1/webhook/{id}/signing-secret`). The signature covers the raw body.
   Failed deliveries are retried up to 8 times over about 28 hours, so **replays are normal** and must be
-  ignored by `webhook-id`. A JWT option exists too; only one can be on per webhook. [search:
-  helpcenter.smartlead.ai articles 470 and 481]
+  ignored by `webhook-id`. A JWT option exists too; only one can be on per webhook. **Confirmed
+  first-hand 2026-12-01:** the secret is `whsec_` plus base64 (24–64 bytes), the signature header looks like
+  `v1,<base64>`, `webhook-id` stays the same across retries, and 400/413/422 replies stop retries.
+  [direct: helpcenter.smartlead.ai article 470]
 - **[unconfirmed]**: the exact event names (reply, bounce, unsubscribe), payload fields, whether one
   email can be sent without a campaign, the "reply in thread" endpoint, the email-account and warm-up
   endpoints, the global block list endpoint, rate limits, and **which plan includes API access and its
@@ -138,7 +146,10 @@ Read from the SDK's own type definitions (`@coinbase/cdp-sdk@1.62.0`, the latest
   the *server* side imports `node:` modules; the client side doesn't. I5 starts with a build spike (bundle
   it into the Worker and run one testnet payment in local `workerd`). **Fallback if it fails:** the
   plain x402 client from `@x402/core` (already in the repo) plus the SDK's exported `applySpendControls`,
-  with a CDP account signer. That's the same controls with fewer dependencies. Last resort: a tiny
+  with a CDP account signer (`registerExactEvmScheme(client, { signer: fromCdpEvmAccount(account) })`,
+  shown in the CDP docs). That's the same controls with fewer dependencies. [direct:
+  docs.cdp.coinbase.com/x402/buyer/client-configuration.md, which also confirms that `CdpX402Client`
+  registers `exact`, `upto` and `auth-capture` by default] Last resort: a tiny
   separate payer Worker, with only that one job, behind a service binding.
 
 ## 2. Audit findings
@@ -310,7 +321,7 @@ commit, push, **stop for you**.
 
 ### I2: Exa and Apify as research tools
 
-- Tools: `exa_search`, `exa_company` (if the live server has it), `exa_contents`, and
+- Tools: `exa_search` (`web_search_exa`), `exa_fetch` (`web_fetch_exa`), and
   `apify_run_<actor>` per approved Actor.
 - **Researcher role only, `external: false`, `spends: true`, lane `paid_own_use`.**
 - Every call goes through `SourceRegistry.fetch`. The same request inside the freshness window costs £0.
@@ -330,7 +341,7 @@ commit, push, **stop for you**.
   5. Personal fields dropped.
   6. Per-call cost on fakes within 1.5× of the estimate.
 
-### I3: Smartlead as the email provider (recommended inside v4 Phase 3, decision 2)
+### I3: Smartlead as the email provider (inside v4 Phase 3, decision 2 approved)
 
 - Starts by confirming §1.4's open items. **If the docs contradict the design below, I stop and tell you
   before building.**
@@ -352,9 +363,29 @@ commit, push, **stop for you**.
 - **Suppression sync:** each new suppression is also pushed to Smartlead's global block list (an
   `external` operator tool, recorded as an effect). Our list stays the source of truth. A failed push
   doesn't unblock anything; it raises a card.
+- **Queued leads are pulled on suppression (Archie, 2026-12-01).** A lead sits in a Smartlead campaign
+  from the moment it's added until Smartlead sends it. If a suppression or opt-out lands in that window,
+  the engine **removes (or, if removal isn't possible, pauses) that lead in Smartlead before it can
+  send**.
+  - Every lead we add is recorded with its campaign and lead id, so a suppression finds every queued lead
+    it covers (by address, domain, entity or business, the same scopes as our list).
+  - The removal runs straight from the suppression write (not on the next tick), as a recorded external
+    effect. If it fails, the inbox's campaign is paused and a card opens. The safe default is "stay
+    paused", so nothing sends while the lead's status is unknown.
+  - The adapter reads a lead's status back before reporting the touch as sent. A lead removed in time
+    is marked `withdrawn`, never `sent`.
+  - Our list stays the source of truth: the removal is a second lock, and `checkSend` already ran
+    before the lead was queued.
+- **Open and click tracking off on every campaign (Archie, 2026-12-01).** PECR covers tracking pixels,
+  and click tracking rewrites links. Every campaign the engine creates sets both off.
+  - A config check refuses any campaign whose settings have either on, and the adapter reads the
+    settings back after creating a campaign and refuses to use one that doesn't match.
+  - **We measure on replies and demo-page visits only** (the outcome ledger already records both). No
+    open-rate or click-rate metric is built.
 - **Migrations:**
-  - core `0036_smartlead.sql`: `inboxes.provider_account_id`, `webhook_events(id PRIMARY KEY, provider,
-    received_at, kind)`.
+  - core `0036_smartlead.sql`: `inboxes.provider_account_id`, `inboxes.provider_campaign_id`,
+    `webhook_events(id PRIMARY KEY, provider, received_at, kind)`, `provider_leads(touch_id, provider,
+    campaign_id, lead_id, email_hash, business_id, status: queued|sent|withdrawn|unknown, updated_at)`.
 - **Gate checks:**
   1. Send idempotency (same task + args never sends twice).
   2. A suppressed address is never sent.
@@ -362,7 +393,12 @@ commit, push, **stop for you**.
   4. A forged or old webhook is refused.
   5. The bounce breaker trips on a synthetic spike.
   6. A sequence with 2 steps is refused.
-  7. A dry-run smoke test of 50 touches passes every guardrail.
+  7. **A lead is queued, then suppressed (and separately: then opts out), and it never sends.** It ends
+     `withdrawn`, and the fake provider records no send.
+  8. **A failed removal pauses the inbox's campaign** and opens one card, and nothing sends.
+  9. **A campaign with open or click tracking on is refused** (config check, and the read-back check on a
+     fake that ignores the setting).
+  10. A dry-run smoke test of 50 touches passes every guardrail.
 
 ### I4: GitHub
 
@@ -446,7 +482,9 @@ commit, push, **stop for you**.
    - Build it **as the email adapter inside v4 Phase 3** (Phase 3 item 4 already plans a real
      `EmailSender`), not as a separate track.
    - Alternative: build I3 now, before Phase 3. That means two send paths to keep in step.
-3. **Warm-up.** Recommended: Smartlead runs its warm-up network. Our `inboxDailyLimit` stays the hard
+3. **Warm-up.** Recommended: Smartlead runs its warm-up network. **This replaces the manual warm-up
+   schedule in `PLAN.md` §9 step 4** (Archie, 2026-12-01). The §9 numbers (start ~10 a day, double weekly
+   while bounces < 2% and complaints < 0.1%, cap 40) stay in `guardrails.json` as our hard cap. Our `inboxDailyLimit` stays the hard
    cap and the real limit is the lower of the two. Smartlead's bounce and complaint numbers feed our
    breakers through the webhooks.
 4. **GitHub while Milestone B is frozen.** Recommended: build it now with read tools on and PR creation
@@ -481,4 +519,21 @@ Each goes into **Controls → Keys** unless it says otherwise. Never paste a key
 | I4 live | Branch protection on `main` first; then a fine-grained PAT for this repo only (Contents RW, Pull requests RW, no Workflows) → `GITHUB_AGENT_PAT` | GitHub settings + Controls → Keys |
 | I5 testnet | CDP project + API key (`CDP_API_KEY_ID`, `CDP_API_KEY_SECRET`) + wallet secret (`CDP_WALLET_SECRET`); testnet USDC from the faucet | CDP portal + Controls → Keys |
 
-**I'm stopping here for your approval.**
+## 8. Additions approved by Archie (2026-12-01)
+
+All six decisions approved as recommended, plus:
+
+1. **I3: queued leads are pulled on suppression.** A suppression or opt-out that lands after a lead is
+   queued in a Smartlead campaign removes or pauses that lead in Smartlead before it sends. Our list stays
+   the source of truth. Gate test: lead queued, then suppressed, never sends. (Built into I3 above.)
+2. **I3: no open or click tracking.** Both off on every campaign; a config check refuses a campaign with
+   either on. Measure on replies and demo-page visits only. (Built into I3 above.)
+3. **Sending domains and warm-up start now, ahead of the Phase 3 code.** A checklist item in
+   `docs/live-cutover.md` (Stage 6): buy the sending domains, add the inboxes to Smartlead, start
+   Smartlead warm-up. **Smartlead's warm-up replaces the manual warm-up schedule in `PLAN.md` §9**; the
+   engine's limits stay the hard cap (decision 3).
+4. **Docs hosts allowlisted** for Exa, Apify, Smartlead and Coinbase. Each service's docs are re-read
+   first-hand at the start of its phase and §1 updated wherever they've changed (done for Exa, Apify, the
+   CDP buyer page and Smartlead signing on 2026-12-01).
+
+I1 has started.
