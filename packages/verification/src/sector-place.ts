@@ -168,3 +168,82 @@ export async function backfillSectorPlace(
     coverage: await storage.sectorPlace.coverage(o.market ? { market: o.market } : {}),
   };
 }
+
+/** Why a company's answer differs from M0's (or would, under the country-aware map). */
+export type M0ChangeReason = "no_sic_now_unclassified" | "other";
+
+export interface M0Comparison {
+  /** Companies read (all of `entities`). Nothing is written. */
+  companies: number;
+  sector_changed: number;
+  place_changed: number;
+  by_reason: Record<M0ChangeReason, number>;
+  /** Companies whose only SIC code is 99999 (dormant): reported whether or not they change. */
+  dormant_99999: { total: number; changed: number };
+  /** A few examples of "other" changes (there should be none), for checking by hand. */
+  examples: { entity_id: string; m0: string; now: string; reason: M0ChangeReason }[];
+}
+
+/**
+ * Dry run: what the country-aware classifier would give every Companies House company, compared with
+ * M0. Reads only. M0's rule was the same UK SIC 2007 map (unchanged; the parity test checks it), first
+ * match wins, and "other" for everything else, including companies with no SIC code at all. The one
+ * intended change: no SIC code → "unclassified" (decision C4). Anything else is a bug, listed in
+ * `examples`.
+ */
+export async function compareWithM0(
+  storage: Storage,
+  o: { batch?: number; log?: (msg: string) => void } = {},
+): Promise<M0Comparison> {
+  const cfg = classifyConfig();
+  const ukMap = new Map<string, string>();
+  for (const s of cfg.sectors.sectors)
+    for (const g of s.codes) if (g.system === "sic") for (const c of g.codes) ukMap.set(c, s.key);
+  const m0Sector = (sic: string[]) =>
+    sic.map((c) => ukMap.get(String(c).trim())).find(Boolean) ?? "other";
+  const out: M0Comparison = {
+    companies: 0,
+    sector_changed: 0,
+    place_changed: 0,
+    by_reason: { no_sic_now_unclassified: 0, other: 0 },
+    dormant_99999: { total: 0, changed: 0 },
+    examples: [],
+  };
+  let after = "";
+  for (;;) {
+    const rows = await storage.sectorPlace.ukInputs(after, o.batch ?? 1000);
+    if (!rows.length) break;
+    for (const r of rows) {
+      out.companies++;
+      const now = classifyBusiness(
+        {
+          business_id: ukBusinessIdOf(r.entity_id),
+          market: "UK",
+          sic_codes: r.sic_codes,
+          lad_code: r.lad_code,
+        },
+        undefined,
+        cfg,
+      );
+      const m0 = { sector: m0Sector(r.sic_codes), place: placeFor(r.lad_code, cfg.places).place };
+      const dormant =
+        r.sic_codes.length > 0 && r.sic_codes.every((c) => String(c).trim() === "99999");
+      if (dormant) out.dormant_99999.total++;
+      if (now.place !== m0.place) out.place_changed++;
+      if (now.sector !== m0.sector) {
+        out.sector_changed++;
+        if (dormant) out.dormant_99999.changed++;
+        const reason: M0ChangeReason =
+          r.sic_codes.length === 0 && now.sector === "unclassified"
+            ? "no_sic_now_unclassified"
+            : "other";
+        out.by_reason[reason]++;
+        if (reason === "other" && out.examples.length < 10)
+          out.examples.push({ entity_id: r.entity_id, m0: m0.sector, now: now.sector, reason });
+      }
+    }
+    after = rows[rows.length - 1]?.entity_id ?? after;
+    o.log?.(`compared ${out.companies.toLocaleString()} companies`);
+  }
+  return out;
+}

@@ -230,6 +230,24 @@ export function osStorage(db: SqlDriver) {
           sic_codes: parseCodes(r.sic_codes),
           lad_code: (r.lad_code as string | null) ?? null,
         })),
+      /**
+       * Every Companies House company's inputs, straight from `entities` (read only), paged by id. The
+       * dry-run comparison with M0 uses it, so it works before any business row exists.
+       */
+      ukInputs: async (
+        afterId: string,
+        limit: number,
+      ): Promise<{ entity_id: string; sic_codes: string[]; lad_code: string | null }[]> =>
+        (
+          await db.all<Record<string, unknown>>(
+            "SELECT entity_id, sic_codes, lad_code FROM entities WHERE entity_id > ? ORDER BY entity_id LIMIT ?",
+            [afterId, limit],
+          )
+        ).map((r) => ({
+          entity_id: r.entity_id as string,
+          sic_codes: parseCodes(r.sic_codes),
+          lad_code: (r.lad_code as string | null) ?? null,
+        })),
       /** Writes sector and place (idempotent: the same input writes the same row). */
       setMany: async (rows: SectorPlaceRow[]): Promise<void> => {
         if (!rows.length) return;

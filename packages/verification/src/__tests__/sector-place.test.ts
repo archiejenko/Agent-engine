@@ -1,7 +1,12 @@
 import { naics2022, sic2007 } from "@ae/contracts";
 import { openSqliteStorage } from "@ae/storage/sqlite";
 import { describe, expect, it } from "vitest";
-import { backfillSectorPlace, classifyBusiness, type UsInputSource } from "../sector-place.ts";
+import {
+  backfillSectorPlace,
+  classifyBusiness,
+  compareWithM0,
+  type UsInputSource,
+} from "../sector-place.ts";
 
 const entity = (id: string, sic: string[], lad: string | null) => ({
   entity_id: id,
@@ -190,5 +195,33 @@ describe("the backfill, both markets", () => {
     await s.vault.businesses.putMany([usBusiness("NOSRC")]);
     const r = await backfillSectorPlace(s, { market: "US" });
     expect(r.coverage).toMatchObject({ total: 1, unclassified: 1, with_place: 0 });
+  });
+});
+
+describe("dry-run comparison with M0 (read only)", () => {
+  it("counts changes by reason: no SIC → unclassified; dormant 99999 unchanged; nothing else", async () => {
+    const s = await openSqliteStorage(":memory:");
+    const run = await s.runs.start({ kind: "universe" });
+    await s.entities.upsertMany(
+      [
+        entity("00000001", ["86230"], "E08000003"),
+        entity("00000002", [], "E08000003"),
+        entity("00000003", [], null),
+        entity("00000004", ["99999"], "E08000007"),
+        entity("00000005", ["62012", "43210"], "E06000001"),
+      ],
+      run.run_id,
+    );
+    const c = await compareWithM0(s, { batch: 2 });
+    expect(c).toEqual({
+      companies: 5,
+      sector_changed: 2,
+      place_changed: 0,
+      by_reason: { no_sic_now_unclassified: 2, other: 0 },
+      dormant_99999: { total: 1, changed: 0 },
+      examples: [],
+    });
+    // Nothing was written: no business rows, no sector anywhere.
+    expect((await s.sectorPlace.coverage()).total).toBe(0);
   });
 });

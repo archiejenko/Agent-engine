@@ -1472,3 +1472,32 @@ Plan: `brain/build-reports/os-country-aware-plan.md`. Gate: `docs/gates/os-m0b.m
 - **Branch protection: not set from here.** The cloud session's GitHub proxy refuses the
   branch-protection API path. The steps, and a bot identity so bypass can be off, are in
   `docs/runbooks/bot-identity.md`.
+
+## 2026-12-01 — Before v4 Phase 3: the backfill dry run, Census hosts removed, branch rename prep
+
+- **Production has no company data yet.** Read-only queries (SELECT only, through the Cloudflare API
+  connection) found:
+  - **facts database:** 0 entities, claims, facts and universe members, and no ingest runs;
+  - **core database:** 0 tasks, leads and decisions; last migration `0030`.
+
+  The Phase 1 import has never been run against production, so the backfill would change 0 real
+  companies today.
+- **Dry-run comparison with M0:**
+  - `pnpm backfill:sector-place --compare-m0` (and `compareWithM0`) reads every Companies House
+    company and reports what the country-aware classifier would change versus M0, by reason: no SIC
+    code → "unclassified"; dormant (only SIC 99999), reported whether or not it changes; any other
+    reason, which should be 0. It writes nothing and exits non-zero if any "other" change or place
+    change appears.
+  - On a 20,000-row synthetic rehearsal it compared 18,061 companies: 0 sector and 0 place changes. The
+    synthetic files never produce a company with no SIC code or a dormant-only one, so real data is
+    needed for those counts.
+- **Census hosts removed** from the environment's allowed hosts (the fixtures are committed).
+- **Branch rename to `main` (Archie renames it).**
+  - The live docs now say `main`: the deploy runbook, and the branch-setup runbook (rewritten in
+    Archie's order: rename → lock production to `main` with Archie as reviewer → machine account with
+    Write only → branch protection with bypass off).
+  - The CI and Deploy workflows and CODEOWNERS name no branch, so they need no change. `.github/` is
+    in the safety layer, which agents can't edit anyway (rule 14).
+  - Dated records (build reports, gate reports, older decisions) keep the old name as history.
+- **Backlog started** (`docs/backlog.md`): migrate test databases once per suite instead of before
+  every test.

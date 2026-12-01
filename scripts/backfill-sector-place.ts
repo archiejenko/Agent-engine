@@ -5,13 +5,14 @@
 //   pnpm backfill:sector-place                 # writes, every market
 //   pnpm backfill:sector-place --market UK     # one market
 //   pnpm backfill:sector-place --dry           # counts only
+//   pnpm backfill:sector-place --compare-m0    # read only: what changes versus M0, and why
 //   AE_DB=data/other.sqlite pnpm backfill:sector-place
 //
 // US businesses need US sources (v4 Phase 6); until then they're "unclassified" with no place. On
 // Cloudflare the same function runs as the one-off backfill job (v4 Phase 3), never from a laptop
 // against production.
 import { parseArgs } from "node:util";
-import { backfillSectorPlace } from "@ae/verification";
+import { backfillSectorPlace, compareWithM0 } from "@ae/verification";
 import { log, openDb } from "./lib.ts";
 
 const { values } = parseArgs({
@@ -19,11 +20,31 @@ const { values } = parseArgs({
     dry: { type: "boolean", default: false },
     batch: { type: "string", default: "500" },
     market: { type: "string" },
+    "compare-m0": { type: "boolean", default: false },
   },
 });
 const market = values.market?.toUpperCase();
 if (market && market !== "UK" && market !== "US") throw new Error("--market is UK or US");
 const storage = await openDb();
+if (values["compare-m0"]) {
+  // Read only: nothing is written.
+  const c = await compareWithM0(storage, { log });
+  console.log(
+    `Compared ${c.companies.toLocaleString()} Companies House companies with M0 (nothing written).`,
+  );
+  console.log(
+    `Sector would change for ${c.sector_changed.toLocaleString()}; place for ${c.place_changed.toLocaleString()}.`,
+  );
+  console.log(
+    `  no SIC code → "unclassified" (was "other"): ${c.by_reason.no_sic_now_unclassified.toLocaleString()}`,
+  );
+  console.log(
+    `  dormant (only SIC 99999): ${c.dormant_99999.total.toLocaleString()} companies, ${c.dormant_99999.changed.toLocaleString()} would change`,
+  );
+  console.log(`  any other reason (should be 0): ${c.by_reason.other.toLocaleString()}`);
+  if (c.examples.length) console.log(JSON.stringify(c.examples, null, 2));
+  process.exit(c.by_reason.other || c.place_changed ? 1 : 0);
+}
 const r = await backfillSectorPlace(storage, {
   dry: values.dry,
   batch: Number(values.batch),
