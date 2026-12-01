@@ -23,7 +23,8 @@ export interface EffectRow {
   started_at: string;
   finished_at: string | null;
   /** The call's arguments (never keys), so an unknown outcome can be explained and settled. */
-  args: unknown;
+  args: unknown /** The result came from outside the engine (handed back marked the same way on replay). */;
+  untrusted: boolean;
 }
 const toEffect = (r: Row): EffectRow => ({
   key: r.key as string,
@@ -34,6 +35,7 @@ const toEffect = (r: Row): EffectRow => ({
   status: r.status as EffectStatus,
   result: pj(r.result),
   error: (r.error as string | null) ?? null,
+  untrusted: Number(r.untrusted ?? 0) === 1,
   started_at: r.started_at as string,
   finished_at: (r.finished_at as string | null) ?? null,
 });
@@ -245,10 +247,12 @@ export function runtimeStorage(db: SqlDriver) {
         status: Exclude<EffectStatus, "started">,
         result: unknown,
         error: string | null = null,
+        /** The result came from outside (kept so a replay hands it back marked the same way). */
+        untrusted = false,
       ) => {
         await db.run(
-          "UPDATE external_effects SET status = ?, result = ?, error = ?, finished_at = ? WHERE key = ?",
-          [status, j(result), error, nowIso(), key],
+          "UPDATE external_effects SET status = ?, result = ?, error = ?, finished_at = ?, untrusted = ? WHERE key = ?",
+          [status, j(result), error, nowIso(), untrusted ? 1 : 0, key],
         );
       },
       /**

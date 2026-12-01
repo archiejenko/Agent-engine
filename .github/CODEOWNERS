@@ -25,6 +25,13 @@
 /packages/verification/src/query.ts         @archiejenko
 /packages/graph/src/compiler.ts             @archiejenko
 
+# Integrations (brain/build-reports/integrations-plan.md): which outside tools exist and what they may do,
+# the handlers that enforce pins and lanes, and the MCP transport's limits
+/packages/config/src/integrations.json      @archiejenko
+/packages/infra/src/integrations.ts         @archiejenko
+/packages/ports/src/mcp.ts                  @archiejenko
+/packages/ports/src/mcp-real.ts             @archiejenko
+
 # Eval harness and its holdout cases
 /evals/                                     @archiejenko
 

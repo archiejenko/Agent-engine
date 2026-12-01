@@ -35,6 +35,10 @@ export interface NodeLibrary {
     rate_limit_per_min: number;
     cost_gbp_per_call: number;
     keys: string[];
+    /** Present only when true: the tool costs money to run (integrations I1). */
+    spends?: true;
+    /** Present only for variable-cost tools: the most one call can cost. */
+    max_cost_gbp?: number;
   }[];
   functions: FunctionDef[];
   subgraphs: PlaybookCatalogueEntry[];
@@ -104,6 +108,9 @@ export async function exportNodeLibrary(o: {
         rate_limit_per_min: t.rate_limit_per_min,
         cost_gbp_per_call: t.cost_gbp_per_call,
         keys: [...(t.keys ?? [])],
+        // Added only when set, so the library hash of every existing tool stays the same.
+        ...(t.spends ? { spends: true as const } : {}),
+        ...(t.max_cost_gbp !== undefined ? { max_cost_gbp: t.max_cost_gbp } : {}),
       })),
     functions: [...FUNCTION_CATALOGUE].sort((a, b) => a.id.localeCompare(b.id)),
     subgraphs: [...o.playbooks].sort((a, b) =>

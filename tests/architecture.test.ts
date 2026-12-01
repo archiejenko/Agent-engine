@@ -236,9 +236,34 @@ describe("CODEOWNERS covers the safety layer (rule 14)", () => {
       "/evals/",
       "/tests/architecture.test.ts",
       "/.github/",
+      // Integrations I1: which outside tools exist, what they may do, and the transport's limits.
+      "/packages/config/src/integrations.json",
+      "/packages/infra/src/integrations.ts",
+      "/packages/ports/src/mcp.ts",
+      "/packages/ports/src/mcp-real.ts",
     ])
       expect(co, p).toMatch(
         new RegExp(`^${p.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")}\\s+@\\S+`, "m"),
       );
+  });
+});
+
+describe("integrations: no tool is ever taken from a server's own list (I1)", () => {
+  it("only the MCP adapter reads a server's tool list, and only to read one pinned schema", () => {
+    const readers = files.filter(
+      (f) =>
+        !/\.test\.ts$|__tests__|^tests\//.test(f) &&
+        /\.listTools\(/.test(readFileSync(join(ROOT, f), "utf8")),
+    );
+    expect(readers).toEqual(["packages/ports/src/mcp-real.ts"]);
+  });
+  it("integration tools are registered in one place, from integrations.json", () => {
+    const callers = files.filter(
+      (f) =>
+        !/\.test\.ts$|__tests__|^tests\//.test(f) &&
+        /registerIntegrationTools\(/.test(readFileSync(join(ROOT, f), "utf8")) &&
+        f !== "packages/infra/src/integrations.ts",
+    );
+    expect(callers).toEqual(["apps/agent-runner/src/service.ts"]);
   });
 });

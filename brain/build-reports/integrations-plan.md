@@ -1,6 +1,6 @@
 ---
 title: Integrations plan (Exa, Apify, Smartlead, GitHub, Coinbase x402 buyer)
-status: approved 2026-12-01 (all six decisions as recommended, plus §8); I1 in progress
+status: approved 2026-12-01 (all six decisions as recommended, plus §8); I1 built, gate 12/12 (docs/gates/integrations-I1.md), stopped for Archie
 date: 2026-12-01
 phases: [I0, I1, I2, I3, I4, I5]
 ---
@@ -536,4 +536,4 @@ All six decisions approved as recommended, plus:
    first-hand at the start of its phase and §1 updated wherever they've changed (done for Exa, Apify, the
    CDP buyer page and Smartlead signing on 2026-12-01).
 
-I1 has started.
+I1 is built: gate 12/12, `docs/gates/integrations-I1.md`. Stopped for Archie before I2.

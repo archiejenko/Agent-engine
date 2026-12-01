@@ -79,7 +79,7 @@ export function registerOutreachTools(
       rate_limit_per_min: 30,
       cost_gbp_per_call: 0,
       // The sending provider's key, injected by the registry on live sends only (v3 rule 20).
-      keys: ["EMAIL_API_KEY"],
+      keys: ["SMARTLEAD_API_KEY"],
     },
     async (args, { task, dryRun, record }) => {
       const a = args as SendArgs;

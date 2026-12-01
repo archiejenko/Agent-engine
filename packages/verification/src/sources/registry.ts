@@ -117,7 +117,17 @@ export class SourceRegistry {
   async fetch(
     sourceId: string,
     request: Record<string, unknown>,
-    ctx: { opportunity_id?: string | null; run_id?: string | null } = {},
+    ctx: {
+      opportunity_id?: string | null;
+      run_id?: string | null;
+      /**
+       * The caller (the tool registry) writes the cost event for this fetch itself, so this registry
+       * doesn't write a second one (integrations I1). The cost is still returned and cached.
+       */
+      metered_by_caller?: boolean;
+    } = {},
+    /** This call's adapter, when the caller holds it (integration tools); else the registered one. */
+    fetcherOverride?: Fetcher,
   ): Promise<Fetched> {
     const s = await this.registered(sourceId);
     if (!s.connected)
@@ -128,7 +138,7 @@ export class SourceRegistry {
       );
     if (s.health === "paused" || s.health === "schema_drift")
       throw new SourceRefused(sourceId, s.health, `source ${sourceId} is ${s.health}`);
-    const fetcher = this.d.fetchers[sourceId];
+    const fetcher = fetcherOverride ?? this.d.fetchers[sourceId];
     if (!fetcher) throw new Error(`no adapter for source ${sourceId}`);
 
     const key = await fetchKey(sourceId, request);
@@ -175,7 +185,7 @@ export class SourceRegistry {
       schema_hash: hash,
       synthetic: this.d.synthetic ?? false,
     });
-    if (cost > 0)
+    if (cost > 0 && !ctx.metered_by_caller)
       await this.d.storage.costEvents.add({
         event_id: crypto.randomUUID(),
         at,

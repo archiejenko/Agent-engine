@@ -47,6 +47,7 @@ import {
   recordBreach,
   recordContactBlocked,
   registerClaimTools,
+  registerIntegrationTools,
   registerLetterTools,
   registerMailboxTools,
   registerOutreachTools,
@@ -69,10 +70,12 @@ import {
   FakeAlertChannel,
   FakeEmailSender,
   FakeInbox,
+  FakeMcpToolClient,
   FakeModel,
   FakeWebFetcher,
   type Inbox,
   InMemoryQueue,
+  type McpToolClient,
   type ModelClient,
   type QueueBus,
   type WebFetcher,
@@ -93,7 +96,12 @@ import {
   type StoredTask,
   sqlRunStore,
 } from "@ae/storage";
-import { defaultContext, fakeWebsiteExtractor, type VerificationContext } from "@ae/verification";
+import {
+  defaultContext,
+  fakeWebsiteExtractor,
+  SourceRegistry,
+  type VerificationContext,
+} from "@ae/verification";
 import { fakePlanner } from "./fake-planner.ts";
 
 export const PLAYBOOK_IMPLS = new Map<string, PlaybookImpl>([
@@ -154,6 +162,11 @@ export interface ServiceDeps {
   /** v3 rule 20: where tool keys come from (Secrets Store on Cloudflare). Absent = no keys (fakes). */
   keys?: KeyRing;
   /**
+   * Integrations I1: the MCP transport behind the integration tools (`integrations.json`). The real
+   * adapter on Cloudflare; a fake (no network) everywhere else. Calls still go through the registry.
+   */
+  mcp?: McpToolClient;
+  /**
    * Task graph runtime (graph plan G2), behind GRAPH_ENGINE_ENABLED. Off: every task runs on the old
    * runner exactly as before. On: the listed playbooks run as graphs on the `graph_run` workflow.
    */
@@ -189,6 +202,7 @@ export function assertSandboxPorts(d: ServiceDeps): void {
   live("alert channel", d.alerts === undefined || d.alerts instanceof FakeAlertChannel);
   live("web fetcher", d.fetcher === undefined || d.fetcher instanceof FakeWebFetcher);
   live("budget port", d.budget === undefined);
+  live("MCP client", d.mcp === undefined || d.mcp instanceof FakeMcpToolClient);
 }
 
 interface OpenCohort {
@@ -244,6 +258,9 @@ export class AgentService {
     this.tools = new ToolRegistry(d.storage, this.infra);
     this.tools.keys = d.keys ?? null;
     this.tools.sandbox = this.sandbox;
+    // One hard budget for the runner and for variable-cost tools (integrations I1).
+    const budget = d.budget ?? new LocalBudgetPort();
+    this.tools.budget = budget;
     const ctx = d.ctx ?? defaultContext();
     this.ctx = ctx;
     this.synthetic = d.synthetic === true || this.sandbox;
@@ -258,6 +275,14 @@ export class AgentService {
     registerOutreachTools(this.tools, { storage: d.storage, cfg: this.infra, email: this.email });
     registerLetterTools(this.tools, { storage: d.storage, cfg: this.infra });
     registerMailboxTools(this.tools, { mailbox: storageMailbox(d.storage) });
+    // Integrations (I1): every outside tool in integrations.json, through this same registry.
+    registerIntegrationTools(this.tools, {
+      storage: d.storage,
+      mcp: d.mcp ?? new FakeMcpToolClient(),
+      sources: new SourceRegistry({ storage: d.storage, fetchers: {}, synthetic: this.synthetic }),
+      synthetic: this.synthetic,
+      ...(d.now ? { now: () => (d.now as () => Date)().getTime() } : {}),
+    });
     registerClaimTools(this.tools, {
       storage: d.storage,
       cfg: this.infra,
@@ -282,7 +307,7 @@ export class AgentService {
       model: this.model,
       tools: this.tools,
       playbooks: d.playbooks,
-      budget: d.budget ?? new LocalBudgetPort(),
+      budget,
       impls: d.impls ?? PLAYBOOK_IMPLS,
       costMode: this.sandbox ? "sandbox" : "live",
       ...(d.now ? { now: d.now } : {}),

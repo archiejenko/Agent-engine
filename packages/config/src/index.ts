@@ -7,6 +7,7 @@ import {
   Lane,
   MarketPacksConfig,
   PortfolioConfig,
+  Role,
   SourceDefinition,
   UniverseConfig,
 } from "@ae/contracts";
@@ -23,6 +24,7 @@ import ideasJson from "./ideas.json" with { type: "json" };
 import industriesJson from "./industries.json" with { type: "json" };
 import infraJson from "./infra.json" with { type: "json" };
 import infraPricesJson from "./infra-prices.json" with { type: "json" };
+import integrationsJson from "./integrations.json" with { type: "json" };
 import keysJson from "./keys.json" with { type: "json" };
 import marketPacksJson from "./market-packs.json" with { type: "json" };
 import modelsJson from "./models.json" with { type: "json" };
@@ -452,6 +454,7 @@ export const rawConfig = {
   infra_prices: infraPricesJson,
   graph_policy: graphPolicyJson,
   ideas: ideasJson,
+  integrations: integrationsJson,
 };
 
 /** The company number used until Archie sets the real one (real sends refuse to run with it). */
@@ -741,6 +744,131 @@ export type SourcesConfig = z.infer<typeof SourcesConfig>;
 
 export function loadSourcesConfig(raw: unknown = sourcesJson): SourcesConfig {
   return SourcesConfig.parse(raw);
+}
+
+// ---- Integrations I1 (brain/build-reports/integrations-plan.md §3.2): the only outside tools agents reach.
+
+const LANE_ORDER = { open: 0, paid_own_use: 1, licensed: 2 } as const;
+const KEY_NAME = z.string().regex(/^[A-Z][A-Z0-9_]{2,63}$/);
+const SHA256 = z.string().regex(/^[0-9a-f]{64}$/);
+
+export const IntegrationTool = z
+  .strictObject({
+    /** The tool's name on the server. */
+    remote_tool: z.string().regex(/^[A-Za-z0-9_./-]{1,100}$/),
+    /** OUR registry name (what playbooks, graphs and the planner see). */
+    name: z.string().regex(/^[a-z][a-z0-9_]{2,63}$/),
+    /** OUR description; the server's own description is never shown to anyone. */
+    description: z.string().min(10).max(400),
+    allowed_lanes: z.array(Lane).min(1),
+    allowed_roles: z.array(Role).min(1),
+    external: z.boolean(),
+    spends: z.boolean(),
+    rate_limit_per_min: z.number().int().positive(),
+    cost_gbp_per_call: z.number().min(0),
+    max_cost_gbp: z.number().positive().optional(),
+    /** Fixed arguments set by our code, never by the caller (e.g. which Apify Actor runs). */
+    fixed_args: z.record(z.string(), z.json()).optional(),
+    /** SHA-256 of the tool's input schema (canonical JSON). Null: not pinned yet, so dry runs only. */
+    schema_sha256: SHA256.nullable(),
+    _cost_note: z.string().optional(),
+  })
+  .refine((t) => !t.spends || t.cost_gbp_per_call > 0 || t.max_cost_gbp !== undefined, {
+    message: "a tool that spends money needs a price (cost_gbp_per_call or max_cost_gbp)",
+    path: ["cost_gbp_per_call"],
+  });
+export type IntegrationTool = z.infer<typeof IntegrationTool>;
+
+export const IntegrationServer = z.strictObject({
+  server: z.string().regex(/^[a-z][a-z0-9_]{1,31}$/),
+  transport: z.enum(["mcp", "rest"]),
+  url: z.url().refine((u) => u.startsWith("https://"), "integration URLs must be https"),
+  /** How the key is sent. `prefix` goes before the value ("Bearer " or ""). */
+  auth: z.strictObject({
+    header: z.string().regex(/^[A-Za-z][A-Za-z0-9-]{1,63}$/),
+    key: KEY_NAME,
+    prefix: z.string().max(20),
+  }),
+  /** How the server is told which tools to offer (built from OUR list, belt and braces). */
+  tool_selection: z.discriminatedUnion("kind", [
+    z.strictObject({ kind: z.literal("query"), param: z.string().min(1) }),
+    z.strictObject({ kind: z.literal("header"), name: z.string().min(1) }),
+    z.strictObject({ kind: z.literal("none") }),
+  ]),
+  extra_headers: z.record(z.string(), z.string()),
+  /** The registered source every call is cached and drift-checked under (null: no tools yet). */
+  source_id: z.string().nullable(),
+  docs_url: z.url(),
+  docs_checked_at: z.iso.date(),
+  /** Remote tools that must never be allowed, whatever the list below says. */
+  never_allow: z.array(z.string()),
+  _never_allow_note: z.string().optional(),
+  tools: z.array(IntegrationTool),
+});
+export type IntegrationServer = z.infer<typeof IntegrationServer>;
+
+export const IntegrationsConfig = z.strictObject({
+  _note: z.string().optional(),
+  version: z.number().int().positive(),
+  defaults: z.strictObject({
+    timeout_ms: z.number().int().min(1000).max(120_000),
+    max_bytes: z
+      .number()
+      .int()
+      .min(1024)
+      .max(10 * 1024 * 1024),
+    schema_cache_minutes: z.number().int().min(0).max(60),
+  }),
+  servers: z.array(IntegrationServer),
+});
+export type IntegrationsConfig = z.infer<typeof IntegrationsConfig>;
+
+/**
+ * Loads and cross-checks the integrations config. Refuses (throws) when:
+ * - a registry name repeats, or a server name repeats;
+ * - a tool is on its server's `never_allow` list;
+ * - a key isn't in the key catalogue (`keys.json`), or a source isn't in `sources.json`;
+ * - a server with tools has no source, or a tool allows a lane LESS restrictive than its source's lane
+ *   (paid data can't flow into an open-lane task);
+ * - an external or customer tool allows a lane the contract forbids (checked again at registration).
+ */
+export function loadIntegrationsConfig(
+  raw: unknown = integrationsJson,
+  keys: KeysConfig = loadKeysConfig(),
+  sources: SourcesConfig = loadSourcesConfig(),
+): IntegrationsConfig {
+  const c = IntegrationsConfig.parse(raw);
+  const problems: string[] = [];
+  const names = new Set<string>();
+  const servers = new Set<string>();
+  const keyNames = new Set(keys.keys.map((k) => k.name));
+  const srcs = new Map(sources.sources.map((s) => [s.source_id, s]));
+  for (const sv of c.servers) {
+    if (servers.has(sv.server)) problems.push(`server ${sv.server} is listed twice`);
+    servers.add(sv.server);
+    if (!keyNames.has(sv.auth.key))
+      problems.push(`${sv.server}: key ${sv.auth.key} isn't in keys.json`);
+    if (sv.tools.length && !sv.source_id) problems.push(`${sv.server}: tools need a source_id`);
+    const src = sv.source_id ? srcs.get(sv.source_id) : undefined;
+    if (sv.source_id && !src)
+      problems.push(`${sv.server}: source ${sv.source_id} isn't in sources.json`);
+    for (const t of sv.tools) {
+      if (names.has(t.name)) problems.push(`tool name ${t.name} is used twice`);
+      names.add(t.name);
+      if (sv.never_allow.includes(t.remote_tool))
+        problems.push(`${sv.server}.${t.remote_tool} is on the never-allow list`);
+      if (src)
+        for (const l of t.allowed_lanes)
+          if (LANE_ORDER[l] < LANE_ORDER[src.lane])
+            problems.push(
+              `${t.name}: lane ${l} is less restrictive than source ${src.source_id} (${src.lane})`,
+            );
+      if (t.external && t.allowed_roles.some((r) => r !== "operator"))
+        problems.push(`${t.name}: only the operator role may call an external tool`);
+    }
+  }
+  if (problems.length) throw new Error(`integrations.json refused: ${problems.join("; ")}`);
+  return c;
 }
 
 export function loadIndustriesConfig(raw: unknown = industriesJson): IndustriesConfig {

@@ -3,6 +3,7 @@ import { loadModelsConfig } from "@ae/config";
 import { type Role, ToolRegistration } from "@ae/contracts";
 import type { CostMeter } from "@ae/ports";
 import type { Storage, StoredTask } from "@ae/storage";
+import { type BudgetPort, releaseStep, reserveForStep, settleStep } from "./budget.ts";
 import { externalActionsAllowed } from "./controls.ts";
 import { KeyError, KeyFailedError, type KeyRing, scrub } from "./keys.ts";
 import { taskMeter } from "./metered-model.ts";
@@ -12,7 +13,10 @@ import { taskMeter } from "./metered-model.ts";
  * - the tool is listed for this playbook step;
  * - the role is allowed (only the operator may call external tools — guardrail 4);
  * - the task's lane is allowed (a licensed task can't call external/customer-serving tools — guardrail 1);
- * - kill switches: when external actions are off, external tools run in DRY-RUN (guardrail 7);
+ * - kill switches: when external actions are off, external tools AND tools that spend money run in
+ *   DRY-RUN (guardrail 7, rule 9);
+ * - a tool whose price varies reserves its maximum on the budget before it runs and settles the real cost
+ *   after (integrations I1);
  * - per-tool rate limit; cost per call is added to the task;
  * - keys (v3 rule 20): a tool's declared keys are injected here on LIVE calls only, and every injected
  *   value is scrubbed from the result, the error and the call log before anyone else sees them.
@@ -46,7 +50,15 @@ export type ToolHandler = (
      */
     record: (fn: (s: Storage) => Promise<void>) => void;
   },
-) => Promise<{ result: unknown; untrusted?: boolean }>;
+) => Promise<{
+  result: unknown;
+  untrusted?: boolean;
+  /**
+   * What this call really cost, for a tool that `spends` (an Actor run, a payment, or £0 when served
+   * from the fetch cache). Ignored for other tools. The registry alerts if it's above the reserved max.
+   */
+  cost_gbp?: number;
+}>;
 
 export class ToolBlockedError extends Error {
   constructor(
@@ -78,6 +90,11 @@ export class ToolRegistry {
    * ever injected. Set once, at construction of a sandbox service.
    */
   sandbox = false;
+  /**
+   * The hard budget (BudgetObject in production). A tool with `max_cost_gbp` can't run live without it:
+   * its maximum is reserved here before the call (integrations I1).
+   */
+  budget: BudgetPort | null = null;
 
   constructor(
     private readonly storage: Storage,
@@ -133,9 +150,15 @@ export class ToolRegistry {
     window.push(this.now());
     this.recent.set(name, window);
 
-    const dryRun = reg.external
-      ? this.sandbox || !(await externalActionsAllowed(this.storage, this.cfg, ctx.task.playbook))
-      : false;
+    // Rule 9: acting outside AND spending money are both external actions, so both run dry while the
+    // kill switches are on, and always in the sandbox.
+    const dryRun =
+      reg.external || reg.spends
+        ? this.sandbox || !(await externalActionsAllowed(this.storage, this.cfg, ctx.task.playbook))
+        : false;
+    // A variable-cost tool can't run live without the hard budget to reserve its maximum against.
+    if (reg.max_cost_gbp !== undefined && !dryRun && !this.budget)
+      await refuse("no budget to reserve this call's maximum cost against", false);
     // Keys: injected for live calls only (a dry run touches no provider). A failing or missing key is
     // refused here, before anything is recorded or attempted.
     let injected: { keys: Record<string, string>; secrets: string[] } | null = null;
@@ -158,7 +181,8 @@ export class ToolRegistry {
       const prior = await this.storage.effects.get(effectKey);
       if (prior?.status === "done") {
         this.calls.push({ tool: name, args, result: prior.result, blocked: false, error: null });
-        return { result: prior.result, untrusted: false, dry_run: prior.dry_run };
+        // Handed back marked exactly as the first call was (an outside response stays untrusted).
+        return { result: prior.result, untrusted: prior.untrusted, dry_run: prior.dry_run };
       }
       if (prior && prior.status !== "not_happened")
         await refuse(
@@ -177,6 +201,25 @@ export class ToolRegistry {
           args: scrub(args, secrets),
         });
     }
+    // Variable cost: reserve the most this call can cost before it runs (all-or-nothing across the task,
+    // playbook, day and explore scopes). A refusal pauses the queue and alerts, like any cap.
+    let reservation: string | null = null;
+    if (reg.max_cost_gbp !== undefined && !dryRun && this.budget) {
+      try {
+        reservation = await reserveForStep(
+          this.storage,
+          this.cfg,
+          this.budget,
+          ctx.task,
+          reg.max_cost_gbp,
+          new Date(this.now()),
+        );
+      } catch (e) {
+        if (effectKey)
+          await this.storage.effects.finish(effectKey, "not_happened", null, (e as Error).message);
+        throw e;
+      }
+    }
     // What the tool reported (provider message id…), kept if recording it afterwards fails.
     let reported: unknown = null;
     try {
@@ -191,6 +234,26 @@ export class ToolRegistry {
       });
       const out = { ...raw, result: scrub(raw.result, secrets) };
       reported = out.result;
+      const untrusted = out.untrusted ?? false;
+      // The price of this call. A spending tool may report what it really cost (a variable-cost run, or
+      // £0 when served from the fetch cache); without a report, the listed price (or the maximum).
+      const reportedCost = Number.isFinite(raw.cost_gbp)
+        ? Math.max(0, raw.cost_gbp as number)
+        : null;
+      const price = reg.spends
+        ? (reportedCost ?? reg.max_cost_gbp ?? reg.cost_gbp_per_call)
+        : reg.cost_gbp_per_call;
+      if (reservation && this.budget) {
+        await settleStep(
+          this.storage,
+          this.budget,
+          reservation,
+          ctx.task,
+          reg.max_cost_gbp ?? price,
+          price,
+        );
+        reservation = null;
+      }
       if (injected && this.keys) for (const k of reg.keys ?? []) await this.keys.used(k, true);
       // After the call: the effect's result, the task cost and the call's cost event in ONE batch
       // (data layer plan, step 5), so none can be written without the others. The effect's start was
@@ -200,9 +263,8 @@ export class ToolRegistry {
       const m = { ...taskMeter(ctx.task, null), ...(ctx.meter ?? {}) };
       await this.storage.unit(async (s) => {
         for (const fn of recorded) await fn(s);
-        if (effectKey) await s.effects.finish(effectKey, "done", out.result);
-        if (reg.cost_gbp_per_call > 0)
-          await s.tasks.addCost(ctx.task.task_id, reg.cost_gbp_per_call);
+        if (effectKey) await s.effects.finish(effectKey, "done", out.result, null, untrusted);
+        if (price > 0) await s.tasks.addCost(ctx.task.task_id, price);
         await s.costEvents.add({
           event_id: crypto.randomUUID(),
           at: new Date(this.now()).toISOString(),
@@ -218,8 +280,8 @@ export class ToolRegistry {
           category: "tool",
           unit: `call:${name}`,
           quantity: 1,
-          unit_price_gbp: reg.cost_gbp_per_call,
-          amount_gbp: dryRun ? 0 : reg.cost_gbp_per_call,
+          unit_price_gbp: price,
+          amount_gbp: dryRun ? 0 : price,
           price_table_version: this.priceTableVersion,
           synthetic: m.synthetic === true,
           dry_run: dryRun,
@@ -228,12 +290,33 @@ export class ToolRegistry {
         });
       });
       this.calls.push({ tool: name, args, result: out.result, blocked: false, error: null });
-      return { result: out.result, untrusted: out.untrusted ?? false, dry_run: dryRun };
+      return { result: out.result, untrusted, dry_run: dryRun };
     } catch (e) {
       // A tool that refuses BEFORE acting throws ToolBlockedError: nothing happened, a retry may run.
       // A provider that refused the key (KeyFailedError) did nothing either; the key is marked failing.
       // Any other error: we can't tell whether the action happened, so a person must check.
       const message = scrub((e as Error).message, secrets);
+      // The reservation: released when nothing happened; otherwise kept as spent at the maximum, because
+      // we can't tell what the provider charged (never under-count money).
+      if (reservation && this.budget) {
+        if (e instanceof ToolBlockedError || e instanceof KeyFailedError)
+          await releaseStep(
+            this.storage,
+            this.budget,
+            reservation,
+            ctx.task,
+            reg.max_cost_gbp ?? 0,
+          );
+        else
+          await settleStep(
+            this.storage,
+            this.budget,
+            reservation,
+            ctx.task,
+            reg.max_cost_gbp ?? 0,
+            reg.max_cost_gbp ?? 0,
+          );
+      }
       if (e instanceof KeyFailedError && this.keys)
         await this.keys.used(e.key, false, message, secrets);
       if (effectKey)

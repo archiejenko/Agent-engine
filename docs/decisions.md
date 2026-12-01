@@ -1391,3 +1391,33 @@ Choices made while building:
   company-research tool), and Exa's `agent_run` is on by default with a key and can buy email/phone
   enrichment, so it's never pinned (config test). Apify's `call-actor` takes `maxTotalChargeUsd` and
   `maxItems`, so the run cap works over MCP; the Actor name always comes from our config.
+
+## 2026-12-01 — Integrations Phase I1 built: MCP port, config, keys, registry fixes (gate 12/12)
+
+- **What:** `McpToolClient` port (fake + real adapter on the official `@modelcontextprotocol/client`
+  2.3.1), `integrations.json` with cross-checked loading, schema pinning (`pnpm integrations:pin`), the
+  integration handlers (`packages/infra/src/integrations.ts`), new keys and the Exa source, and three
+  registry fixes. Gate: `docs/gates/integrations-I1.md`. **Stopped for Archie.**
+- **Registry fixes (CODEOWNERS files, for Archie's review):**
+  - `spends` on `ToolRegistration`: a tool that costs money runs dry under the kill switches and in the
+    sandbox, like an external one, but isn't limited to the operator role (rule 9).
+  - `max_cost_gbp`: the registry reserves the maximum on the hard budget before the call and settles the
+    real cost after. On an unknown failure the maximum stays counted as spent (never under-count money);
+    when nothing happened it's released. A variable-cost tool can't run live without a budget port.
+  - The `untrusted` mark is stored with each external effect (core migration `0035`) and handed back on a
+    rule-17 replay.
+  - A spending tool may report its real cost per call (£0 for a fetch-cache hit).
+- **The official MCP client runs in workerd** (tested: a Wrangler-bundled Worker calls a fake server in
+  Miniflare). The plan's choice (no Agents SDK, no Durable Object) holds.
+- **Exa's tools ship unpinned**, so they can only run dry. They go live in I2 after Archie runs the pinning
+  run with his key and merges the reviewed pins.
+- **`EMAIL_API_KEY` is now `SMARTLEAD_API_KEY`** with `EMAIL_API_KEY` as an alias (a value saved under
+  the old name still works). `send_email` and the v3 Phase 5 gate use the new name.
+- **Smaller choices:**
+  - the MCP transport never opens the server-to-client event stream (GET is answered locally with 405),
+    so no server-initiated message arrives and no stream outlives a call;
+  - an oversized response is refused, not cut short;
+  - a schema change opens a `schema_drift` decision (deadline 168 h, safe default "stay paused");
+  - the source registry gained `metered_by_caller` so a tool call isn't costed twice;
+  - the pin check runs only before a real network call (a cache hit needs no server).
+

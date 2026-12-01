@@ -45,6 +45,7 @@ import {
 } from "@ae/infra";
 import { SecretsStoreKeyStore } from "@ae/ports";
 import { AnthropicModelClient } from "@ae/ports/anthropic";
+import { HttpMcpToolClient } from "@ae/ports/mcp-real";
 import { liveRefresh } from "@ae/products";
 import {
   createD1Storage,
@@ -123,6 +124,9 @@ async function runtimeFor(env: Env): Promise<JobRuntime> {
     budget: budgetPort(env),
     models,
     keys: ring,
+    // Integrations (I1): the real MCP transport. A tool still only goes to the network when it's
+    // pinned, its source is connected, its key is set and the kill switch allows spending.
+    mcp: new HttpMcpToolClient(),
     // Task graph layer (G2): off unless the GRAPH_ENGINE_ENABLED var is "1".
     graphEngine: { enabled: vars.GRAPH_ENGINE_ENABLED === "1" },
     graphDispatch: async (job) => {
