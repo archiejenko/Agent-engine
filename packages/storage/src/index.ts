@@ -82,3 +82,12 @@ export function createD1Storage(d: {
   );
 }
 export type { SourceFetchRow, V4Storage } from "./v4.ts";
+export type {
+  ModelJobRow,
+  ModelJobStatus,
+  ProviderLeadRow,
+  ProviderLeadStatus,
+  TouchRow,
+  TouchStatus,
+  V4P3Storage,
+} from "./v4p3.ts";

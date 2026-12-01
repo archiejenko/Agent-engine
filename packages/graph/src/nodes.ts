@@ -1,0 +1,214 @@
+import { NodeContract, nodeRef } from "@ae/contracts";
+
+/**
+ * The catalogue of v4 core nodes (PLAN.md §3). Costs are the plan's estimates at models.json prices,
+ * with the 50% Batch API discount where the node's model work is batched (§10). The compiler refuses a
+ * graph that names a node missing from here; the eval runner runs `evals/<eval_set>/` for each.
+ */
+const f = (
+  name: string,
+  type: "string" | "number" | "boolean" | "json" | "list",
+  description: string,
+  untrusted = false,
+) => ({ name, type, description, untrusted });
+
+const RAW: unknown[] = [
+  {
+    node_id: "detect_signal",
+    version: 1,
+    description: "Computes a signal's value for a segment from verified facts at a point in time.",
+    inputs: [
+      f("signal_id", "string", "signal definition id"),
+      f("entities", "list", "business ids in the segment"),
+      f("as_of", "string", "point in time"),
+    ],
+    outputs: [f("signals", "list", "value + fact ids per entity")],
+    uses_llm: false,
+    llm_reason: null,
+    urgency: "none",
+    external: false,
+    expected_cost_gbp: 0,
+    failure_modes: ["below_min_confidence", "source_paused"],
+    eval_set: "detect_signal",
+  },
+  {
+    node_id: "resolve_entity",
+    version: 1,
+    description: "Matches a raw reference to one business deterministically, or quarantines it.",
+    inputs: [
+      f("raw_ref", "json", "name, address, domain, external ids"),
+      f("market", "string", "UK|US"),
+    ],
+    outputs: [
+      f("business_id", "string", "matched business, or empty"),
+      f("method", "string", "how it matched"),
+      f("status", "string", "matched | quarantined | new"),
+    ],
+    uses_llm: false,
+    llm_reason: null,
+    urgency: "none",
+    external: false,
+    expected_cost_gbp: 0,
+    failure_modes: ["no_candidate", "ambiguous_quarantined"],
+    eval_set: "resolve_entity",
+  },
+  {
+    node_id: "resolve_adjudicate",
+    version: 1,
+    description:
+      "Picks between quarantined candidates (≤5% of resolves), from structured candidate data only.",
+    inputs: [f("candidates", "list", "structured candidate businesses")],
+    outputs: [f("business_id", "string", "the chosen business, or empty for none")],
+    uses_llm: true,
+    llm_reason:
+      "Two or more candidates within the score margin and no shared hard id: a judgement.",
+    urgency: "batch",
+    external: false,
+    expected_cost_gbp: 0.003,
+    failure_modes: ["model_error", "no_confident_match"],
+    eval_set: "resolve_entity",
+  },
+  {
+    node_id: "enrich",
+    version: 1,
+    description:
+      "Fetches wanted fields through the source registry and writes claims in each source's own lane.",
+    inputs: [f("business_id", "string", "business"), f("fields", "list", "wanted fields")],
+    outputs: [f("claims", "list", "claim ids written, with their lanes")],
+    uses_llm: true,
+    llm_reason: "Only the website extractor (website_extract v2, evidence-span rule).",
+    urgency: "batch",
+    external: false,
+    expected_cost_gbp: 0.015,
+    failure_modes: ["source_down", "schema_drift", "value_not_in_evidence", "source_not_in_pack"],
+    eval_set: "enrich",
+  },
+  {
+    node_id: "brief",
+    version: 1,
+    description:
+      "Writes a short brief from verified facts; any sentence without a fact id is dropped.",
+    inputs: [f("business_id", "string", "business"), f("fact_ids", "list", "verified fact ids")],
+    outputs: [f("brief", "json", "sentences, each citing fact ids")],
+    uses_llm: true,
+    llm_reason: "Synthesising several facts into readable context is writing.",
+    urgency: "batch",
+    external: false,
+    expected_cost_gbp: 0.019,
+    failure_modes: ["no_usable_facts", "model_error", "all_sentences_dropped"],
+    eval_set: "brief",
+  },
+  {
+    node_id: "verify",
+    version: 1,
+    description:
+      "Skeptical second pass: every claim in a text must match a cited fact, confirmed by code.",
+    inputs: [
+      f("text", "string", "outbound or brief text"),
+      f("fact_ids", "list", "facts it may use"),
+    ],
+    outputs: [
+      f("passed", "boolean", "all claims supported"),
+      f("rejected", "list", "unsupported claims"),
+    ],
+    uses_llm: true,
+    llm_reason: "Splitting text into claims; code then confirms each against its fact.",
+    urgency: "batch",
+    external: false,
+    expected_cost_gbp: 0.007,
+    failure_modes: ["unsupported_claim", "verifier_error"],
+    eval_set: "verify",
+  },
+  {
+    node_id: "write_message",
+    version: 1,
+    description:
+      "Drafts one message from a brief, an offer and a channel template, citing fact ids.",
+    inputs: [
+      f("brief", "json", "the brief"),
+      f("offer", "string", "the route's offer line"),
+      f("template", "string", "channel template"),
+      f("arm", "string", "experiment arm"),
+    ],
+    outputs: [f("draft", "json", "subject, body, fact ids")],
+    uses_llm: true,
+    llm_reason:
+      "Writing. System prompt and template are prompt-cached; arms vary only the offer line.",
+    urgency: "batch",
+    external: false,
+    expected_cost_gbp: 0.0055,
+    failure_modes: ["copy_rules_failed", "model_error"],
+    eval_set: "write_message",
+  },
+  {
+    node_id: "comply",
+    version: 1,
+    description:
+      "Applies the market pack's rules to a draft and recipient: allow or block, with reasons.",
+    inputs: [f("draft", "json", "the draft"), f("recipient", "json", "contact and business")],
+    outputs: [f("allow", "boolean", "allowed"), f("blocked_by", "list", "rule ids")],
+    uses_llm: false,
+    llm_reason: null,
+    urgency: "none",
+    external: false,
+    expected_cost_gbp: 0,
+    failure_modes: ["blocked", "unknown_recipient_type"],
+    eval_set: "comply",
+  },
+  {
+    node_id: "send",
+    version: 1,
+    description:
+      "Sends one allowed draft through the registry's send_email (operator only, recorded first, never repeated).",
+    inputs: [f("draft", "json", "allowed draft"), f("touch", "json", "touch and inbox")],
+    outputs: [
+      f("touch_id", "string", "the touch"),
+      f("sent", "boolean", "sent (false in dry run)"),
+    ],
+    uses_llm: false,
+    llm_reason: null,
+    urgency: "none",
+    external: true,
+    expected_cost_gbp: 0.001,
+    failure_modes: ["suppressed_at_send", "outcome_unknown", "breaker_tripped", "blocked"],
+    eval_set: "send",
+  },
+  {
+    node_id: "handle_reply",
+    version: 1,
+    description:
+      "Classifies an inbound reply by rules first, the model only when no rule matched; routes it.",
+    inputs: [f("message", "json", "inbound message", true)],
+    outputs: [f("class", "string", "reply class"), f("route", "string", "what happens next")],
+    uses_llm: true,
+    llm_reason: "Only when no rule matched (~30%); the model sees the message as untrusted data.",
+    urgency: "realtime",
+    external: false,
+    expected_cost_gbp: 0.004,
+    failure_modes: ["low_confidence", "model_error"],
+    eval_set: "handle_reply",
+  },
+  {
+    node_id: "measure",
+    version: 1,
+    description: "Stage metrics for an opportunity over a window, synthetic and holdout excluded.",
+    inputs: [f("opportunity_id", "string", "opportunity"), f("window", "json", "from and to")],
+    outputs: [
+      f("metrics", "json", "sends, replies, positive, paid, CAC, margin with 95% intervals"),
+    ],
+    uses_llm: false,
+    llm_reason: null,
+    urgency: "none",
+    external: false,
+    expected_cost_gbp: 0,
+    failure_modes: ["no_data"],
+    eval_set: "measure",
+  },
+];
+
+export const NODE_CATALOGUE: NodeContract[] = RAW.map((r) => NodeContract.parse(r));
+
+export const nodeByRef = (ref: string) => NODE_CATALOGUE.find((c) => nodeRef(c) === ref) ?? null;
+
+/** The deterministic nodes: they never receive a model port (PLAN.md §10, Phase 3 gate). */
+export const DETERMINISTIC_NODES = NODE_CATALOGUE.filter((c) => !c.uses_llm).map((c) => c.node_id);

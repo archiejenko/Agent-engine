@@ -9,6 +9,7 @@ export * from "./ideas.ts";
 export * from "./infra.ts";
 export * from "./layout.ts";
 export * from "./ledger.ts";
+export * from "./nodes.ts";
 export * from "./opportunity.ts";
 export * from "./panels.ts";
 export * from "./portfolio.ts";

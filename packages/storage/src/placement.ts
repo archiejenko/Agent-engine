@@ -105,6 +105,10 @@ const CORE = [
   "replies",
   // v4 Phase 2: circuit-breaker trips
   "breaker_trips",
+  // v4 Phase 3: batched model calls, leads handed to the email provider, provider webhook ids
+  "model_jobs",
+  "provider_leads",
+  "webhook_events",
   "outreach_cohorts",
   "cohort_members",
   // customers and outreach

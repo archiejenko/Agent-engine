@@ -1,6 +1,7 @@
 import type { GraphPolicy, ModelsConfig } from "@ae/config";
-import type { Autonomy, Role, ToolRegistration } from "@ae/contracts";
+import type { Autonomy, NodeContract, Role, ToolRegistration } from "@ae/contracts";
 import { FUNCTION_CATALOGUE, type FunctionDef } from "./functions.ts";
+import { NODE_CATALOGUE } from "./nodes.ts";
 
 /**
  * The node library: everything a graph may reference, exported from the live registries (graph plan,
@@ -42,6 +43,18 @@ export interface NodeLibrary {
   }[];
   functions: FunctionDef[];
   subgraphs: PlaybookCatalogueEntry[];
+  /**
+   * v4 core nodes (Phase 3): `node_id@version` refs a subgraph node may name. A node without an eval set
+   * is refused by the compiler. Optional so older fixture libraries stay valid.
+   */
+  nodes?: {
+    ref: string;
+    uses_llm: boolean;
+    urgency: NodeContract["urgency"];
+    external: boolean;
+    expected_cost_gbp: number;
+    eval_set: string | null;
+  }[];
   approvals: { ref: "archie" }[];
   waits: string[];
   limits: GraphPolicy["limits"];
@@ -72,6 +85,7 @@ export async function exportNodeLibrary(o: {
   models: ModelsConfig;
   playbooks: PlaybookCatalogueEntry[];
   policy: GraphPolicy;
+  nodes?: NodeContract[];
 }): Promise<NodeLibrary> {
   const body: Omit<NodeLibrary, "registryVersion"> = {
     kinds: [
@@ -116,6 +130,16 @@ export async function exportNodeLibrary(o: {
     subgraphs: [...o.playbooks].sort((a, b) =>
       `${a.name}@${a.version}`.localeCompare(`${b.name}@${b.version}`),
     ),
+    nodes: [...(o.nodes ?? NODE_CATALOGUE)]
+      .map((c) => ({
+        ref: `${c.node_id}@${c.version}`,
+        uses_llm: c.uses_llm,
+        urgency: c.urgency,
+        external: c.external,
+        expected_cost_gbp: c.expected_cost_gbp,
+        eval_set: c.eval_set,
+      }))
+      .sort((a, b) => a.ref.localeCompare(b.ref)),
     approvals: [{ ref: "archie" }],
     waits: WAITS,
     limits: o.policy.limits,

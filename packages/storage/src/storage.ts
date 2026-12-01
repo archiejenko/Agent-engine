@@ -12,6 +12,7 @@ import type { RuntimeStorage } from "./runtime.ts";
 import type { V2Storage } from "./v2.ts";
 import type { V3Storage } from "./v3.ts";
 import type { V4Storage } from "./v4.ts";
+import type { V4P3Storage } from "./v4p3.ts";
 
 export type RunStatus = "running" | "succeeded" | "failed" | "rolled_back";
 
@@ -92,7 +93,8 @@ export interface Storage
     GraphStorage,
     IdeasStorage,
     IdeaMatrixStorage,
-    V4Storage {
+    V4Storage,
+    V4P3Storage {
   runs: {
     start(input: { kind: string; config_versions?: Record<string, string> }): Promise<Run>;
     finish(runId: string, status: Exclude<RunStatus, "running">): Promise<void>;

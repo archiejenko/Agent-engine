@@ -177,8 +177,15 @@ export async function compile(
       case "subgraph": {
         const [name, v] = n.ref.split("@");
         const pb = lib.subgraphs.find((p) => p.name === name && p.version === Number(v));
-        if (!pb) err("references", n.id, `no promoted playbook ${n.ref}`);
-        else i.tools = (pb.steps ?? []).flatMap((s) => ("tools" in s ? s.tools : []));
+        // v4 core nodes (Phase 3) are subgraph refs too: they must be catalogued AND have an eval set.
+        const node = lib.nodes?.find((x) => x.ref === n.ref);
+        if (pb) i.tools = (pb.steps ?? []).flatMap((s) => ("tools" in s ? s.tools : []));
+        else if (node) {
+          if (!node.eval_set) err("references", n.id, `node ${n.ref} has no eval set`);
+          i.cost = Math.max(i.cost, node.expected_cost_gbp);
+          // The send node's only tool is send_email: the lane and role rules check it like any tool.
+          if (node.external) i.tools = ["send_email"];
+        } else err("references", n.id, `no promoted playbook or core node ${n.ref}`);
         break;
       }
       case "approval": {
