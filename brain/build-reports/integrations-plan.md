@@ -101,8 +101,10 @@ its phase.
 
 ### 1.4 Smartlead
 
-- **No first-party hosted MCP server found.** There are community stdio servers only. → **REST API**, as
-  the brief guessed. [search]
+- **Update, read first-hand 2026-12-01:** Smartlead now has a first-party hosted MCP server
+  (`mcp.smartlead.ai/mcp`). We still use the **REST API**: the send path is a handful of fixed endpoints,
+  webhooks are REST anyway, and a send must not depend on a server's tool list. Full I3 findings are in
+  `brain/build-reports/v4-phase3-plan.md` §1.
 - Webhooks are **signed**: Standard Webhooks scheme, HMAC-SHA256, headers `webhook-id`,
   `webhook-timestamp` and `webhook-signature`, and a `whsec_…` secret. You turn signing on per webhook
   (Settings → Webhooks, or `POST /api/v1/webhook/{id}/signing-secret`). The signature covers the raw body.
