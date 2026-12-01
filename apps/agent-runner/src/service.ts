@@ -66,8 +66,10 @@ import {
 import { fakeExplainer, moduleStatus } from "@ae/opportunity";
 import {
   type AlertChannel,
+  type BatchModelPort,
   type EmailSender,
   FakeAlertChannel,
+  FakeBatchModel,
   FakeEmailSender,
   FakeInbox,
   FakeMcpToolClient,
@@ -167,6 +169,11 @@ export interface ServiceDeps {
    */
   mcp?: McpToolClient;
   /**
+   * v4 Phase 3: the Batch API (non-urgent model work). The real adapter on Cloudflare when the model is
+   * live; otherwise a fake over this service's model, so batched work runs end to end locally.
+   */
+  batch?: BatchModelPort;
+  /**
    * Task graph runtime (graph plan G2), behind GRAPH_ENGINE_ENABLED. Off: every task runs on the old
    * runner exactly as before. On: the listed playbooks run as graphs on the `graph_run` workflow.
    */
@@ -203,6 +210,7 @@ export function assertSandboxPorts(d: ServiceDeps): void {
   live("web fetcher", d.fetcher === undefined || d.fetcher instanceof FakeWebFetcher);
   live("budget port", d.budget === undefined);
   live("MCP client", d.mcp === undefined || d.mcp instanceof FakeMcpToolClient);
+  live("batch model", d.batch === undefined || d.batch instanceof FakeBatchModel);
 }
 
 interface OpenCohort {
@@ -224,6 +232,8 @@ export class AgentService {
   readonly playbooks: Map<string, LoadedPlaybook>;
   readonly tools: ToolRegistry;
   readonly model: ModelClient;
+  /** Non-urgent model work (v4 Phase 3): submitted and collected by the `model_batches` job. */
+  readonly batch: BatchModelPort;
   readonly email: EmailSender;
   readonly alerts: AlertChannel;
   readonly inbox: Inbox;
@@ -255,6 +265,7 @@ export class AgentService {
       mode: this.sandbox ? "sandbox" : "live",
       ...(d.now ? { now: d.now } : {}),
     });
+    this.batch = d.batch ?? new FakeBatchModel(d.model ?? fakeModel());
     this.tools = new ToolRegistry(d.storage, this.infra);
     this.tools.keys = d.keys ?? null;
     this.tools.sandbox = this.sandbox;

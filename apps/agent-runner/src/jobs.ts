@@ -17,6 +17,7 @@ import {
   pollFallback,
   processEvents,
   runGraphNodeJob,
+  runModelBatches,
   syncDecisions,
   type WorkflowPort,
 } from "@ae/infra";
@@ -37,6 +38,8 @@ export type Job =
   | { kind: "reverify"; entity_id: string; reason: string }
   | { kind: "workflows_tick" }
   | { kind: "decisions" }
+  /** v4 Phase 3: submit pending batched model calls and collect ended batches. */
+  | { kind: "model_batches" }
   /** v3 Phase 6: the planner answers Archie's question on an idea card. */
   | { kind: "idea_question"; card_id: string; text: string; by: string }
   /** Task graph runtime (graph plan G2): run one role node, then wake its graph_run. */
@@ -62,6 +65,7 @@ export function scheduledJobs(): Job[] {
     { kind: "poll_fallback" },
     { kind: "workflows_tick" },
     { kind: "decisions" },
+    { kind: "model_batches" },
   ];
 }
 
@@ -112,6 +116,11 @@ export async function handleJob(rt: JobRuntime, job: Job): Promise<unknown> {
     }
     case "reverify":
       return rt.refresh(job.entity_id);
+    case "model_batches": {
+      const r = await runModelBatches(storage, rt.service.batch, { now: () => now });
+      await storage.runtimeStatus.beat("model_batches", r);
+      return r;
+    }
     case "workflows_tick":
       return rt.workflows ? rt.workflows.tick() : 0;
     case "graph_node":
