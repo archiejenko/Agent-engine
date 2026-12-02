@@ -31,6 +31,15 @@ export interface TouchRow {
   created_at: string;
 }
 
+export type ReplyClass =
+  | "positive"
+  | "question"
+  | "not_now"
+  | "opt_out"
+  | "bounce"
+  | "auto_reply"
+  | "complaint";
+
 export type ModelJobStatus = "pending" | "submitted" | "done" | "failed";
 export interface ModelJobRow {
   custom_id: string;
@@ -314,6 +323,53 @@ export function v4p3Storage(db: SqlDriver) {
              lead_id = COALESCE(?, lead_id), updated_at = ? WHERE provider = ? AND touch_id = ?`,
           [status, o.email_stats_id ?? null, o.lead_id ?? null, now(), provider, touchId],
         );
+      },
+    },
+
+    replies: {
+      /** One classified reply (the reply id is the key: classifying the same message twice stores it once). */
+      add: async (x: {
+        reply_id: string;
+        touch_id: string | null;
+        mail_message_id: string | null;
+        class: ReplyClass;
+        class_method: "rule" | "llm";
+        routed_to: string | null;
+        synthetic: boolean;
+        received_at: string;
+      }) => {
+        await db.run(
+          `INSERT INTO replies (reply_id, touch_id, mail_message_id, class, class_method, routed_to,
+             synthetic, received_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (reply_id) DO NOTHING`,
+          [
+            x.reply_id,
+            x.touch_id,
+            x.mail_message_id,
+            x.class,
+            x.class_method,
+            x.routed_to,
+            x.synthetic ? 1 : 0,
+            x.received_at,
+          ],
+        );
+      },
+      forTouches: async (touchIds: string[]) => {
+        if (!touchIds.length) return [];
+        const out: { touch_id: string; class: ReplyClass; synthetic: boolean }[] = [];
+        for (let i = 0; i < touchIds.length; i += 90) {
+          const chunk = touchIds.slice(i, i + 90);
+          const rows = await db.all(
+            `SELECT touch_id, class, synthetic FROM replies WHERE touch_id IN (${chunk.map(() => "?").join(", ")})`,
+            chunk,
+          );
+          for (const r of rows)
+            out.push({
+              touch_id: r.touch_id as string,
+              class: r.class as ReplyClass,
+              synthetic: b(r.synthetic),
+            });
+        }
+        return out;
       },
     },
 

@@ -87,6 +87,7 @@ export type {
   ModelJobStatus,
   ProviderLeadRow,
   ProviderLeadStatus,
+  ReplyClass,
   TouchRow,
   TouchStatus,
   V4P3Storage,

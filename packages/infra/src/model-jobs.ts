@@ -26,6 +26,13 @@ const sentPart = (req: ModelRequest) => {
   return rest;
 };
 
+export const CUSTOM_ID = /^[a-zA-Z0-9_-]{1,64}$/;
+
+/** A valid custom id for one node attempt in one run (a hash: run ids and node refs have ':' and '@'). */
+export async function customIdFor(runId: string, nodeRef: string, attempt: number) {
+  return `n_${(await sha256Hex(`${runId}|${nodeRef}|${attempt}`)).slice(0, 40)}`;
+}
+
 export async function batchedCall(
   storage: Storage,
   req: ModelRequest,
@@ -38,6 +45,8 @@ export async function batchedCall(
   },
 ): Promise<BatchedAnswer> {
   if (req.urgency !== "batch") throw new Error(`${req.prompt_id}: only batch work is queued`);
+  // The Batch API's custom_id rule (1–64 letters, digits, _ or -): refuse here, not at submit time.
+  if (!CUSTOM_ID.test(o.custom_id)) throw new Error(`bad custom_id ${o.custom_id}`);
   const hash = await sha256Hex(canonicalJson(sentPart(req)));
   const job = await storage.modelJobs.get(o.custom_id);
   if (job) {

@@ -237,6 +237,7 @@ export class SqlStorage implements Storage {
   declare modelJobs: Storage["modelJobs"];
   declare providerLeads: Storage["providerLeads"];
   declare webhookEvents: Storage["webhookEvents"];
+  declare replies: Storage["replies"];
   declare inboxProviders: Storage["inboxProviders"];
   declare scoutSignals: Storage["scoutSignals"];
   declare ideaCards: Storage["ideaCards"];

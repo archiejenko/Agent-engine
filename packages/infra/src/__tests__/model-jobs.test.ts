@@ -3,7 +3,7 @@ import { costGbp, FakeBatchModel, FakeModel, type ModelRequest } from "@ae/ports
 import type { Storage } from "@ae/storage";
 import { openSqliteStorage } from "@ae/storage/sqlite";
 import { beforeEach, describe, expect, it } from "vitest";
-import { batchedCall, runModelBatches } from "../model-jobs.ts";
+import { batchedCall, CUSTOM_ID, customIdFor, runModelBatches } from "../model-jobs.ts";
 
 /** v4 Phase 3: batched model calls (PLAN.md §10). */
 const req = (user = "Brief: Acme"): ModelRequest => ({
@@ -17,7 +17,7 @@ const req = (user = "Brief: Acme"): ModelRequest => ({
   cache: "1h",
   meter: { mode: "sandbox", synthetic: true },
 });
-const job = (custom_id = "run1:write_message@1:1") => ({
+const job = (custom_id = "n_run1_write_message_1") => ({
   custom_id,
   run_id: "run1",
   node_ref: "write_message@1",
@@ -62,10 +62,19 @@ describe("batched model calls (v4 Phase 3)", () => {
   });
 
   it("many nodes' calls go out as ONE batch", async () => {
-    for (let i = 0; i < 5; i++) await batchedCall(storage, req(`Brief ${i}`), job(`run${i}:x@1:1`));
+    for (let i = 0; i < 5; i++) await batchedCall(storage, req(`Brief ${i}`), job(`n_run${i}_x_1`));
     const tick = await runModelBatches(storage, batch);
     expect(tick.batches).toBe(1);
     expect(tick.submitted).toBe(5);
+  });
+
+  it("custom ids follow the Batch API's rule; customIdFor always makes a valid one", async () => {
+    await expect(batchedCall(storage, req(), job("run1:x@1:1"))).rejects.toThrow(/bad custom_id/);
+    const id = await customIdFor("0123456789abcdef0123456789abcdef", "write_message@1", 2);
+    expect(id).toMatch(CUSTOM_ID);
+    expect(id).not.toBe(
+      await customIdFor("0123456789abcdef0123456789abcdef", "write_message@1", 1),
+    );
   });
 
   it("only batch work may be queued", async () => {

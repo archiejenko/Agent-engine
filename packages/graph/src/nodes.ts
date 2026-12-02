@@ -28,7 +28,7 @@ const RAW: unknown[] = [
     urgency: "none",
     external: false,
     expected_cost_gbp: 0,
-    failure_modes: ["below_min_confidence", "source_paused"],
+    failure_modes: ["bad_input", "below_min_confidence", "source_paused"],
     eval_set: "detect_signal",
   },
   {
@@ -49,7 +49,7 @@ const RAW: unknown[] = [
     urgency: "none",
     external: false,
     expected_cost_gbp: 0,
-    failure_modes: ["no_candidate", "ambiguous_quarantined"],
+    failure_modes: ["bad_input", "no_candidate", "ambiguous_quarantined"],
     eval_set: "resolve_entity",
   },
   {
@@ -65,7 +65,7 @@ const RAW: unknown[] = [
     urgency: "batch",
     external: false,
     expected_cost_gbp: 0.003,
-    failure_modes: ["model_error", "no_confident_match"],
+    failure_modes: ["bad_input", "model_error", "no_confident_match"],
     eval_set: "resolve_entity",
   },
   {
@@ -80,7 +80,13 @@ const RAW: unknown[] = [
     urgency: "batch",
     external: false,
     expected_cost_gbp: 0.015,
-    failure_modes: ["source_down", "schema_drift", "value_not_in_evidence", "source_not_in_pack"],
+    failure_modes: [
+      "bad_input",
+      "source_down",
+      "schema_drift",
+      "value_not_in_evidence",
+      "source_not_in_pack",
+    ],
     eval_set: "enrich",
   },
   {
@@ -95,7 +101,7 @@ const RAW: unknown[] = [
     urgency: "batch",
     external: false,
     expected_cost_gbp: 0.019,
-    failure_modes: ["no_usable_facts", "model_error", "all_sentences_dropped"],
+    failure_modes: ["bad_input", "no_usable_facts", "model_error", "all_sentences_dropped"],
     eval_set: "brief",
   },
   {
@@ -116,7 +122,7 @@ const RAW: unknown[] = [
     urgency: "batch",
     external: false,
     expected_cost_gbp: 0.007,
-    failure_modes: ["unsupported_claim", "verifier_error"],
+    failure_modes: ["bad_input", "unsupported_claim", "verifier_error"],
     eval_set: "verify",
   },
   {
@@ -137,7 +143,7 @@ const RAW: unknown[] = [
     urgency: "batch",
     external: false,
     expected_cost_gbp: 0.0055,
-    failure_modes: ["copy_rules_failed", "model_error"],
+    failure_modes: ["bad_input", "copy_rules_failed", "model_error"],
     eval_set: "write_message",
   },
   {
@@ -152,7 +158,7 @@ const RAW: unknown[] = [
     urgency: "none",
     external: false,
     expected_cost_gbp: 0,
-    failure_modes: ["blocked", "unknown_recipient_type"],
+    failure_modes: ["bad_input", "blocked", "unknown_recipient_type"],
     eval_set: "comply",
   },
   {
@@ -170,7 +176,13 @@ const RAW: unknown[] = [
     urgency: "none",
     external: true,
     expected_cost_gbp: 0.001,
-    failure_modes: ["suppressed_at_send", "outcome_unknown", "breaker_tripped", "blocked"],
+    failure_modes: [
+      "bad_input",
+      "suppressed_at_send",
+      "outcome_unknown",
+      "breaker_tripped",
+      "blocked",
+    ],
     eval_set: "send",
   },
   {
@@ -185,7 +197,7 @@ const RAW: unknown[] = [
     urgency: "realtime",
     external: false,
     expected_cost_gbp: 0.004,
-    failure_modes: ["low_confidence", "model_error"],
+    failure_modes: ["bad_input", "low_confidence", "model_error"],
     eval_set: "handle_reply",
   },
   {
@@ -201,7 +213,7 @@ const RAW: unknown[] = [
     urgency: "none",
     external: false,
     expected_cost_gbp: 0,
-    failure_modes: ["no_data"],
+    failure_modes: ["bad_input", "no_data"],
     eval_set: "measure",
   },
 ];

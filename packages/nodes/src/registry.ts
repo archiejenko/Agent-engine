@@ -1,0 +1,56 @@
+import type { NodeResult } from "@ae/contracts";
+import { NODE_CATALOGUE } from "@ae/graph";
+import { adjudicateNode } from "./adjudicate.ts";
+import { briefNode } from "./brief.ts";
+import { complyNode } from "./comply.ts";
+import { detectSignal } from "./detect-signal.ts";
+import { enrichNode } from "./enrich.ts";
+import { handleReplyNode } from "./handle-reply.ts";
+import { measureNode } from "./measure.ts";
+import { resolveEntityNode } from "./resolve.ts";
+import { sendNode } from "./send.ts";
+import { verifyNode } from "./verify.ts";
+import { writeMessageNode } from "./write-message.ts";
+
+/**
+ * The implementation behind each catalogued node (v4 Phase 3). `env` says what the node may hold:
+ * deterministic nodes get no model; batch nodes reach the model only through the model-jobs queue;
+ * handle_reply alone gets a real-time model; send alone gets the tool registry.
+ */
+export type NodeEnvKind = "deterministic" | "batch" | "enrich" | "realtime" | "send";
+// biome-ignore lint/suspicious/noExplicitAny: each node checks its own input type.
+type Run = (input: any, env: any) => Promise<NodeResult<unknown>>;
+
+export const NODE_IMPLS: Record<string, { env: NodeEnvKind; run: Run }> = {
+  "detect_signal@1": { env: "deterministic", run: detectSignal },
+  "resolve_entity@1": { env: "deterministic", run: resolveEntityNode },
+  "comply@1": { env: "deterministic", run: complyNode },
+  "measure@1": { env: "deterministic", run: measureNode },
+  "send@1": { env: "send", run: sendNode },
+  "resolve_adjudicate@1": { env: "batch", run: adjudicateNode },
+  "brief@1": { env: "batch", run: briefNode },
+  "verify@1": { env: "batch", run: verifyNode },
+  "write_message@1": { env: "batch", run: writeMessageNode },
+  "enrich@1": { env: "enrich", run: enrichNode },
+  "handle_reply@1": { env: "realtime", run: handleReplyNode },
+};
+
+/** Every catalogued node has an implementation whose env matches its contract. */
+export function implProblems(): string[] {
+  const out: string[] = [];
+  for (const c of NODE_CATALOGUE) {
+    const ref = `${c.node_id}@${c.version}`;
+    const impl = NODE_IMPLS[ref];
+    if (!impl) out.push(`${ref} has no implementation`);
+    else if (!c.uses_llm && !["deterministic", "send"].includes(impl.env))
+      out.push(`${ref} is deterministic but its env (${impl.env}) can reach a model`);
+    else if (c.urgency === "batch" && !["batch", "enrich"].includes(impl.env))
+      out.push(`${ref} is batched but its env is ${impl.env}`);
+    else if (c.urgency === "realtime" && impl.env !== "realtime")
+      out.push(`${ref} is real-time but its env is ${impl.env}`);
+  }
+  for (const ref of Object.keys(NODE_IMPLS))
+    if (!NODE_CATALOGUE.some((c) => `${c.node_id}@${c.version}` === ref))
+      out.push(`${ref} isn't catalogued`);
+  return out;
+}

@@ -57,6 +57,7 @@
     "@ae/guardrails": "workspace:*",
     "@ae/infra": "workspace:*",
     "@ae/opportunity": "workspace:*",
+    "@ae/nodes": "workspace:*",
     "@ae/ports": "workspace:*",
     "@ae/products": "workspace:*",
     "@ae/storage": "workspace:*",
