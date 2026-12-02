@@ -31,6 +31,7 @@ import {
   SmartleadInbox,
 } from "../email-provider.ts";
 import { isHostileReply } from "../handle-reply.ts";
+import { realEvalProblem } from "../real-evals.ts";
 import { makeSuppressor } from "../suppress.ts";
 
 /** v4 Phase 3, integrations I3: Smartlead as the email provider (fakes only; no network). */
@@ -133,6 +134,9 @@ beforeEach(async () => {
       made++;
       return api;
     },
+    "UK",
+    // These tests are about the send path itself; the real-model eval precondition has its own tests.
+    () => null,
   );
   registerOutreachTools(tools, { storage, cfg, email: sender });
   const SKILL = readFileSync(join(ROOT, "playbooks/sme_outreach/SKILL.md"), "utf8");
@@ -501,5 +505,50 @@ describe("v4 Phase 4, addition 3: hostile replies count as complaints for the br
       "Sounds good, call me",
     ])
       expect(h(t), t).toBe(false);
+  });
+});
+
+describe("v4 Phase 4, addition 4: no live send before the real-model evals pass", () => {
+  it("the production sender refuses a live send while any eval set lacks a real-model pass; nothing reaches Smartlead", async () => {
+    const strict = new SmartleadEmailSender(
+      { storage, now: () => new Date(), synthetic: true },
+      () => {
+        made++;
+        return api;
+      },
+    );
+    expect(realEvalProblem()).toMatch(/missing .*handle_reply/);
+    await expect(
+      strict.send(
+        { to: "info@acme.example", subject: "s", body: "b", from: "hello@sender.example" } as never,
+        false,
+        { SMARTLEAD_API_KEY: "k" },
+      ),
+    ).rejects.toThrow(/real model/);
+    expect(made).toBe(0);
+    expect(api.calls).toEqual([]);
+    // A dry run is unaffected.
+    expect(
+      (await strict.send({ to: "info@acme.example", subject: "s", body: "b" } as never, true))
+        .delivered,
+    ).toBe(false);
+  });
+  it("every set needs a pass at its CURRENT hash: a stale or failed run doesn't count", () => {
+    const manifest = { a: "h1", b: "h2" };
+    const run = (eval_set: string, sha256: string, passed = true) => ({
+      eval_set,
+      sha256,
+      passed,
+      model: "m",
+      at: "2026-12-02",
+    });
+    expect(realEvalProblem(["a", "b"], manifest, [run("a", "h1"), run("b", "h2")])).toBeNull();
+    expect(realEvalProblem(["a", "b"], manifest, [run("a", "h1"), run("b", "old")])).toMatch(
+      /missing b$/,
+    );
+    expect(realEvalProblem(["a", "b"], manifest, [run("a", "h1"), run("b", "h2", false)])).toMatch(
+      /missing b$/,
+    );
+    expect(realEvalProblem(["a", "b"], manifest, [])).toMatch(/missing a, b$/);
   });
 });

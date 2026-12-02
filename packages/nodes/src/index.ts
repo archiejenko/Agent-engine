@@ -7,6 +7,7 @@ export * from "./enrich.ts";
 export * from "./fakes.ts";
 export * from "./handle-reply.ts";
 export * from "./measure.ts";
+export * from "./real-evals.ts";
 export * from "./registry.ts";
 export * from "./resolve.ts";
 export * from "./send.ts";

@@ -42,6 +42,9 @@
 /packages/nodes/src/handle-reply.ts         @archiejenko
 /packages/infra/src/suppress-port.ts        @archiejenko
 /packages/infra/src/postmaster.ts           @archiejenko
+/packages/nodes/src/real-evals.ts           @archiejenko
+/packages/nodes/src/eval-record.generated.ts @archiejenko
+/scripts/eval-record.ts                     @archiejenko
 /packages/nodes/src/send.ts                 @archiejenko
 /packages/nodes/src/comply.ts               @archiejenko
 /packages/nodes/src/types.ts                @archiejenko

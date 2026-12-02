@@ -5,7 +5,8 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./evals": "./src/evals.ts"
+    "./evals": "./src/evals.ts",
+    "./eval-record": "./src/eval-record.generated.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json"

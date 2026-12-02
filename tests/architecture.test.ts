@@ -254,6 +254,9 @@ describe("CODEOWNERS covers the safety layer (rule 14)", () => {
       "/packages/nodes/src/handle-reply.ts",
       "/packages/infra/src/suppress-port.ts",
       "/packages/infra/src/postmaster.ts",
+      "/packages/nodes/src/real-evals.ts",
+      "/packages/nodes/src/eval-record.generated.ts",
+      "/scripts/eval-record.ts",
     ])
       expect(co, p).toMatch(
         new RegExp(`^${p.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")}\\s+@\\S+`, "m"),

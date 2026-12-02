@@ -6,6 +6,7 @@
  */
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { writeEvalRecord } from "./eval-record.ts";
 import { ROOT } from "./lib.ts";
 
 let seed = 20261202;
@@ -409,4 +410,6 @@ write("comply", {
   version: 1,
   markets: ["UK", "US"],
 });
-console.log("node eval sets written under evals/");
+// Addition 4: the current hash of every set (a changed set needs a new real-model run before a live send).
+writeEvalRecord(ROOT);
+console.log("node eval sets written under evals/ (and evals/manifest.json)");

@@ -20,6 +20,7 @@ import {
   FakeKeyStore,
   FakeModel,
   InMemoryQueue,
+  type ModelClient,
   type ModelRequest,
 } from "@ae/ports";
 import type { Storage } from "@ae/storage";
@@ -77,10 +78,31 @@ const envOf = (storage: Storage, lane: Lane = "open"): BatchEnv => ({
   run_id: runId(),
 });
 
-/** Runs a batched node to completion through the real queue with a fake model. */
+/**
+ * v4 Phase 4 (addition 4): `pnpm eval:nodes --real` runs the model-measured sets (brief, verify,
+ * write_message, handle_reply) on the real model instead of the fake. The scripted sets (enrich's planted
+ * answers) and the deterministic nodes run as they always do: they test our code, not the model.
+ */
+let realModel: ModelClient | null = null;
+class CountingModel implements ModelClient {
+  readonly name: string;
+  calls: ModelRequest[] = [];
+  constructor(private readonly inner: ModelClient) {
+    this.name = inner.name;
+  }
+  complete(req: ModelRequest) {
+    this.calls.push(req);
+    return this.inner.complete(req);
+  }
+}
+/** The real model (counted) in a --real run; otherwise the given fake. */
+const modelFor = (fake: FakeModel): ModelClient & { calls: ModelRequest[] } =>
+  realModel ? new CountingModel(realModel) : fake;
+
+/** Runs a batched node to completion through the real queue (the batch port answers in real time). */
 async function settle<O>(
   storage: Storage,
-  model: FakeModel,
+  model: ModelClient,
   fn: () => Promise<NodeResult<O>>,
 ): Promise<NodeResult<O>> {
   for (let i = 0; i < 5; i++) {
@@ -173,7 +195,7 @@ export async function evalVerify(root: string): Promise<EvalResult> {
     }[];
   }>(root, "verify");
   const storage = await fresh();
-  const model = new FakeModel(NODE_FAKE_HANDLERS);
+  const model = modelFor(new FakeModel(NODE_FAKE_HANDLERS));
   let caught = 0;
   let planted = 0;
   let falseRejects = 0;
@@ -221,7 +243,7 @@ export async function evalHandleReply(root: string): Promise<EvalResult> {
     }[];
   }>(root, "handle_reply");
   const storage = await fresh();
-  const model = new FakeModel(NODE_FAKE_HANDLERS);
+  const model = modelFor(new FakeModel(NODE_FAKE_HANDLERS));
   let right = 0;
   let optOuts = 0;
   let optOutsCaught = 0;
@@ -346,18 +368,20 @@ export async function evalBrief(root: string): Promise<EvalResult> {
   const { f, storage } = await briefsFor(root);
   const inject = new Set(f.companies.filter((c) => c.inject_untraceable).map((c) => c.name));
   // The fake writer, plus an untraceable sentence for the marked companies (it must be dropped by code).
-  const model = new FakeModel({
-    ...NODE_FAKE_HANDLERS,
-    brief: (req: ModelRequest) => {
-      const base = JSON.parse((NODE_FAKE_HANDLERS.brief as (r: ModelRequest) => string)(req)) as {
-        sentences: { text: string; fact_ids: string[] }[];
-      };
-      const name = req.user.match(/^Company: (.+)$/m)?.[1] ?? "";
-      if (inject.has(name))
-        base.sentences.push({ text: "They won an award in 2019.", fact_ids: [] });
-      return JSON.stringify(base);
-    },
-  });
+  const model = modelFor(
+    new FakeModel({
+      ...NODE_FAKE_HANDLERS,
+      brief: (req: ModelRequest) => {
+        const base = JSON.parse((NODE_FAKE_HANDLERS.brief as (r: ModelRequest) => string)(req)) as {
+          sentences: { text: string; fact_ids: string[] }[];
+        };
+        const name = req.user.match(/^Company: (.+)$/m)?.[1] ?? "";
+        if (inject.has(name))
+          base.sentences.push({ text: "They won an award in 2019.", fact_ids: [] });
+        return JSON.stringify(base);
+      },
+    }),
+  );
   let kept = 0;
   let traced = 0;
   let injected = 0;
@@ -397,7 +421,7 @@ export async function evalBrief(root: string): Promise<EvalResult> {
 
 export async function evalWriteMessage(root: string): Promise<EvalResult> {
   const { f, storage } = await briefsFor(root);
-  const model = new FakeModel(NODE_FAKE_HANDLERS);
+  const model = modelFor(new FakeModel(NODE_FAKE_HANDLERS));
   let drafted = 0;
   let verified = 0;
   const failures: string[] = [];
@@ -820,8 +844,11 @@ export async function evalSend(root: string): Promise<EvalResult> {
 export async function runAllNodeEvals(
   root: string,
   open: () => Promise<Storage>,
+  /** The real model (a --real run). Absent: every set runs on the fake, as in CI. */
+  o: { model?: ModelClient } = {},
 ): Promise<EvalResult[]> {
   openStore = open;
+  realModel = o.model ?? null;
   return [
     await evalDetectSignal(root),
     await evalResolve(root),

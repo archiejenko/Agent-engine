@@ -25,6 +25,7 @@ import {
 } from "@ae/ports";
 import type { ProviderLeadRow, Storage } from "@ae/storage";
 import { classifyByRules, countsAsComplaint } from "./handle-reply.ts";
+import { realEvalProblem } from "./real-evals.ts";
 
 /**
  * Smartlead as the email provider (v4 Phase 3, integrations I3). It sits UNDER every existing check:
@@ -153,10 +154,18 @@ export class SmartleadEmailSender implements EmailSender {
     private readonly d: Omit<ProviderDeps, "api">,
     private readonly makeApi: (keys: Record<string, string>) => SmartleadApi,
     private readonly market: Market = "UK",
+    /**
+     * Addition 4 (2026-12-02): a live send is refused until every node's eval set has passed on the real
+     * model at its current hash. Production always uses the default; only tests of the send path itself
+     * pass a stand-in (and a test proves the default refuses).
+     */
+    private readonly evalGate: () => string | null = () => realEvalProblem(),
   ) {}
 
   async send(msg: OutboundEmail, dryRun: boolean, keys?: Record<string, string>) {
     if (dryRun) return { id: `dry-${crypto.randomUUID()}`, delivered: false };
+    const notYet = this.evalGate();
+    if (notYet) throw new ToolBlockedError("send_email", notYet);
     if (!keys?.SMARTLEAD_API_KEY)
       throw new ToolBlockedError("send_email", "no SMARTLEAD_API_KEY for a live send");
     const d: ProviderDeps = { ...this.d, api: this.makeApi(keys) };
