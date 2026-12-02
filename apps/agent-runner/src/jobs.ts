@@ -10,6 +10,7 @@ import {
   chunkEvents,
   dailyDigest,
   expireDecisions,
+  externalActionsAllowed,
   feedIsStale,
   type GraphNodeJob,
   type LocalWorkflowEngine,
@@ -21,7 +22,9 @@ import {
   syncDecisions,
   type WorkflowPort,
 } from "@ae/infra";
+import { providerSweep } from "@ae/nodes";
 import { explainOpportunity } from "@ae/opportunity";
+import type { SmartleadApi } from "@ae/ports";
 import type { Storage } from "@ae/storage";
 import type { AgentService } from "./service.ts";
 
@@ -40,6 +43,8 @@ export type Job =
   | { kind: "decisions" }
   /** v4 Phase 3: submit pending batched model calls and collect ended batches. */
   | { kind: "model_batches" }
+  /** v4 Phase 3: pull any lead queued at Smartlead that the suppression list now covers. */
+  | { kind: "provider_sweep" }
   /** v3 Phase 6: the planner answers Archie's question on an idea card. */
   | { kind: "idea_question"; card_id: string; text: string; by: string }
   /** Task graph runtime (graph plan G2): run one role node, then wake its graph_run. */
@@ -56,6 +61,8 @@ export interface JobRuntime {
   workflowPort?: WorkflowPort;
   triggers?: TriggersConfig;
   now?: () => Date;
+  /** v4 Phase 3: the email provider's client (null without a key: the sweep then only marks locally). */
+  provider?: () => { api: SmartleadApi | null };
 }
 
 /** What the scheduled trigger enqueues on each run. */
@@ -66,6 +73,7 @@ export function scheduledJobs(): Job[] {
     { kind: "workflows_tick" },
     { kind: "decisions" },
     { kind: "model_batches" },
+    { kind: "provider_sweep" },
   ];
 }
 
@@ -119,6 +127,20 @@ export async function handleJob(rt: JobRuntime, job: Job): Promise<unknown> {
     case "model_batches": {
       const r = await runModelBatches(storage, rt.service.batch, { now: () => now });
       await storage.runtimeStatus.beat("model_batches", r);
+      return r;
+    }
+    case "provider_sweep": {
+      const dryRun = !(await externalActionsAllowed(storage, rt.service.infra, "sme_outreach"));
+      const r = await providerSweep(
+        {
+          storage,
+          api: rt.provider?.().api ?? null,
+          now: () => now,
+          synthetic: rt.service.synthetic,
+        },
+        { dryRun },
+      );
+      await storage.runtimeStatus.beat("provider_sweep", r);
       return r;
     }
     case "workflows_tick":

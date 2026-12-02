@@ -2,7 +2,9 @@
 ALTER TABLE inboxes DROP COLUMN provider_daily_limit;
 ALTER TABLE inboxes DROP COLUMN provider_campaign_id;
 ALTER TABLE inboxes DROP COLUMN provider_account_id;
+DROP INDEX webhook_events_kind;
 DROP TABLE webhook_events;
+DROP INDEX provider_leads_inbox_day;
 DROP INDEX provider_leads_business;
 DROP INDEX provider_leads_domain;
 DROP INDEX provider_leads_recipient;

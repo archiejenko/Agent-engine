@@ -2,6 +2,7 @@ export * from "./adjudicate.ts";
 export * from "./brief.ts";
 export * from "./comply.ts";
 export * from "./detect-signal.ts";
+export * from "./email-provider.ts";
 export * from "./enrich.ts";
 export * from "./fakes.ts";
 export * from "./handle-reply.ts";

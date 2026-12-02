@@ -1,7 +1,7 @@
 import type { Job } from "@ae/agent-runner/runtime";
-import { loadCompaniesHouseConfig, loadInfraConfig } from "@ae/config";
+import { loadCompaniesHouseConfig, loadInfraConfig, loadSmartleadConfig } from "@ae/config";
 import { externalActionsAllowed, KeyRing } from "@ae/infra";
-import { assertStripeTestMode, guardedPayments, StripeCheckout } from "@ae/ports";
+import { assertStripeTestMode, guardedPayments, HttpSmartleadApi, StripeCheckout } from "@ae/ports";
 import { guardedFacilitator, liveRefresh } from "@ae/products";
 import { HttpX402Facilitator } from "@ae/products/x402-real";
 import { CompaniesHouseClient, defaultContext } from "@ae/verification";
@@ -31,20 +31,40 @@ const REBUILD_MS = 60_000;
 async function build(env: Env) {
   if (cached && Date.now() - cached.at < REBUILD_MS) return cached.app;
   const ring = new KeyRing(workerKeyStore(env), storageOf(env));
-  const [stripeKey, webhookSecret, chKey] = [
+  const [stripeKey, webhookSecret, chKey, smartleadKey, smartleadSecret] = [
     await keyFor(ring, "STRIPE_SECRET_KEY"),
     await keyFor(ring, "STRIPE_WEBHOOK_SECRET"),
     await keyFor(ring, "CH_API_KEY"),
+    await keyFor(ring, "SMARTLEAD_API_KEY"),
+    await keyFor(ring, "SMARTLEAD_WEBHOOK_SECRET"),
   ];
-  const app = buildWith(env, { stripeKey, webhookSecret, chKey });
+  const app = buildWith(env, { stripeKey, webhookSecret, chKey, smartleadKey, smartleadSecret });
   cached = { app, at: Date.now() };
   return app;
 }
 
 function buildWith(
   env: Env,
-  k: { stripeKey: string | null; webhookSecret: string | null; chKey: string | null },
+  k: {
+    stripeKey: string | null;
+    webhookSecret: string | null;
+    chKey: string | null;
+    smartleadKey: string | null;
+    smartleadSecret: string | null;
+  },
 ) {
+  // v4 Phase 3: Smartlead's webhooks. The route refuses every delivery until the signing secret is set;
+  // the client exists only with a key (pulls and block-list pushes, live only).
+  const smartlead = {
+    webhookSecret: k.smartleadSecret,
+    api: k.smartleadKey
+      ? new HttpSmartleadApi({
+          apiKey: k.smartleadKey,
+          baseUrl: loadSmartleadConfig().base_url,
+          timeoutMs: loadSmartleadConfig().timeout_ms,
+        })
+      : null,
+  };
   const vars = env as unknown as Record<string, string | undefined>;
   const storage = storageOf(env);
   const keys = (e: unknown) => workerKeyStore(e as Env);
@@ -97,6 +117,7 @@ function buildWith(
         return { queued: true };
       },
       auth,
+      smartlead,
       ...(payments ? { payments } : {}),
     });
   }
@@ -114,6 +135,7 @@ function buildWith(
       return { queued: true };
     },
     auth,
+    smartlead,
     ...(payments ? { payments } : {}),
     x402: {
       facilitator: guardedFacilitator(new HttpX402Facilitator(facilitatorUrl), () =>

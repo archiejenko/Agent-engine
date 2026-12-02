@@ -63,6 +63,7 @@ export interface ProviderLeadRow {
   campaign_id: string;
   lead_id: string | null;
   inbox_id: string | null;
+  recipient: string;
   recipient_hash: string;
   recipient_domain: string;
   business_id: string | null;
@@ -119,6 +120,7 @@ export function v4p3Storage(db: SqlDriver) {
     campaign_id: r.campaign_id as string,
     lead_id: (r.lead_id as string | null) ?? null,
     inbox_id: (r.inbox_id as string | null) ?? null,
+    recipient: r.recipient as string,
     recipient_hash: r.recipient_hash as string,
     recipient_domain: r.recipient_domain as string,
     business_id: (r.business_id as string | null) ?? null,
@@ -251,15 +253,16 @@ export function v4p3Storage(db: SqlDriver) {
     providerLeads: {
       add: async (x: Omit<ProviderLeadRow, "email_stats_id">) => {
         await db.run(
-          `INSERT INTO provider_leads (provider, touch_id, campaign_id, lead_id, inbox_id, recipient_hash,
-             recipient_domain, business_id, status, synthetic, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (provider, touch_id) DO NOTHING`,
+          `INSERT INTO provider_leads (provider, touch_id, campaign_id, lead_id, inbox_id, recipient,
+             recipient_hash, recipient_domain, business_id, status, synthetic, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (provider, touch_id) DO NOTHING`,
           [
             x.provider,
             x.touch_id,
             x.campaign_id,
             x.lead_id,
             x.inbox_id,
+            x.recipient.toLowerCase(),
             x.recipient_hash,
             x.recipient_domain.toLowerCase(),
             x.business_id,
@@ -312,6 +315,24 @@ export function v4p3Storage(db: SqlDriver) {
           )
         ).map(toLead);
       },
+      /** Every lead still queued at the provider (the suppression sweep). */
+      queued: async (provider: string) =>
+        (
+          await db.all(
+            "SELECT * FROM provider_leads WHERE provider = ? AND status = 'queued' ORDER BY created_at",
+            [provider],
+          )
+        ).map(toLead),
+      /** Leads handed to one inbox since a time (its daily count; withdrawn ones don't count). */
+      countForInboxSince: async (inboxId: string, since: string) =>
+        Number(
+          (
+            await db.all(
+              "SELECT COUNT(*) AS n FROM provider_leads WHERE inbox_id = ? AND created_at >= ? AND status <> 'withdrawn'",
+              [inboxId, since],
+            )
+          )[0]?.n ?? 0,
+        ),
       setStatus: async (
         provider: string,
         touchId: string,
@@ -375,14 +396,32 @@ export function v4p3Storage(db: SqlDriver) {
 
     webhookEvents: {
       /** True the first time this provider event id is seen; false for a replay. */
-      firstSeen: async (provider: string, eventId: string, kind: string) => {
+      firstSeen: async (
+        provider: string,
+        eventId: string,
+        kind: string,
+        payload: unknown = null,
+      ) => {
         const r = await db.run(
-          `INSERT INTO webhook_events (provider, event_id, kind, received_at) VALUES (?, ?, ?, ?)
+          `INSERT INTO webhook_events (provider, event_id, kind, received_at, payload) VALUES (?, ?, ?, ?, ?)
            ON CONFLICT (provider, event_id) DO NOTHING`,
-          [provider, eventId, kind, now()],
+          [provider, eventId, kind, now(), payload === null ? null : JSON.stringify(payload)],
         );
         return r.changes > 0;
       },
+      /** Stored events of one kind received after `since` (oldest first). */
+      since: async (provider: string, kind: string, since: string) =>
+        (
+          await db.all(
+            `SELECT event_id, received_at, payload FROM webhook_events
+             WHERE provider = ? AND kind = ? AND received_at > ? ORDER BY received_at`,
+            [provider, kind, since],
+          )
+        ).map((r) => ({
+          event_id: r.event_id as string,
+          received_at: r.received_at as string,
+          payload: j(r.payload),
+        })),
     },
 
     inboxProviders: {

@@ -33,6 +33,17 @@
 /packages/ports/src/mcp.ts                  @archiejenko
 /packages/ports/src/mcp-real.ts             @archiejenko
 
+# v4 Phase 3: the send path and the email provider (one step, tracking off, queued-lead pull, webhooks),
+# the node env types that keep deterministic nodes away from the model, and the batch queue
+/packages/config/src/smartlead.json         @archiejenko
+/packages/ports/src/smartlead.ts            @archiejenko
+/packages/nodes/src/email-provider.ts       @archiejenko
+/packages/nodes/src/send.ts                 @archiejenko
+/packages/nodes/src/comply.ts               @archiejenko
+/packages/nodes/src/types.ts                @archiejenko
+/packages/nodes/src/registry.ts             @archiejenko
+/packages/infra/src/model-jobs.ts           @archiejenko
+
 # Eval harness and its holdout cases
 /evals/                                     @archiejenko
 

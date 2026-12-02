@@ -242,6 +242,13 @@ describe("CODEOWNERS covers the safety layer (rule 14)", () => {
       "/packages/infra/src/integration-parsers.ts",
       "/packages/ports/src/mcp.ts",
       "/packages/ports/src/mcp-real.ts",
+      // v4 Phase 3: the send path, the email provider and the node env guard
+      "/packages/config/src/smartlead.json",
+      "/packages/ports/src/smartlead.ts",
+      "/packages/nodes/src/email-provider.ts",
+      "/packages/nodes/src/send.ts",
+      "/packages/nodes/src/types.ts",
+      "/packages/nodes/src/registry.ts",
     ])
       expect(co, p).toMatch(
         new RegExp(`^${p.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")}\\s+@\\S+`, "m"),

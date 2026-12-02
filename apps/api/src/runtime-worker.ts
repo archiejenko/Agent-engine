@@ -18,6 +18,7 @@ import {
   loadInfraConfig,
   loadModelsConfig,
   loadProductsConfig,
+  loadSmartleadConfig,
   loadTriggersConfig,
 } from "@ae/config";
 import {
@@ -43,7 +44,8 @@ import {
   type WorkflowPort,
   workflowMayProceed,
 } from "@ae/infra";
-import { SecretsStoreKeyStore } from "@ae/ports";
+import { SmartleadEmailSender, SmartleadInbox } from "@ae/nodes";
+import { HttpSmartleadApi, type Inbox, SecretsStoreKeyStore } from "@ae/ports";
 import { AnthropicBatchModel, AnthropicModelClient } from "@ae/ports/anthropic";
 import { HttpMcpToolClient } from "@ae/ports/mcp-real";
 import { liveRefresh } from "@ae/products";
@@ -102,6 +104,13 @@ export async function keyFor(ring: KeyRing, name: string) {
   }
 }
 
+/** Replies from both routes, in one poll (Email Routing mailbox and Smartlead reply webhooks). */
+function bothInboxes(a: Inbox, b: Inbox): Inbox {
+  return {
+    poll: async (since) => [...(await a.poll(since)), ...(await b.poll(since))],
+  };
+}
+
 async function runtimeFor(env: Env): Promise<JobRuntime> {
   const vars = env as unknown as Vars;
   const storage = storageOf(env);
@@ -117,8 +126,20 @@ async function runtimeFor(env: Env): Promise<JobRuntime> {
     // Data layer step 1: graph run state in one RunState Durable Object per run; archives in R2.
     runs: durableRunStore(env),
     blobs: r2BlobStore(env.FILES),
-    // Replies arrive by Email Routing into the mailbox; the reply loop reads them from there.
-    inbox: mailboxInbox(storage),
+    // Replies arrive by Email Routing into the mailbox, and (v4 Phase 3) as Smartlead reply webhooks;
+    // the reply loop reads both.
+    inbox: bothInboxes(mailboxInbox(storage), new SmartleadInbox(storage)),
+    // v4 Phase 3: Smartlead is the last hop of send_email. It's built with the key the registry injects
+    // on a live call; a dry run never reaches Smartlead.
+    email: new SmartleadEmailSender(
+      { storage, now: () => new Date(), synthetic: false },
+      (keys) =>
+        new HttpSmartleadApi({
+          apiKey: keys.SMARTLEAD_API_KEY as string,
+          baseUrl: loadSmartleadConfig().base_url,
+          timeoutMs: loadSmartleadConfig().timeout_ms,
+        }),
+    ),
     playbooks: await loadBundledPlaybooks(),
     model,
     budget: budgetPort(env),
@@ -139,8 +160,18 @@ async function runtimeFor(env: Env): Promise<JobRuntime> {
   const ch = loadCompaniesHouseConfig();
   const chKey = await keyFor(ring, "CH_API_KEY");
   const client = chKey ? new CompaniesHouseClient({ apiKey: chKey, config: ch }) : null;
+  const smartleadKey = await keyFor(ring, "SMARTLEAD_API_KEY");
   return {
     service,
+    provider: () => ({
+      api: smartleadKey
+        ? new HttpSmartleadApi({
+            apiKey: smartleadKey,
+            baseUrl: loadSmartleadConfig().base_url,
+            timeoutMs: loadSmartleadConfig().timeout_ms,
+          })
+        : null,
+    }),
     send: async (job) => {
       await env.JOBS.send(job);
     },

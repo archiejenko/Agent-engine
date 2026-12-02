@@ -84,7 +84,7 @@ export function registerOutreachTools(
       // The sending provider's key, injected by the registry on live sends only (v3 rule 20).
       keys: ["SMARTLEAD_API_KEY"],
     },
-    async (args, { task, dryRun, record }) => {
+    async (args, { task, dryRun, record, keys }) => {
       const a = args as SendArgs;
       const now = deps.now?.() ?? Date.now();
       const sender = deps.cfg.sender.from_email;
@@ -133,8 +133,11 @@ export function registerOutreachTools(
           body,
           task_id: task.task_id,
           headers: { "List-Unsubscribe": `<mailto:${sender}?subject=unsubscribe>` },
+          ref: `${a.thread_id}#${a.attempt}`,
+          business_id: `gb-ch:${a.entity_id}`,
         },
         dryRun,
+        keys,
       );
       // Everything that records the send goes in ONE batch with the effect's result and the cost
       // event (the registry runs it), or nothing is written: the effect then stays unknown and rule 17

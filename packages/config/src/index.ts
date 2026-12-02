@@ -31,6 +31,7 @@ import modelsJson from "./models.json" with { type: "json" };
 import portfolioJson from "./portfolio.json" with { type: "json" };
 import productsJson from "./products.json" with { type: "json" };
 import sicSectorsJson from "./sic-sectors.json" with { type: "json" };
+import smartleadJson from "./smartlead.json" with { type: "json" };
 import sourcesJson from "./sources.json" with { type: "json" };
 import triggersJson from "./triggers.json" with { type: "json" };
 import universeJson from "./universe.lead_gen.json" with { type: "json" };
@@ -941,6 +942,53 @@ export function loadIntegrationsConfig(
   }
   if (problems.length) throw new Error(`integrations.json refused: ${problems.join("; ")}`);
   return c;
+}
+
+// ---- v4 Phase 3: Smartlead (the email provider). Tracking off and one step only, checked on load.
+
+export const SmartleadConfig = z
+  .strictObject({
+    _note: z.string().optional(),
+    base_url: z.url().refine((u) => u.startsWith("https://"), "https only"),
+    timeout_ms: z.number().int().min(1000).max(120_000),
+    campaign_template: z.strictObject({
+      sequence_steps: z.number().int(),
+      subject_field: z.string().regex(/^[a-z_]{1,40}$/),
+      body_field: z.string().regex(/^[a-z_]{1,40}$/),
+      track_settings: z.array(z.string()),
+      stop_lead_settings: z.literal("REPLY_TO_AN_EMAIL"),
+      send_as_plain_text: z.literal(true),
+      unsubscribe_text: z.string().min(10),
+    }),
+    webhook: z.strictObject({
+      events: z
+        .array(z.enum(["EMAIL_SENT", "EMAIL_REPLY", "EMAIL_BOUNCE", "LEAD_UNSUBSCRIBED"]))
+        .min(1),
+      tolerance_seconds: z.number().int().min(30).max(900),
+    }),
+    bounce_breaker_window_hours: z.number().int().positive(),
+  })
+  .superRefine((c, ctx) => {
+    if (c.campaign_template.sequence_steps !== 1)
+      ctx.addIssue({
+        code: "custom",
+        path: ["campaign_template", "sequence_steps"],
+        message:
+          "one step only: a sequence would send follow-ups that skip suppression, cooldown and breakers",
+      });
+    for (const flag of SMARTLEAD_TRACKING_OFF)
+      if (!c.campaign_template.track_settings.includes(flag))
+        ctx.addIssue({
+          code: "custom",
+          path: ["campaign_template", "track_settings"],
+          message: `${flag} is required: open and click tracking stay off (PECR)`,
+        });
+  });
+export type SmartleadConfig = z.infer<typeof SmartleadConfig>;
+/** The two settings that turn Smartlead's open and click tracking off (Archie, 2026-12-01). */
+export const SMARTLEAD_TRACKING_OFF = ["DONT_TRACK_EMAIL_OPEN", "DONT_TRACK_LINK_CLICK"] as const;
+export function loadSmartleadConfig(raw: unknown = smartleadJson): SmartleadConfig {
+  return SmartleadConfig.parse(raw);
 }
 
 export function loadIndustriesConfig(raw: unknown = industriesJson): IndustriesConfig {

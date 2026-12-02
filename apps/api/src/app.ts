@@ -14,6 +14,7 @@ import {
   DecisionError,
   decideSource,
   entityOfRef,
+  externalActionsAllowed,
   feedIsStale,
   K,
   lastOutreachTask,
@@ -31,7 +32,9 @@ import {
   type WorkflowPort,
   weekStart,
 } from "@ae/infra";
+import { handleSmartleadWebhook } from "@ae/nodes";
 import { reviewQueue } from "@ae/opportunity";
+import type { SmartleadApi } from "@ae/ports";
 import {
   FakeKeyStore,
   InMemoryQueue,
@@ -80,6 +83,11 @@ export interface AppDeps {
   x402?: X402Deps;
   /** Card payments for the human report and monitoring. Public endpoints; absent = disabled. */
   payments?: { provider: PaymentProvider; webhookSecret: string; publicBaseUrl: string };
+  /**
+   * v4 Phase 3: Smartlead's webhooks (public route; signed). The secret comes from the key ring; the
+   * client only when SMARTLEAD_API_KEY is set (pulls and block-list pushes; never on a dry run).
+   */
+  smartlead?: { webhookSecret: string | null; api: SmartleadApi | null };
   /** brain/ for the Vault. Node reads it from disk; the Worker uses the deploy-time bundle (default). */
   vault?: () => Promise<{ path: string; body: string }[]>;
   /** v3 Phase 5: where keys are saved and read (Secrets Store on Cloudflare; local env store on Node). */
@@ -684,6 +692,23 @@ export function createApp(deps: AppDeps) {
       throw e;
     }
     return c.json({ checkout_url: session.url, session_id: session.id });
+  });
+
+  app.post("/webhooks/smartlead", async (c) => {
+    const storage = deps.storage(c.env);
+    const dryRun = !(await externalActionsAllowed(storage, loadInfraConfig(), "sme_outreach"));
+    const r = await handleSmartleadWebhook(
+      { storage, api: deps.smartlead?.api ?? null, now: () => new Date(), synthetic: false },
+      {
+        raw: await c.req.text(),
+        id: c.req.header("webhook-id") ?? null,
+        timestamp: c.req.header("webhook-timestamp") ?? null,
+        signature: c.req.header("webhook-signature") ?? null,
+      },
+      deps.smartlead?.webhookSecret ?? null,
+      { dryRun },
+    );
+    return c.json(r.body, r.status as 200);
   });
 
   app.post("/webhooks/stripe", async (c) => {

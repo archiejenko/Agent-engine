@@ -28,6 +28,7 @@ CREATE TABLE provider_leads (
   campaign_id TEXT NOT NULL,
   lead_id TEXT,
   inbox_id TEXT,
+  recipient TEXT NOT NULL,
   recipient_hash TEXT NOT NULL,
   recipient_domain TEXT NOT NULL,
   business_id TEXT,
@@ -41,15 +42,19 @@ CREATE TABLE provider_leads (
 CREATE INDEX provider_leads_recipient ON provider_leads (status, recipient_hash);
 CREATE INDEX provider_leads_domain ON provider_leads (status, recipient_domain);
 CREATE INDEX provider_leads_business ON provider_leads (status, business_id);
+CREATE INDEX provider_leads_inbox_day ON provider_leads (inbox_id, created_at);
 
--- webhook_events: provider deliveries already handled (retries reuse the same id: ignored).
+-- webhook_events: provider deliveries already handled (retries reuse the same id: ignored). The payload
+-- is kept for reply events (the provider inbox reads them; inbound mail is untrusted data).
 CREATE TABLE webhook_events (
   provider TEXT NOT NULL,
   event_id TEXT NOT NULL,
   kind TEXT NOT NULL,
   received_at TEXT NOT NULL,
+  payload TEXT,
   PRIMARY KEY (provider, event_id)
 );
+CREATE INDEX webhook_events_kind ON webhook_events (provider, kind, received_at);
 
 -- The provider's side of each inbox: its email account, its standing one-step campaign, its own daily
 -- limit (the engine sends no more than the lower of this and its own warm-up limit).

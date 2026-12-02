@@ -20,7 +20,8 @@
     "pool_topup": 24,
     "top_up_or_pause": 48,
     "breaker": 72,
-    "schema_drift": 168
+    "schema_drift": 168,
+    "provider_pull_failed": 24
   },
   "max_open_leads": 50,
   "digest_hour_utc": 6,

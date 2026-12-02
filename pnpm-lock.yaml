@@ -89,6 +89,9 @@ importers:
       '@ae/infra':
         specifier: workspace:*
         version: link:../../packages/infra
+      '@ae/nodes':
+        specifier: workspace:*
+        version: link:../../packages/nodes
       '@ae/opportunity':
         specifier: workspace:*
         version: link:../../packages/opportunity
@@ -128,6 +131,9 @@ importers:
       '@ae/infra':
         specifier: workspace:*
         version: link:../../packages/infra
+      '@ae/nodes':
+        specifier: workspace:*
+        version: link:../../packages/nodes
       '@ae/opportunity':
         specifier: workspace:*
         version: link:../../packages/opportunity
