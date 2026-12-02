@@ -59,6 +59,7 @@ import { BRAIN_NOTES } from "./brain.generated.ts";
 import { CACHED_ROUTES, type CacheStore, cacheMiddleware } from "./cache.ts";
 import { claimWebhook, mountClaims } from "./claim-route.ts";
 import { type AskQuestion, mountIdeas } from "./ideas-routes.ts";
+import { mountInboxes } from "./inboxes-route.ts";
 import { mountLetters } from "./letters-route.ts";
 import { mountPanels } from "./panels.ts";
 import { mountV3 } from "./v3-routes.ts";
@@ -633,6 +634,7 @@ export function createApp(deps: AppDeps) {
     });
   };
   mountLetters(app, deps.storage, deps.decide, decisionDeps, suppressFor);
+  mountInboxes(app, deps.storage, () => deps.smartlead?.api ?? null);
   const fallbackKeys = new FakeKeyStore();
   mountV3(
     app,

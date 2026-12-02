@@ -6,6 +6,7 @@ import { useTableLabels } from "./format.tsx";
 import { Home } from "./Home.tsx";
 import { Ideas } from "./Ideas.tsx";
 import { Inbox } from "./Inbox.tsx";
+import { Inboxes } from "./Inboxes.tsx";
 import { ControlsTabs, Keys } from "./Keys.tsx";
 import { Plan } from "./Plan.tsx";
 import { Vault } from "./Vault.tsx";
@@ -82,6 +83,8 @@ export function App() {
         <Inbox route={route} />
       ) : route.startsWith("/controls/keys") ? (
         <Keys />
+      ) : route.startsWith("/controls/inboxes") ? (
+        <Inboxes />
       ) : route.startsWith("/controls") ? (
         <>
           <ControlsTabs tab="controls" />
