@@ -1,7 +1,8 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { loadInfraConfig } from "@ae/config";
 import { type Claim, LaneRefusedError, type NodeResult } from "@ae/contracts";
+import { NODE_CATALOGUE } from "@ae/graph";
 import {
   createTask,
   KeyRing,
@@ -97,6 +98,11 @@ beforeEach(async () => {
 describe("every catalogued node has the right kind of implementation (v4 Phase 3)", () => {
   it("no node is missing, and no deterministic node's env can reach a model", () => {
     expect(implProblems()).toEqual([]);
+  });
+
+  it("every catalogued node's eval set is checked in under evals/", () => {
+    for (const c of NODE_CATALOGUE)
+      expect(existsSync(join(ROOT, "evals", c.eval_set, "cases.json")), c.eval_set).toBe(true);
   });
 
   it("the deterministic node files import no model code (static check)", () => {

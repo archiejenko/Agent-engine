@@ -1,6 +1,6 @@
 ---
 title: Integrations plan (Exa, Apify, Smartlead, GitHub, Coinbase x402 buyer)
-status: approved 2026-12-01 (all six decisions as recommended, plus §8); I1 approved (gate 12/12); I2 (Exa only) built with Archie's two fixes, gate 13/13 (docs/gates/integrations-I2.md), stopped for Archie
+status: approved 2026-12-01 (all six decisions as recommended, plus §8); I1 approved (gate 12/12); I2 approved (gate 13/13); I3 (Smartlead) built inside v4 Phase 3 (docs/gates/v4-phase3.md, checks 8a–8d)
 date: 2026-12-01
 phases: [I0, I1, I2, I3, I4, I5]
 ---

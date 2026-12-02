@@ -1,6 +1,6 @@
 ---
 title: v4 Phase 3 plan (core nodes + Smartlead as the email adapters)
-status: approved to build 2026-12-01 (Archie: "proceed to v4 Phase 3, with Smartlead built as its EmailSender and Inbox adapters"); gate pending
+status: built 2026-12-02; gate 22/22 (docs/gates/v4-phase3.md); report brain/build-reports/v4-phase3.md; stopped for Archie
 date: 2026-12-01
 ---
 

@@ -2,6 +2,7 @@ import type { DecisionsConfig, InfraConfig } from "@ae/config";
 import type { DecisionOption, DecisionRow, Storage } from "@ae/storage";
 import { defaultContext, resolveConflict, type VerificationContext } from "@ae/verification";
 import { promotePlaybook } from "./autonomy.ts";
+import { BACKFILL } from "./backfill.ts";
 import { type SpendTier, setSpendTier } from "./budget.ts";
 import { contactStatus } from "./contact.ts";
 import { K } from "./controls.ts";
@@ -782,6 +783,11 @@ async function apply(
       });
       return;
     }
+    case "v4_backfill":
+      // Only Archie's recorded "run" approves it; a defaulted card is "don't run" (rule 19).
+      if (option === "run" && !o.defaulted && o.approvalId)
+        await storage.controls.set(BACKFILL.approved, o.approvalId, o.by ?? "archie");
+      return;
     case "top_up_or_pause":
       // Pausing is the safe default: no new work starts, so nothing more is spent (rule 19).
       if (option === "pause")

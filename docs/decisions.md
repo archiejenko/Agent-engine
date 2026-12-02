@@ -1445,3 +1445,23 @@ Choices made while building:
   - a spending tool that fails after it may have reached the provider records its price, never £0.
 - **Still not live:** Exa's tools are unpinned (dry only), and the `exa` source isn't connected.
 
+## 2026-12-02 — v4 Phase 3 built: core nodes, Batch API, evals, Smartlead (gate 22/22)
+
+- **What:** the eleven core nodes in a new package `@ae/nodes`, the Batch API with prompt caching
+  (model-jobs queue), ten synthetic eval sets under `evals/`, Smartlead as the `EmailSender` and `Inbox`
+  adapters (integrations I3) and the decision-gated production backfill. Report:
+  `brain/build-reports/v4-phase3.md`; gate `docs/gates/v4-phase3.md`. **Stopped for Archie.**
+- **Archie's rules held:**
+  - Exa facts are `paid_own_use` (claims take their source's lane) and never reach x402;
+  - open work can't use Exa (opportunity #1 stays open);
+  - a lead queued at Smartlead and then suppressed is pulled before it sends;
+  - open and click tracking are off on every campaign (config and read-back).
+- **Choices:**
+  - nodes in their own package (`guardrails` already uses `infra` in its tests: a loop otherwise);
+  - Smartlead over REST, not its new hosted MCP server;
+  - a 5-minute suppression sweep as a safety net behind the immediate pull;
+  - Smartlead's account passwords dropped in the adapter;
+  - batch custom ids hashed to the API's character rule.
+- **Not built yet:** linking our inboxes to Smartlead account ids (needed before Phase 4's live step);
+  a Smartlead complaint feed (Smartlead has no such event).
+

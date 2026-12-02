@@ -21,7 +21,8 @@
     "top_up_or_pause": 48,
     "breaker": 72,
     "schema_drift": 168,
-    "provider_pull_failed": 24
+    "provider_pull_failed": 24,
+    "v4_backfill": 168
   },
   "max_open_leads": 50,
   "digest_hour_utc": 6,

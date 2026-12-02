@@ -15,8 +15,10 @@ import {
   type GraphNodeJob,
   type LocalWorkflowEngine,
   loadTriggerScope,
+  openBackfillDecision,
   pollFallback,
   processEvents,
+  runApprovedBackfill,
   runGraphNodeJob,
   runModelBatches,
   syncDecisions,
@@ -171,6 +173,10 @@ export async function handleJob(rt: JobRuntime, job: Job): Promise<unknown> {
       };
       const opened = await syncDecisions(d);
       const defaulted = await expireDecisions(d);
+      // v4 Phase 3: the production backfill. A card first; it runs only after Archie's approval, once.
+      await openBackfillDecision(storage, d.dcfg, now);
+      const backfill = await runApprovedBackfill(storage, () => now);
+      if (backfill) await storage.runtimeStatus.beat("v4_backfill", backfill);
       const digest = await dailyDigest(storage, rt.service.infra, d.dcfg, now);
       await storage.runtimeStatus.beat("decisions", {
         opened,
