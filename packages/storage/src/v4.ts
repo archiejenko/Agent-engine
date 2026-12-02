@@ -764,6 +764,27 @@ export function v4Storage(db: SqlDriver, bodies: Bodies) {
             ],
           );
         },
+        /** Archie resumed it (a recorded approval; never a default). */
+        resolve: async (tripId: string, at: string) =>
+          (
+            await db.run(
+              "UPDATE breaker_trips SET status = 'resolved', resolved_at = ? WHERE trip_id = ? AND status = 'open'",
+              [at, tripId],
+            )
+          ).changes === 1,
+        get: async (tripId: string) => {
+          const r = (await db.all("SELECT * FROM breaker_trips WHERE trip_id = ?", [tripId]))[0];
+          if (!r) return null;
+          return {
+            trip_id: r.trip_id as string,
+            kind: r.kind as string,
+            status: r.status as "open" | "resolved",
+            opportunity_id: (r.opportunity_id as string | null) ?? null,
+            inbox_id: (r.inbox_id as string | null) ?? null,
+            source_id: (r.source_id as string | null) ?? null,
+            domain: (r.domain as string | null) ?? null,
+          };
+        },
         open: async () =>
           (
             await db.all(

@@ -435,6 +435,22 @@ export function v4p3Storage(db: SqlDriver) {
           [p.account_id, p.campaign_id, p.daily_limit, inboxId],
         );
       },
+      /** Every inbox linked to a provider account (the sweep re-reads each one's campaign). */
+      list: async () =>
+        (
+          await db.all(
+            `SELECT inbox_id, provider_account_id, provider_campaign_id, provider_daily_limit FROM inboxes
+             WHERE provider_account_id IS NOT NULL ORDER BY inbox_id`,
+          )
+        ).map((r) => ({
+          inbox_id: r.inbox_id as string,
+          account_id: r.provider_account_id as string,
+          campaign_id: (r.provider_campaign_id as string | null) ?? null,
+          daily_limit:
+            r.provider_daily_limit === null || r.provider_daily_limit === undefined
+              ? null
+              : Number(r.provider_daily_limit),
+        })),
       get: async (inboxId: string) => {
         const rows = await db.all(
           "SELECT inbox_id, provider_account_id, provider_campaign_id, provider_daily_limit FROM inboxes WHERE inbox_id = ?",

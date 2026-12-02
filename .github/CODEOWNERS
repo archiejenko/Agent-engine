@@ -38,6 +38,10 @@
 /packages/config/src/smartlead.json         @archiejenko
 /packages/ports/src/smartlead.ts            @archiejenko
 /packages/nodes/src/email-provider.ts       @archiejenko
+/packages/nodes/src/suppress.ts             @archiejenko
+/packages/nodes/src/handle-reply.ts         @archiejenko
+/packages/infra/src/suppress-port.ts        @archiejenko
+/packages/infra/src/postmaster.ts           @archiejenko
 /packages/nodes/src/send.ts                 @archiejenko
 /packages/nodes/src/comply.ts               @archiejenko
 /packages/nodes/src/types.ts                @archiejenko

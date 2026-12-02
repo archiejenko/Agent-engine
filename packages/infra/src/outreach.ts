@@ -4,6 +4,7 @@ import type { EffectRow, Storage, StoredTask } from "@ae/storage";
 import { contactBlock, recordContactBlocked } from "./contact.ts";
 import { recordOutcome } from "./ledger.ts";
 import { receiveEmail } from "./mailbox.ts";
+import type { SuppressFn } from "./suppress-port.ts";
 import type { ToolRegistry } from "./tools.ts";
 
 /**
@@ -261,6 +262,8 @@ export async function processInbox(
   cfg: InfraConfig,
   inbox: Inbox,
   since: string,
+  /** The one suppression function (pulls queued provider leads at once). Required: no silent default. */
+  suppress: SuppressFn,
   event = "positive_reply",
 ) {
   let replies = 0;
@@ -280,11 +283,13 @@ export async function processInbox(
     for (const code of `${m.subject}\n${m.body}`.toUpperCase().match(LETTER_CODE) ?? []) {
       const letter = await storage.letters.byOptOutCode(code);
       if (!letter) continue;
-      await storage.suppressions.add(
-        `entity:${letter.entity_id}`,
-        `letter opt-out by email (${code})`,
-      );
-      await storage.suppressions.add(m.from, `letter opt-out by email (${code})`);
+      await suppress({
+        email: m.from,
+        entity_id: letter.entity_id,
+        source: "opt_out",
+        reason: `letter opt-out by email (${code})`,
+        market: "UK",
+      });
       letterOptOut = true;
     }
     if (letterOptOut) {
@@ -300,7 +305,13 @@ export async function processInbox(
       ? original.thread_id.slice("opportunity:".length)
       : null;
     if (optOut) {
-      await storage.suppressions.add(m.from, "replied asking not to be contacted");
+      await suppress({
+        email: m.from,
+        entity_id: original.entity_id ?? null,
+        source: "opt_out",
+        reason: "replied asking not to be contacted",
+        market: "UK",
+      });
       optOuts++;
     }
     await storage.outcomes.add({

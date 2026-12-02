@@ -10,6 +10,7 @@ export * from "./measure.ts";
 export * from "./registry.ts";
 export * from "./resolve.ts";
 export * from "./send.ts";
+export * from "./suppress.ts";
 export * from "./testing.ts";
 export * from "./types.ts";
 export * from "./verify.ts";

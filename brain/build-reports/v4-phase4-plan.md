@@ -39,7 +39,7 @@ live step, which Archie runs on his deployment** (rule 9). At the gate, `pnpm ga
 1. **One suppression function, from every surface.**
    - Every suppression write goes through `suppress()`. That covers the dashboard (a new route and
      button: none exists today), reply handling (`processInbox`), letters' `/stop` opt-out, Smartlead
-     webhooks and the sweep. It writes our list (both the legacy table and the v4 scoped list) and pulls
+     webhooks and the sweep. It writes our list (one `suppressions` table, read by both the v4 checks and the letters) and pulls
      any queued Smartlead lead **at once**.
    - The 5-minute sweep stays as a backstop only.
    - An architecture test refuses any other direct suppression write.

@@ -44,7 +44,7 @@ import {
   type WorkflowPort,
   workflowMayProceed,
 } from "@ae/infra";
-import { SmartleadEmailSender, SmartleadInbox } from "@ae/nodes";
+import { makeSuppressor, SmartleadEmailSender, SmartleadInbox } from "@ae/nodes";
 import { HttpSmartleadApi, type Inbox, SecretsStoreKeyStore } from "@ae/ports";
 import { AnthropicBatchModel, AnthropicModelClient } from "@ae/ports/anthropic";
 import { HttpMcpToolClient } from "@ae/ports/mcp-real";
@@ -121,8 +121,24 @@ async function runtimeFor(env: Env): Promise<JobRuntime> {
   const model = modelKey
     ? keyedModel(new AnthropicModelClient(models.roles, { apiKey: modelKey }), ring, modelKey)
     : fakeModel();
+  const smartleadKey = await keyFor(ring, "SMARTLEAD_API_KEY");
+  const smartleadApi = () =>
+    smartleadKey
+      ? new HttpSmartleadApi({
+          apiKey: smartleadKey,
+          baseUrl: loadSmartleadConfig().base_url,
+          timeoutMs: loadSmartleadConfig().timeout_ms,
+        })
+      : null;
   const service = new AgentService({
     storage,
+    // v4 Phase 4: the one suppression function; reply opt-outs pull a queued Smartlead lead at once.
+    suppress: makeSuppressor({
+      storage,
+      api: smartleadApi,
+      dryRun: async () =>
+        !(await externalActionsAllowed(storage, loadInfraConfig(), "sme_outreach")),
+    }),
     // Data layer step 1: graph run state in one RunState Durable Object per run; archives in R2.
     runs: durableRunStore(env),
     blobs: r2BlobStore(env.FILES),
@@ -160,18 +176,9 @@ async function runtimeFor(env: Env): Promise<JobRuntime> {
   const ch = loadCompaniesHouseConfig();
   const chKey = await keyFor(ring, "CH_API_KEY");
   const client = chKey ? new CompaniesHouseClient({ apiKey: chKey, config: ch }) : null;
-  const smartleadKey = await keyFor(ring, "SMARTLEAD_API_KEY");
   return {
     service,
-    provider: () => ({
-      api: smartleadKey
-        ? new HttpSmartleadApi({
-            apiKey: smartleadKey,
-            baseUrl: loadSmartleadConfig().base_url,
-            timeoutMs: loadSmartleadConfig().timeout_ms,
-          })
-        : null,
-    }),
+    provider: () => ({ api: smartleadApi() }),
     send: async (job) => {
       await env.JOBS.send(job);
     },

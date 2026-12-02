@@ -29,10 +29,11 @@ import { complyNode } from "./comply.ts";
 import { detectSignal } from "./detect-signal.ts";
 import { enrichNode } from "./enrich.ts";
 import { NODE_FAKE_HANDLERS } from "./fakes.ts";
-import { handleReplyNode } from "./handle-reply.ts";
+import { countsAsComplaint, handleReplyNode } from "./handle-reply.ts";
 import { measureNode } from "./measure.ts";
 import { resolveEntityNode } from "./resolve.ts";
 import { sendNode } from "./send.ts";
+import { makeSuppressor } from "./suppress.ts";
 import { seedTestOpportunity } from "./testing.ts";
 import type { BatchEnv, NodeEnv } from "./types.ts";
 import { verifyNode } from "./verify.ts";
@@ -215,6 +216,7 @@ export async function evalHandleReply(root: string): Promise<EvalResult> {
     cases: {
       id: string;
       expected: string;
+      hostile?: boolean;
       message: Parameters<typeof handleReplyNode>[0]["message"];
     }[];
   }>(root, "handle_reply");
@@ -223,6 +225,7 @@ export async function evalHandleReply(root: string): Promise<EvalResult> {
   let right = 0;
   let optOuts = 0;
   let optOutsCaught = 0;
+  let complaintMiss = 0;
   const failures: string[] = [];
   for (const c of f.cases) {
     const r = await handleReplyNode({ message: c.message }, { ...envOf(storage), model });
@@ -233,6 +236,11 @@ export async function evalHandleReply(root: string): Promise<EvalResult> {
       optOuts++;
       if (got === "opt_out") optOutsCaught++;
     }
+    // Hostile replies must be counted as complaints (addition 3), and look-alikes must not be.
+    if ((c.hostile === true) !== countsAsComplaint(got === "error" ? null : got, c.message)) {
+      complaintMiss++;
+      failures.push(`${c.id}: complaint counting wrong (hostile: ${c.hostile === true})`);
+    }
   }
   const llm = model.calls.length;
   return result(
@@ -241,6 +249,7 @@ export async function evalHandleReply(root: string): Promise<EvalResult> {
     f.cases.length,
     {
       opt_out_recall: optOutsCaught / optOuts,
+      complaint_counting: 1 - complaintMiss / f.cases.length,
       accuracy: right / f.cases.length,
       llm_share: llm / f.cases.length,
     },
@@ -673,13 +682,12 @@ export async function evalComply(): Promise<EvalResult> {
         const base = good(market);
         const input = variant === "pass" ? base : BREAK[rule.check_fn](base);
         if (input.suppressed)
-          await storage.guardrails.suppression.add({
-            key: input.recipient.email,
+          await makeSuppressor({ storage, api: () => null, dryRun: async () => true })({
+            email: input.recipient.email,
             reason: "eval",
-            scope: "address",
             market,
             source: "opt_out",
-          } as never);
+          });
         const { suppressed: _s, lane, ...check } = input;
         const r = await complyNode(
           {

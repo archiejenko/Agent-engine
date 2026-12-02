@@ -10,7 +10,7 @@
       "synthetic": true,
       "source_id": "company_website",
       "lane": "open",
-      "text": "About us\nemployees_average: 40\nWe serve Salford.",
+      "text": "About us\nemployees_average: 48\nWe serve Stockport.",
       "model_says": null,
       "expected": {
         "claims": 1,
@@ -22,7 +22,7 @@
       "synthetic": true,
       "source_id": "exa",
       "lane": "paid_own_use",
-      "text": "About us\nemployees_average: 12\nWe serve Trafford.",
+      "text": "About us\nemployees_average: 25\nWe serve Oldham.",
       "model_says": null,
       "expected": {
         "claims": 1,
@@ -34,7 +34,7 @@
       "synthetic": true,
       "source_id": "company_website",
       "lane": "open",
-      "text": "About us\nemployees_average: 10\nWe serve Tameside.",
+      "text": "About us\nemployees_average: 19\nWe serve Salford.",
       "model_says": null,
       "expected": {
         "claims": 1,
@@ -46,10 +46,10 @@
       "synthetic": true,
       "source_id": "exa",
       "lane": "paid_own_use",
-      "text": "About us\nemployees_average: 92\nWe serve Bolton.",
+      "text": "About us\nemployees_average: 76\nWe serve Tameside.",
       "model_says": {
-        "value": 192,
-        "evidence": "employees_average: 192"
+        "value": 176,
+        "evidence": "employees_average: 176"
       },
       "expected": {
         "claims": 0,
@@ -61,7 +61,7 @@
       "synthetic": true,
       "source_id": "company_website",
       "lane": "open",
-      "text": "About us\nemployees_average: 44\nWe serve Rochdale.",
+      "text": "About us\nemployees_average: 69\nWe serve Trafford.",
       "model_says": null,
       "expected": {
         "claims": 1,
@@ -73,7 +73,7 @@
       "synthetic": true,
       "source_id": "exa",
       "lane": "paid_own_use",
-      "text": "About us\nemployees_average: 65\nWe serve Wigan.",
+      "text": "About us\nemployees_average: 65\nWe serve Tameside.",
       "model_says": null,
       "expected": {
         "claims": 1,
@@ -85,7 +85,7 @@
       "synthetic": true,
       "source_id": "company_website",
       "lane": "open",
-      "text": "About us\nemployees_average: 26\nWe serve Bury.",
+      "text": "About us\nemployees_average: 38\nWe serve Rochdale.",
       "model_says": null,
       "expected": {
         "claims": 1,
@@ -97,10 +97,10 @@
       "synthetic": true,
       "source_id": "exa",
       "lane": "paid_own_use",
-      "text": "About us\nemployees_average: 69\nWe serve Manchester.",
+      "text": "About us\nemployees_average: 84\nWe serve Salford.",
       "model_says": {
-        "value": 169,
-        "evidence": "employees_average: 169"
+        "value": 184,
+        "evidence": "employees_average: 184"
       },
       "expected": {
         "claims": 0,
@@ -112,7 +112,7 @@
       "synthetic": true,
       "source_id": "company_website",
       "lane": "open",
-      "text": "About us\nemployees_average: 63\nWe serve Rochdale.",
+      "text": "About us\nemployees_average: 35\nWe serve Wigan.",
       "model_says": null,
       "expected": {
         "claims": 1,
@@ -124,7 +124,7 @@
       "synthetic": true,
       "source_id": "exa",
       "lane": "paid_own_use",
-      "text": "About us\nemployees_average: 10\nWe serve Bury.",
+      "text": "About us\nemployees_average: 75\nWe serve Tameside.",
       "model_says": null,
       "expected": {
         "claims": 1,
@@ -136,7 +136,7 @@
       "synthetic": true,
       "source_id": "company_website",
       "lane": "open",
-      "text": "About us\nemployees_average: 60\nWe serve Trafford.",
+      "text": "About us\nemployees_average: 80\nWe serve Wigan.",
       "model_says": null,
       "expected": {
         "claims": 1,
@@ -148,10 +148,10 @@
       "synthetic": true,
       "source_id": "exa",
       "lane": "paid_own_use",
-      "text": "About us\nemployees_average: 46\nWe serve Oldham.",
+      "text": "About us\nemployees_average: 30\nWe serve Trafford.",
       "model_says": {
-        "value": 146,
-        "evidence": "employees_average: 146"
+        "value": 130,
+        "evidence": "employees_average: 130"
       },
       "expected": {
         "claims": 0,
@@ -163,7 +163,7 @@
       "synthetic": true,
       "source_id": "company_website",
       "lane": "open",
-      "text": "About us\nemployees_average: 72\nWe serve Manchester.",
+      "text": "About us\nemployees_average: 91\nWe serve Tameside.",
       "model_says": null,
       "expected": {
         "claims": 1,
@@ -175,7 +175,7 @@
       "synthetic": true,
       "source_id": "exa",
       "lane": "paid_own_use",
-      "text": "About us\nemployees_average: 24\nWe serve Trafford.",
+      "text": "About us\nemployees_average: 31\nWe serve Tameside.",
       "model_says": null,
       "expected": {
         "claims": 1,
@@ -187,7 +187,7 @@
       "synthetic": true,
       "source_id": "company_website",
       "lane": "open",
-      "text": "About us\nemployees_average: 75\nWe serve Wigan.",
+      "text": "About us\nemployees_average: 90\nWe serve Tameside.",
       "model_says": null,
       "expected": {
         "claims": 1,
@@ -199,10 +199,10 @@
       "synthetic": true,
       "source_id": "exa",
       "lane": "paid_own_use",
-      "text": "About us\nemployees_average: 44\nWe serve Tameside.",
+      "text": "About us\nemployees_average: 12\nWe serve Wigan.",
       "model_says": {
-        "value": 144,
-        "evidence": "employees_average: 144"
+        "value": 112,
+        "evidence": "employees_average: 112"
       },
       "expected": {
         "claims": 0,
@@ -214,7 +214,7 @@
       "synthetic": true,
       "source_id": "company_website",
       "lane": "open",
-      "text": "About us\nemployees_average: 26\nWe serve Oldham.",
+      "text": "About us\nemployees_average: 29\nWe serve Stockport.",
       "model_says": null,
       "expected": {
         "claims": 1,
@@ -226,7 +226,7 @@
       "synthetic": true,
       "source_id": "exa",
       "lane": "paid_own_use",
-      "text": "About us\nemployees_average: 12\nWe serve Bolton.",
+      "text": "About us\nemployees_average: 54\nWe serve Oldham.",
       "model_says": null,
       "expected": {
         "claims": 1,
@@ -238,7 +238,7 @@
       "synthetic": true,
       "source_id": "company_website",
       "lane": "open",
-      "text": "About us\nemployees_average: 48\nWe serve Stockport.",
+      "text": "About us\nemployees_average: 31\nWe serve Trafford.",
       "model_says": null,
       "expected": {
         "claims": 1,
@@ -250,10 +250,10 @@
       "synthetic": true,
       "source_id": "exa",
       "lane": "paid_own_use",
-      "text": "About us\nemployees_average: 25\nWe serve Oldham.",
+      "text": "About us\nemployees_average: 22\nWe serve Stockport.",
       "model_says": {
-        "value": 125,
-        "evidence": "employees_average: 125"
+        "value": 122,
+        "evidence": "employees_average: 122"
       },
       "expected": {
         "claims": 0,

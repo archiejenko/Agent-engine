@@ -21,6 +21,7 @@ import {
   drawHoldout,
   estimatePaid,
   evGate,
+  externalActionsAllowed,
   fakeIdeaAnswerer,
   fakeLetterWriter,
   fakeOutreachWriter,
@@ -55,6 +56,7 @@ import {
   runGraphNodeJob,
   SME_LETTER,
   SME_OUTREACH,
+  type SuppressFn,
   sendGraphDecision,
   settleGraphRuns,
   storageMailbox,
@@ -63,6 +65,7 @@ import {
   type WorkflowDef,
   type WorkflowPort,
 } from "@ae/infra";
+import { makeSuppressor } from "@ae/nodes";
 import { fakeExplainer, moduleStatus } from "@ae/opportunity";
 import {
   type AlertChannel,
@@ -174,6 +177,11 @@ export interface ServiceDeps {
    */
   batch?: BatchModelPort;
   /**
+   * v4 Phase 4 (Archie, 2026-12-02): the one suppression function. Reply handling suppresses through it,
+   * so a lead queued at Smartlead is pulled at once. Default: our list only (no provider client).
+   */
+  suppress?: SuppressFn;
+  /**
    * Task graph runtime (graph plan G2), behind GRAPH_ENGINE_ENABLED. Off: every task runs on the old
    * runner exactly as before. On: the listed playbooks run as graphs on the `graph_run` workflow.
    */
@@ -234,6 +242,7 @@ export class AgentService {
   readonly model: ModelClient;
   /** Non-urgent model work (v4 Phase 3): submitted and collected by the `model_batches` job. */
   readonly batch: BatchModelPort;
+  readonly suppress: SuppressFn;
   readonly email: EmailSender;
   readonly alerts: AlertChannel;
   readonly inbox: Inbox;
@@ -275,6 +284,14 @@ export class AgentService {
     const ctx = d.ctx ?? defaultContext();
     this.ctx = ctx;
     this.synthetic = d.synthetic === true || this.sandbox;
+    this.suppress =
+      d.suppress ??
+      makeSuppressor({
+        storage: d.storage,
+        api: () => null,
+        dryRun: async () => !(await externalActionsAllowed(d.storage, this.infra, "sme_outreach")),
+        synthetic: this.synthetic,
+      });
     this.email = d.email ?? new FakeEmailSender();
     this.alerts = d.alerts ?? new FakeAlertChannel();
     this.inbox = d.inbox ?? new FakeInbox();
@@ -786,7 +803,13 @@ export class AgentService {
     await this.storage.controls.set("watch:last_check", now.toISOString(), "runner");
     const lastInbox =
       (await this.storage.controls.get<string>("inbox:last_poll")) ?? "1970-01-01T00:00:00Z";
-    const inbox = await processInbox(this.storage, this.infra, this.inbox, lastInbox);
+    const inbox = await processInbox(
+      this.storage,
+      this.infra,
+      this.inbox,
+      lastInbox,
+      this.suppress,
+    );
     // Each reply to our outreach (not an opt-out) gets a drafted answer for Archie (post_reply, L0).
     for (const r of inbox.to_answer)
       if (this.playbooks.has("post_reply"))

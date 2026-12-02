@@ -29,8 +29,9 @@ import {
   providerSweep,
   SmartleadEmailSender,
   SmartleadInbox,
-  suppressAndPull,
 } from "../email-provider.ts";
+import { isHostileReply } from "../handle-reply.ts";
+import { makeSuppressor } from "../suppress.ts";
 
 /** v4 Phase 3, integrations I3: Smartlead as the email provider (fakes only; no network). */
 const ROOT = join(import.meta.dirname, "../../../..");
@@ -44,6 +45,9 @@ let deps: ProviderDeps;
 let tools: ToolRegistry;
 let task: StoredTask;
 let cfg: InfraConfig;
+/** The one suppression function, live (not dry run) against the fake Smartlead. */
+const suppress = () =>
+  makeSuppressor({ storage, api: () => api, dryRun: async () => false, synthetic: true });
 
 const liveCfg = (): InfraConfig => {
   const c = structuredClone(loadInfraConfig());
@@ -93,7 +97,7 @@ async function webhook(
       signature: await signStandardWebhook(o.secret ?? SECRET, id, ts, raw),
     },
     SECRET,
-    { dryRun: false },
+    { dryRun: false, suppress: suppress() },
   );
 }
 
@@ -203,17 +207,13 @@ describe("the queued-lead pull (Archie's addition 1)", () => {
   it("a lead queued, then suppressed (opt-out), never sends", async () => {
     await send("info@acme.example");
     expect([...api.leads.values()].map((l) => l.state)).toEqual(["queued"]);
-    await suppressAndPull(
-      deps,
-      {
-        email: "info@acme.example",
-        business_id: `gb-ch:${ENTITY}`,
-        source: "opt_out",
-        market: "UK",
-        reason: "test",
-      },
-      { dryRun: false },
-    );
+    await suppress()({
+      email: "info@acme.example",
+      business_id: `gb-ch:${ENTITY}`,
+      source: "opt_out",
+      market: "UK",
+      reason: "test",
+    });
     expect(api.flush()).toEqual([]);
     expect([...api.leads.values()].map((l) => l.state)).toEqual(["deleted"]);
     const lead = (await storage.providerLeads.queued("smartlead")).length;
@@ -248,17 +248,13 @@ describe("the queued-lead pull (Archie's addition 1)", () => {
     await send("info@other.example");
     api.failDeletes = true;
     api.failPauses = true;
-    await suppressAndPull(
-      deps,
-      {
-        email: "info@acme.example",
-        business_id: null,
-        source: "opt_out",
-        market: "UK",
-        reason: "t",
-      },
-      { dryRun: false },
-    );
+    await suppress()({
+      email: "info@acme.example",
+      business_id: null,
+      source: "opt_out",
+      market: "UK",
+      reason: "t",
+    });
     expect(api.flush()).toEqual([]);
     const cards = await storage.decisions.list({ type: "provider_pull_failed", limit: 10 });
     expect(cards).toHaveLength(1);
@@ -267,17 +263,13 @@ describe("the queued-lead pull (Archie's addition 1)", () => {
   it("a lead NOT covered by the suppression still sends", async () => {
     await send("info@acme.example");
     await send("info@other.example");
-    await suppressAndPull(
-      deps,
-      {
-        email: "info@acme.example",
-        business_id: null,
-        source: "opt_out",
-        market: "UK",
-        reason: "t",
-      },
-      { dryRun: false },
-    );
+    await suppress()({
+      email: "info@acme.example",
+      business_id: null,
+      source: "opt_out",
+      market: "UK",
+      reason: "t",
+    });
     expect(api.flush().map((x) => x.email)).toEqual(["info@other.example"]);
   });
 });
@@ -412,7 +404,102 @@ describe("replies come in through the existing inbox processing", () => {
     const got = await inbox.poll("2000-01-01");
     expect(got).toHaveLength(1);
     expect(got[0]?.in_reply_to).toBeTruthy();
-    const r = await processInbox(storage, cfg, inbox, "2000-01-01");
+    const r = await processInbox(storage, cfg, inbox, "2000-01-01", suppress());
     expect(r.replies).toBe(1);
+  });
+});
+
+describe("v4 Phase 4, addition 2: the sweep re-reads every campaign", () => {
+  it("tracking switched on behind our back: the sweep pauses the campaign and opens ONE card", async () => {
+    await send("info@acme.example");
+    const [id, c] = [...api.campaigns.entries()][0] ?? [];
+    if (c) c.track = ["DONT_TRACK_LINK_CLICK"]; // open tracking turned on in Smartlead's UI
+    const a = await providerSweep(deps, { dryRun: false });
+    const b = await providerSweep(deps, { dryRun: false }); // every 5 minutes: never a second card
+    expect(a.unsafe_campaigns).toEqual([id]);
+    expect(b.unsafe_campaigns).toEqual([id]);
+    expect(api.campaigns.get(id as string)?.status).toBe("PAUSED");
+    const cards = await storage.decisions.list({ type: "provider_campaign_unsafe", limit: 10 });
+    expect(cards).toHaveLength(1);
+    expect(cards[0]?.safe_default).toBe("stay_paused");
+    expect(cards[0]?.summary).toMatch(/DONT_TRACK_EMAIL_OPEN/);
+    // Nothing more goes into it: the next send re-reads the campaign and is refused.
+    await expect(send("info@second.example")).rejects.toThrow(/paused|tracking/);
+  });
+  it("a campaign changed to more than one step is paused by the sweep too", async () => {
+    await send("info@acme.example");
+    const [id, c] = [...api.campaigns.entries()][0] ?? [];
+    if (c) c.steps = 2;
+    expect((await providerSweep(deps, { dryRun: false })).unsafe_campaigns).toEqual([id]);
+    expect(api.campaigns.get(id as string)?.status).toBe("PAUSED");
+    expect(
+      await storage.decisions.list({ type: "provider_campaign_unsafe", limit: 10 }),
+    ).toHaveLength(1);
+  });
+  it("a campaign that reads back right is left alone", async () => {
+    await send("info@acme.example");
+    expect((await providerSweep(deps, { dryRun: false })).unsafe_campaigns).toEqual([]);
+    expect([...api.campaigns.values()][0]?.status).toBe("ACTIVE");
+  });
+  it("a dry-run sweep never reads Smartlead", async () => {
+    await send("info@acme.example");
+    const before = api.calls.length;
+    await providerSweep(deps, { dryRun: true });
+    expect(api.calls.length).toBe(before);
+  });
+});
+
+describe("v4 Phase 4, addition 3: hostile replies count as complaints for the breaker", () => {
+  const reply = (to: string, text: string) =>
+    webhook({
+      event_type: "EMAIL_REPLY",
+      to_email: to,
+      from_email: "hello@sender.example",
+      subject: "Re: A quick idea",
+      preview_text: text,
+      campaign_id: 1000,
+    });
+  it("a hostile reply is suppressed AND counted: the complaint breaker pauses the domain's inboxes", async () => {
+    await send("info@acme.example");
+    const r = await reply("info@acme.example", "This is spam. Reported.");
+    expect(r.body).toMatchObject({ complaint: true, breaker_trips: 1 });
+    expect(await storage.suppressions.isSuppressed("info@acme.example")).toBe(true);
+    expect((await storage.guardrails.inboxes.list())[0]?.health).toBe("paused");
+    const cards = await storage.decisions.list({ type: "breaker", limit: 10 });
+    expect(cards).toHaveLength(1);
+    expect(cards[0]?.context).toMatchObject({ kind: "complaint_rate" });
+  });
+  it("a bare STOP is an opt-out and a complaint", async () => {
+    await send("info@acme.example");
+    const r = await reply("info@acme.example", "STOP");
+    expect(r.body).toMatchObject({ opt_out: true, complaint: true });
+  });
+  it("a polite opt-out is suppressed but not counted as a complaint", async () => {
+    await send("info@acme.example");
+    const r = await reply("info@acme.example", "Please remove us from your list, thanks.");
+    expect(r.body).toMatchObject({ opt_out: true, complaint: false, breaker_trips: 0 });
+    expect(await storage.suppressions.isSuppressed("info@acme.example")).toBe(true);
+    expect((await storage.guardrails.inboxes.list())[0]?.health).toBe("ok");
+  });
+  it("the hostile-reply rules: spam, reported, abuse and a bare stop count; look-alikes don't", () => {
+    const h = (body: string) => isHostileReply({ subject: "Re: A quick idea", body });
+    for (const t of [
+      "This is spam",
+      "Reported.",
+      "I'll be reporting you to the ICO",
+      "Piss off",
+      "STOP",
+      "Hi, please stop.",
+      "Stop it now!",
+      "This is a scam",
+    ])
+      expect(h(t), t).toBe(true);
+    for (const t of [
+      "Could you stop by on Thursday?",
+      "Send me the report you mentioned",
+      "Please stop emailing us, we're not interested.",
+      "Sounds good, call me",
+    ])
+      expect(h(t), t).toBe(false);
   });
 });

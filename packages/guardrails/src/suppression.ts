@@ -25,30 +25,5 @@ export async function isSuppressed(
   return storage.guardrails.suppression.firstListed(suppressionKeys(r), at);
 }
 
-/** An opt-out, complaint or hard bounce: suppress the address and its business, permanently. */
-export async function suppressRecipient(
-  storage: Storage,
-  r: {
-    email: string;
-    business_id?: string | null;
-    source: "opt_out" | "complaint" | "bounce";
-    market: "UK" | "US";
-    reason: string;
-  },
-): Promise<void> {
-  await storage.guardrails.suppression.add({
-    key: r.email,
-    reason: r.reason,
-    scope: "address",
-    market: r.market,
-    source: r.source,
-  });
-  if (r.business_id && r.source !== "bounce")
-    await storage.guardrails.suppression.add({
-      key: `business:${r.business_id}`,
-      reason: r.reason,
-      scope: "business",
-      market: r.market,
-      source: r.source,
-    });
-}
+// Writes go through ONE function, `makeSuppressor` in @ae/nodes (Archie, 2026-12-02): it writes this
+// list and pulls any lead still queued at the email provider. An architecture test refuses any other.

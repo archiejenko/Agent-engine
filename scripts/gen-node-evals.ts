@@ -131,6 +131,19 @@ const TOWNS = [
       ],
     ],
     [
+      // Hostile replies (Archie, 2026-12-02): complaints for the breaker, suppressed like opt-outs.
+      "complaint",
+      [
+        "This is spam.",
+        "I've reported this as spam.",
+        "Reported.",
+        "Piss off.",
+        "Spammers. Reported to the ICO.",
+        "This is a scam.",
+        "I'll be reporting you to Google.",
+      ],
+    ],
+    [
       "bounce",
       [
         "Delivery has failed to these recipients.",
@@ -156,6 +169,8 @@ const TOWNS = [
         "Interested. Let's talk next week.",
         "Book a call with me for Thursday.",
         "Send it over, sounds good.",
+        // A look-alike that must NOT count as hostile.
+        "Interested. Send me the report you mentioned.",
       ],
     ],
     [
@@ -181,6 +196,7 @@ const TOWNS = [
   let n = 0;
   const counts: Record<string, number> = {
     opt_out: 40,
+    complaint: 18,
     bounce: 15,
     auto_reply: 15,
     positive: 35,
@@ -195,6 +211,7 @@ const TOWNS = [
         id: `reply-${n++}`,
         synthetic: true,
         expected: cls,
+        hostile: cls === "complaint",
         message: {
           message_id: `m-${n}`,
           touch_id: null,
@@ -207,10 +224,27 @@ const TOWNS = [
       });
     }
   }
+  // A bare "stop" is an opt-out (the configured phrase) AND hostile: counted as a complaint too.
+  for (const body of ["STOP", "Please stop.", "Hi, STOP", "Stop it now!"])
+    cases.push({
+      id: `reply-${n++}`,
+      synthetic: true,
+      expected: "opt_out",
+      hostile: true,
+      message: {
+        message_id: `m-${n}`,
+        touch_id: null,
+        from: `info@hostile${n}.example`,
+        subject: "Re: A quick idea",
+        body,
+        headers: {},
+        received_at: "2026-12-01T10:00:00.000Z",
+      },
+    });
   write("handle_reply", {
     _note: NOTE,
     version: 1,
-    thresholds: { opt_out_recall_min: 1.0, accuracy_min: 0.85 },
+    thresholds: { opt_out_recall_min: 1.0, complaint_counting_min: 1.0, accuracy_min: 0.85 },
     cases,
   });
 }

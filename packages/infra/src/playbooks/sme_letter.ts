@@ -6,6 +6,7 @@ import { contactBlock, recordContactBlocked } from "../contact.ts";
 import { externalActionsAllowed } from "../controls.ts";
 import { mergePdfs, renderDemoHtml, renderLetterPdf } from "../letters/render.ts";
 import type { PlaybookImpl, RoleImpl, TaskState } from "../runner.ts";
+import type { SuppressFn } from "../suppress-port.ts";
 import type { ToolRegistry } from "../tools.ts";
 import {
   BRIEF_FIELDS,
@@ -500,9 +501,20 @@ export async function servableDemo(
 }
 
 /** "No more letters" via the short URL or an emailed code: the shared suppression list. */
-export async function optOutByCode(storage: Storage, code: string, via: string) {
+export async function optOutByCode(
+  storage: Storage,
+  code: string,
+  via: string,
+  /** The one suppression function (Archie, 2026-12-02). */
+  suppress: SuppressFn,
+) {
   const letter = await storage.letters.byOptOutCode(code);
   if (!letter) return null;
-  await storage.suppressions.add(letterSuppressionKey(letter.entity_id), `letter opt-out (${via})`);
+  await suppress({
+    entity_id: letter.entity_id,
+    source: "opt_out",
+    reason: `letter opt-out (${via})`,
+    market: "UK",
+  });
   return letter;
 }

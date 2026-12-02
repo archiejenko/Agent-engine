@@ -32,7 +32,7 @@ import {
   type WorkflowPort,
   weekStart,
 } from "@ae/infra";
-import { handleSmartleadWebhook } from "@ae/nodes";
+import { handleSmartleadWebhook, makeSuppressor } from "@ae/nodes";
 import { reviewQueue } from "@ae/opportunity";
 import type { SmartleadApi } from "@ae/ports";
 import {
@@ -618,7 +618,21 @@ export function createApp(deps: AppDeps) {
   mountX402(app, deps.x402, deps.storage, vctx);
 
   // ---- sme_letter: print queue (dashboard) and demo pages (public, noindex).
-  mountLetters(app, deps.storage, deps.decide, decisionDeps);
+  /**
+   * The one suppression function (Archie, 2026-12-02), for every surface in this app: the dashboard,
+   * letters' opt-outs and Smartlead's webhooks. It pulls a queued Smartlead lead at once (never on a dry
+   * run); the 5-minute sweep is only a backstop.
+   */
+  const suppressFor = (env: unknown) => {
+    const storage = deps.storage(env);
+    return makeSuppressor({
+      storage,
+      api: () => deps.smartlead?.api ?? null,
+      dryRun: async () =>
+        !(await externalActionsAllowed(storage, loadInfraConfig(), "sme_outreach")),
+    });
+  };
+  mountLetters(app, deps.storage, deps.decide, decisionDeps, suppressFor);
   const fallbackKeys = new FakeKeyStore();
   mountV3(
     app,
@@ -706,7 +720,7 @@ export function createApp(deps: AppDeps) {
         signature: c.req.header("webhook-signature") ?? null,
       },
       deps.smartlead?.webhookSecret ?? null,
-      { dryRun },
+      { dryRun, suppress: suppressFor(c.env) },
     );
     return c.json(r.body, r.status as 200);
   });
@@ -777,6 +791,42 @@ export function createApp(deps: AppDeps) {
     if (!b.success) return c.json({ error: "bad_request" }, 400);
     await setKillSwitch(deps.storage(c.env), b.data.scope, b.data.on, "archie (dashboard)");
     return c.json({ ok: true });
+  });
+
+  // Controls → Suppress (Archie, 2026-12-02): a manual suppression from the dashboard. It goes through the
+  // one suppression function, so a lead already queued at Smartlead is pulled at once, not by the sweep.
+  app.post("/api/suppressions", async (c) => {
+    const b = z
+      .object({
+        email: z.string().trim().toLowerCase().email().max(254).optional(),
+        domain: z
+          .string()
+          .trim()
+          .toLowerCase()
+          .regex(/^(?!-)[a-z0-9-]+(\.[a-z0-9-]+)+$/)
+          .max(253)
+          .optional(),
+        company_number: z
+          .string()
+          .trim()
+          .toUpperCase()
+          .regex(/^[A-Z0-9]{8}$/)
+          .optional(),
+        market: z.enum(["UK", "US"]).default("UK"),
+        reason: z.string().trim().min(1).max(200),
+      })
+      .refine((x) => x.email || x.domain || x.company_number, { message: "nothing to suppress" })
+      .safeParse(await c.req.json().catch(() => null));
+    if (!b.success) return c.json({ error: "bad_request" }, 400);
+    const r = await suppressFor(c.env)({
+      email: b.data.email ?? null,
+      domain: b.data.domain ?? null,
+      entity_id: b.data.company_number ?? null,
+      source: "manual",
+      market: b.data.market,
+      reason: `${b.data.reason} (${accessUser(c)}, dashboard)`,
+    });
+    return c.json({ ok: true, keys: r.keys, pulled: r.pulled });
   });
 
   app.post("/api/controls/queue", async (c) => {

@@ -49,6 +49,31 @@ const STOP = [
   /\bgdpr\b/,
 ];
 
+/**
+ * Hostile replies (Archie, 2026-12-02): until real complaint data exists, these count as COMPLAINTS for
+ * the complaint breaker as well as opt-outs (they're always suppressed). "Stop" counts only in a short
+ * reply or as a plain demand ("please stop", "stop it", "stop now"), so "could you stop by" doesn't.
+ */
+const HOSTILE = [
+  // A bare "stop" as the whole reply, after any greeting: "STOP", "Hi, please stop.", "Stop it now!".
+  /^((hi|hello|hey|dear \w+|thanks( for your email)?|thank you)\W+)*(please |just |pls )?stop( it| this| now| immediately)*\W*$/,
+  /\b(just|pls) stop\b|\bstop (it|this|now|immediately)\b|\bplease stop\W*$/,
+  /\bspam(med|ming|my|mer|mers)?\b/,
+  /\breported\b|\b(will|i'?ll|we'?ll|going to|i'?m|we'?re) (be )?report(ing)?\b|\breport(ing)? (you|this|it|this email) (to|as|for)\b/,
+  /\bf+u+c+k|\bf\*+k|\bsh[i1]t\b|\bpiss off\b|\bbugger off\b|\bsod off\b|\bwank|\bbastard|\bbollocks\b|\bcunt|\btwat\b|\bprick\b|\bscam(mer|mers|ming)?\b|\bharass/,
+];
+export function isHostileReply(m: Pick<InboundMessage, "subject" | "body">): boolean {
+  const body = m.body.toLowerCase().trim();
+  const text = `${m.subject}\n${m.body}`.toLowerCase();
+  return HOSTILE.some((r, i) => (i === 0 ? r.test(body) : r.test(text)));
+}
+
+/** Counted by the complaint breaker: a real complaint, or a hostile reply of any class. */
+export const countsAsComplaint = (
+  cls: ReplyClass | null,
+  m: Pick<InboundMessage, "subject" | "body">,
+) => cls === "complaint" || isHostileReply(m);
+
 export function classifyByRules(m: InboundMessage): ReplyClass | null {
   const h = Object.fromEntries(
     Object.entries(m.headers ?? {}).map(([k, v]) => [k.toLowerCase(), v]),
@@ -64,6 +89,8 @@ export function classifyByRules(m: InboundMessage): ReplyClass | null {
     return "complaint";
   const phrases = loadInfraConfig().outreach.opt_out_phrases.map((p) => p.toLowerCase());
   if (phrases.some((p) => text.includes(p)) || STOP.some((r) => r.test(text))) return "opt_out";
+  // Hostile with no opt-out words ("this is spam", "reported"): a complaint, suppressed like an opt-out.
+  if (isHostileReply(m)) return "complaint";
   if (
     (h["auto-submitted"] && h["auto-submitted"] !== "no") ||
     h["x-autoreply"] ||

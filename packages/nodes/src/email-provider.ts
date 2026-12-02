@@ -13,9 +13,8 @@ import {
   inboxDailyLimit,
   isSuppressed,
   pickInbox,
-  suppressRecipient,
 } from "@ae/guardrails";
-import { ToolBlockedError } from "@ae/infra";
+import { type SuppressFn, ToolBlockedError } from "@ae/infra";
 import {
   type EmailSender,
   type InboundEmail,
@@ -25,7 +24,7 @@ import {
   verifyStandardWebhook,
 } from "@ae/ports";
 import type { ProviderLeadRow, Storage } from "@ae/storage";
-import { classifyByRules } from "./handle-reply.ts";
+import { classifyByRules, countsAsComplaint } from "./handle-reply.ts";
 
 /**
  * Smartlead as the email provider (v4 Phase 3, integrations I3). It sits UNDER every existing check:
@@ -61,8 +60,12 @@ const recipientHash = (email: string) => sha256Hex(email.trim().toLowerCase());
 export async function campaignProblem(
   api: SmartleadApi,
   campaignId: string,
+  /** Before a send, a paused or stopped campaign is refused too (it was paused for a reason). */
+  o: { forSend?: boolean } = {},
 ): Promise<string | null> {
   const s = await api.campaignState(campaignId);
+  if (o.forSend && ["PAUSED", "STOPPED", "COMPLETED", "ARCHIVED"].includes(s.status))
+    return `campaign ${campaignId} is ${s.status.toLowerCase()}`;
   if (s.steps !== 1) return `campaign ${campaignId} has ${s.steps} steps (one only)`;
   for (const flag of SMARTLEAD_TRACKING_OFF)
     if (!s.track_settings.includes(flag))
@@ -108,7 +111,7 @@ export async function ensureCampaign(d: ProviderDeps, inboxId: string): Promise<
     verified.add(campaignId);
   }
   if (!verified.has(campaignId)) {
-    const problem = await campaignProblem(api, campaignId);
+    const problem = await campaignProblem(api, campaignId, { forSend: true });
     if (problem) throw new ToolBlockedError("send_email", problem);
     verified.add(campaignId);
   }
@@ -301,51 +304,32 @@ async function pauseCampaignAndAsk(d: ProviderDeps, l: ProviderLeadRow) {
 }
 
 /**
- * Suppress (our list, the source of truth), then pull any queued lead it covers, then push the address
- * to Smartlead's block list as a second lock. Every opt-out, unsubscribe and hard bounce goes through here.
+ * Every scheduled run (5 minutes):
+ * 1. Archie's addition 2 (2026-12-02): every inbox's campaign is RE-READ from Smartlead. One with
+ *    tracking on or more than one step (changed behind our back) is paused at once and one card opens;
+ *    the next send re-reads it too, so nothing goes out until it's fixed.
+ * 2. A backstop only: any queued lead now covered by the suppression list is pulled. Every suppression
+ *    already pulls at once through `suppress()`; this catches one whose pull failed or raced a send.
  */
-export async function suppressAndPull(
-  d: ProviderDeps,
-  r: {
-    email: string;
-    business_id: string | null;
-    source: "opt_out" | "complaint" | "bounce";
-    market: Market;
-    reason: string;
-  },
-  o: { dryRun: boolean },
-) {
-  await suppressRecipient(d.storage, r);
-  const pulled = await pullQueuedLeads(
-    d,
-    { email: r.email, business_id: r.source === "bounce" ? null : r.business_id },
-    o,
-  );
-  const key = `block:${PROVIDER}:${await recipientHash(r.email)}`;
-  if (!(await d.storage.effects.get(key))) {
-    await d.storage.effects.start({
-      key,
-      task_id: "provider",
-      tool: "smartlead_block",
-      dry_run: o.dryRun,
-      args: { recipient_hash: key.split(":").pop() },
-    });
-    if (o.dryRun || !d.api) await d.storage.effects.finish(key, "done", { dry_run: true });
-    else
-      try {
-        await d.api.blockList([r.email.toLowerCase()]);
-        await d.storage.effects.finish(key, "done", { blocked: true });
-      } catch (e) {
-        // Our list already holds it; a failed push is retried by the sweep, never an unblock.
-        await d.storage.effects.finish(key, "not_happened", null, (e as Error).message);
-      }
-  }
-  return pulled;
-}
-
-/** Safety net, every scheduled run: any queued lead now covered by the suppression list is pulled. */
 export async function providerSweep(d: ProviderDeps, o: { dryRun: boolean }) {
   let pulled = 0;
+  const unsafe: string[] = [];
+  // Reading is harmless, but a dry run never touches Smartlead at all (no client is built for one).
+  if (!o.dryRun && d.api)
+    for (const p of await d.storage.inboxProviders.list()) {
+      if (!p.campaign_id) continue;
+      let problem: string | null;
+      try {
+        problem = await campaignProblem(d.api, p.campaign_id);
+      } catch (e) {
+        // Can't read it back: treat it as unsafe (fail closed), like a wrong setting.
+        problem = `campaign ${p.campaign_id} couldn't be read back (${(e as Error).message})`;
+      }
+      if (!problem) continue;
+      unsafe.push(p.campaign_id);
+      verified.delete(p.campaign_id);
+      await pauseUnsafeCampaign(d, p.inbox_id, p.campaign_id, problem);
+    }
   const at = d.now().toISOString();
   for (const l of await d.storage.providerLeads.queued(PROVIDER)) {
     if (await isSuppressed(d.storage, { email: l.recipient, business_id: l.business_id }, at)) {
@@ -353,7 +337,47 @@ export async function providerSweep(d: ProviderDeps, o: { dryRun: boolean }) {
       pulled += r.withdrawn + r.unknown;
     }
   }
-  return { pulled };
+  return { pulled, unsafe_campaigns: unsafe };
+}
+
+async function pauseUnsafeCampaign(
+  d: ProviderDeps,
+  inboxId: string,
+  campaignId: string,
+  problem: string,
+) {
+  let paused = true;
+  try {
+    await d.api?.setCampaignStatus(campaignId, "PAUSED");
+  } catch {
+    paused = false;
+  }
+  const ref = `provider_campaign:${campaignId}`;
+  // One card per campaign while it's open (the sweep runs every 5 minutes; it never stacks cards).
+  if (await d.storage.decisions.openFor("provider_campaign_unsafe", ref)) return;
+  const hours = loadDecisionsConfig().deadline_hours.provider_campaign_unsafe ?? 24;
+  await d.storage.decisions.open({
+    type: "provider_campaign_unsafe",
+    source_ref: ref,
+    summary: `Smartlead campaign ${campaignId} (inbox ${inboxId}) changed behind our back: ${problem}. ${
+      paused ? "It's paused" : "Pausing it FAILED, so pause it in Smartlead now"
+    }; nothing sends from it until it's one step with open and click tracking off again.`,
+    money_at_stake_gbp: 0,
+    money_kind: "none",
+    options: [
+      {
+        key: "stay_paused",
+        label: "Keep it paused",
+        effect:
+          "Nothing sends from this inbox. Fix the campaign in Smartlead (one step, tracking off), then resume it there; the next sweep re-reads it.",
+      },
+    ],
+    recommended: "stay_paused",
+    safe_default: "stay_paused",
+    deadline: new Date(d.now().getTime() + hours * 3_600_000).toISOString(),
+    context: { campaign_id: campaignId, inbox_id: inboxId, problem, paused },
+    synthetic: d.synthetic,
+  });
 }
 
 /** A Smartlead webhook delivery, verified and handled once. The HTTP status tells Smartlead what to do. */
@@ -361,7 +385,12 @@ export async function handleSmartleadWebhook(
   d: ProviderDeps,
   req: { raw: string; id: string | null; timestamp: string | null; signature: string | null },
   secret: string | null,
-  o: { dryRun: boolean; market?: Market },
+  o: {
+    dryRun: boolean;
+    market?: Market;
+    /** The one suppression function (Archie, 2026-12-02): writes our list and pulls queued leads. */
+    suppress: SuppressFn;
+  },
 ): Promise<{ status: number; body: Record<string, unknown> }> {
   const cfg = d.cfg ?? loadSmartleadConfig();
   if (!secret) return { status: 503, body: { error: "webhook_secret_not_set" } };
@@ -410,54 +439,57 @@ export async function handleSmartleadWebhook(
       return { status: 200, body: { handled: kind } };
     }
     case "EMAIL_REPLY": {
-      // Stored above for the inbox (untrusted). An opt-out in the words is acted on at once, by rules.
-      const cls = classifyByRules({
+      // Stored above for the inbox (untrusted). An opt-out or complaint in the words is acted on at once,
+      // by rules; a hostile reply is also counted as a complaint for the breaker (Archie, 2026-12-02).
+      const msg = {
         message_id: req.id as string,
         touch_id: null,
         from: lead,
         subject: String(ev.subject ?? ""),
         body: String(ev.preview_text ?? ev.reply_body ?? ""),
         received_at: String(ev.time_replied ?? d.now().toISOString()),
-      });
-      if (cls === "opt_out")
-        await suppressAndPull(
-          d,
-          {
-            email: lead,
-            business_id: latest?.business_id ?? null,
-            source: "opt_out",
-            market,
-            reason: "replied asking not to be contacted",
-          },
-          o,
-        );
-      return { status: 200, body: { handled: kind, opt_out: cls === "opt_out" } };
-    }
-    case "LEAD_UNSUBSCRIBED":
-      await suppressAndPull(
-        d,
-        {
+      };
+      const cls = classifyByRules(msg);
+      const complaint = countsAsComplaint(cls, msg);
+      if (cls === "opt_out" || cls === "complaint" || complaint)
+        await o.suppress({
           email: lead,
           business_id: latest?.business_id ?? null,
-          source: "opt_out",
+          source: complaint ? "complaint" : "opt_out",
           market,
-          reason: "unsubscribed in Smartlead",
-        },
-        o,
-      );
+          reason: complaint
+            ? "hostile reply or complaint (counted for the complaint breaker)"
+            : "replied asking not to be contacted",
+        });
+      const trips = complaint
+        ? await recordComplaint(d, {
+            event_id: req.id as string,
+            inbox_id: latest?.inbox_id ?? null,
+            market,
+          })
+        : 0;
+      return {
+        status: 200,
+        body: { handled: kind, opt_out: cls === "opt_out", complaint, breaker_trips: trips },
+      };
+    }
+    case "LEAD_UNSUBSCRIBED":
+      await o.suppress({
+        email: lead,
+        business_id: latest?.business_id ?? null,
+        source: "opt_out",
+        market,
+        reason: "unsubscribed in Smartlead",
+      });
       return { status: 200, body: { handled: kind } };
     case "EMAIL_BOUNCE": {
-      await suppressAndPull(
-        d,
-        {
-          email: lead,
-          business_id: null,
-          source: "bounce",
-          market,
-          reason: "hard bounce (Smartlead)",
-        },
-        o,
-      );
+      await o.suppress({
+        email: lead,
+        business_id: null,
+        source: "bounce",
+        market,
+        reason: "hard bounce (Smartlead)",
+      });
       const tripped = latest?.inbox_id ? await bounceBreaker(d, latest.inbox_id, market) : 0;
       return { status: 200, body: { handled: kind, breaker_trips: tripped } };
     }
@@ -466,6 +498,50 @@ export async function handleSmartleadWebhook(
 }
 
 /** Feeds this inbox's recent bounces to the breakers (more than 5 hard bounces an hour pauses it, one card). */
+/**
+ * A complaint (or a hostile reply) against the sending domain of the inbox it answered: stored once, then
+ * the complaint-rate breaker runs for that domain over its window (complaints ÷ sends from the domain's
+ * inboxes). A trip pauses every inbox on the domain and opens a breaker card.
+ */
+export async function recordComplaint(
+  d: ProviderDeps,
+  c: { event_id: string; inbox_id: string | null; market: Market },
+): Promise<number> {
+  const inboxes = await d.storage.guardrails.inboxes.list();
+  const domain = inboxes.find((i) => i.inbox_id === c.inbox_id)?.domain;
+  if (!domain) return 0; // a reply we can't tie to one of our inboxes can't be counted against one
+  await d.storage.webhookEvents.firstSeen(PROVIDER, `complaint:${c.event_id}`, "COMPLAINT", {
+    inbox_id: c.inbox_id,
+    domain,
+  });
+  const window = (d.guardrails ?? loadGuardrailsConfig()).breakers.complaint_rate.window_days;
+  const since = new Date(d.now().getTime() - window * 86_400_000).toISOString();
+  const events: GuardEvent[] = (await d.storage.webhookEvents.since(PROVIDER, "COMPLAINT", since))
+    .filter((e) => (e.payload as { domain?: string } | null)?.domain === domain)
+    .map((e) => ({ kind: "complaint", opportunity: "provider@1", domain, at: e.received_at }));
+  for (const i of inboxes.filter((x) => x.domain === domain)) {
+    const n = await d.storage.providerLeads.countForInboxSince(i.inbox_id, since);
+    for (let k = 0; k < n; k++)
+      events.push({
+        kind: "send",
+        opportunity: "provider@1",
+        inbox_id: i.inbox_id,
+        domain,
+        at: since,
+      });
+  }
+  const trips = evaluateBreakers(events, d.now().toISOString()).filter(
+    (t) => t.kind === "complaint_rate" && t.domain === domain,
+  );
+  if (!trips.length) return 0;
+  await applyTrips(d.storage, trips, {
+    now: d.now().toISOString(),
+    market: c.market,
+    synthetic: d.synthetic,
+  });
+  return trips.length;
+}
+
 async function bounceBreaker(d: ProviderDeps, inboxId: string, market: Market) {
   const cfg = d.cfg ?? loadSmartleadConfig();
   const since = new Date(

@@ -8,10 +8,10 @@ import { openSqliteStorage } from "@ae/storage/sqlite";
 import { defaultContext } from "@ae/verification";
 import { describe, expect, it } from "vitest";
 import { complyNode } from "../comply.ts";
-import { suppressAndPull } from "../email-provider.ts";
 import { NODE_FAKE_HANDLERS } from "../fakes.ts";
 import { handleReplyNode } from "../handle-reply.ts";
 import { sendNode } from "../send.ts";
+import { makeSuppressor } from "../suppress.ts";
 import { seedTestOpportunity } from "../testing.ts";
 
 /**
@@ -143,17 +143,18 @@ describe("dry-run smoke test: 50 touches", () => {
           { ...env, model },
         );
         if (r.status === "done" && r.output.route === "suppress") {
-          await suppressAndPull(
-            { storage, api: null, now: () => new Date(), synthetic: true },
-            {
-              email: to,
-              business_id: `gb-ch:${entity}`,
-              source: "opt_out",
-              market: "UK",
-              reason: "smoke opt-out",
-            },
-            { dryRun: true },
-          );
+          await makeSuppressor({
+            storage,
+            api: () => null,
+            dryRun: async () => true,
+            synthetic: true,
+          })({
+            email: to,
+            business_id: `gb-ch:${entity}`,
+            source: "opt_out",
+            market: "UK",
+            reason: "smoke opt-out",
+          });
           optedOut.push(to);
         }
       }

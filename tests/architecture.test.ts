@@ -249,6 +249,11 @@ describe("CODEOWNERS covers the safety layer (rule 14)", () => {
       "/packages/nodes/src/send.ts",
       "/packages/nodes/src/types.ts",
       "/packages/nodes/src/registry.ts",
+      // v4 Phase 4: the one suppression function, the hostile-reply rules and the Postmaster card
+      "/packages/nodes/src/suppress.ts",
+      "/packages/nodes/src/handle-reply.ts",
+      "/packages/infra/src/suppress-port.ts",
+      "/packages/infra/src/postmaster.ts",
     ])
       expect(co, p).toMatch(
         new RegExp(`^${p.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")}\\s+@\\S+`, "m"),
@@ -273,5 +278,33 @@ describe("integrations: no tool is ever taken from a server's own list (I1)", ()
         f !== "packages/infra/src/integrations.ts",
     );
     expect(callers).toEqual(["apps/agent-runner/src/service.ts"]);
+  });
+});
+
+describe("v4 Phase 4: one suppression function (Archie, 2026-12-02)", () => {
+  /** The only file that may write either suppression list. Storage defines them; tests may seed them. */
+  const ALLOWED = [
+    /^packages\/nodes\/src\/suppress\.ts$/,
+    /^packages\/storage\//,
+    /__tests__\//,
+    /\.test\.tsx?$/,
+  ];
+  it("no code outside suppress() writes the suppression list directly", () => {
+    const offenders = files
+      .filter((f) => !ALLOWED.some((a) => a.test(f)))
+      .filter((f) =>
+        /\.suppressions?\.add\(|INSERT[^"'`]*INTO\s+(guardrail_)?suppression/i.test(
+          readFileSync(join(ROOT, f), "utf8"),
+        ),
+      );
+    expect(offenders).toEqual([]);
+  });
+  it("every surface that suppresses gets the one function (reply handling, letters, webhooks, dashboard)", () => {
+    const read = (f: string) => readFileSync(join(ROOT, f), "utf8");
+    expect(read("packages/infra/src/outreach.ts")).toMatch(/suppress: SuppressFn/);
+    expect(read("packages/infra/src/playbooks/sme_letter.ts")).toMatch(/suppress: SuppressFn/);
+    expect(read("packages/nodes/src/email-provider.ts")).toMatch(/suppress: SuppressFn/);
+    expect(read("apps/api/src/app.ts")).toMatch(/makeSuppressor\(/);
+    expect(read("apps/api/src/app.ts")).toMatch(/app\.post\("\/api\/suppressions"/);
   });
 });

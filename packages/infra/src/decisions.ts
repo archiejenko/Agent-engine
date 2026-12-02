@@ -17,6 +17,7 @@ import { recordOutcome } from "./ledger.ts";
 import { settleUnknownSend } from "./outreach.ts";
 import { applyGraphPlanOption, parsePlanRef } from "./plans.ts";
 import { decidePrintBatch } from "./playbooks/sme_letter.ts";
+import { applyPostmasterAnswer } from "./postmaster.ts";
 import { applyPromotionOption } from "./promotion.ts";
 import { runwayFigures } from "./runway.ts";
 import type { WorkflowPort } from "./workflow.ts";
@@ -783,6 +784,32 @@ async function apply(
       });
       return;
     }
+    case "breaker": {
+      // source_ref "breaker:<trip_id>". Only Archie's recorded "resume" resumes; a default stays paused.
+      if (option !== "resume" || o.defaulted || !o.approvalId) return;
+      const trip = await storage.guardrails.breakers.get(id);
+      if (trip?.status !== "open") return;
+      if (trip.opportunity_id || trip.source_id)
+        // Fail closed: an opportunity or source is resumed from its own screen, not from here.
+        throw new Error(
+          `resume ${trip.opportunity_id ? `opportunity ${trip.opportunity_id}` : `source ${trip.source_id}`} from its own screen; it stays paused`,
+        );
+      for (const i of await storage.guardrails.inboxes.list())
+        if (i.inbox_id === trip.inbox_id || (trip.domain && i.domain === trip.domain))
+          // The send path recomputes the day's limit from warm-up; a resumed inbox restarts under it.
+          await storage.guardrails.inboxes.setHealth(i.inbox_id, "ok", 0);
+      await storage.guardrails.breakers.resolve(id, (d.now?.() ?? new Date()).toISOString());
+      return;
+    }
+    // Acknowledge-only cards: the thing stays paused until it's fixed where it lives (rule 19).
+    case "provider_pull_failed":
+    case "provider_campaign_unsafe":
+    case "schema_drift":
+      return;
+    case "postmaster_spam_rate":
+      // source_ref "postmaster:<domain>:<week>". 0.1% or more, or no answer, pauses the domain's inboxes.
+      await applyPostmasterAnswer(storage, x, option, o.defaulted, d.now?.() ?? new Date());
+      return;
     case "v4_backfill":
       // Only Archie's recorded "run" approves it; a defaulted card is "don't run" (rule 19).
       if (option === "run" && !o.defaulted && o.approvalId)

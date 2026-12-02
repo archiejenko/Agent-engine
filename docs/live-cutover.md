@@ -168,6 +168,11 @@ Keys and accounts
   5. In Smartlead, set **open tracking and click tracking off** (PECR); the engine refuses any campaign
      with either on.
   6. Don't send anything from Smartlead by hand to prospects: every touch goes through the engine.
+  7. **Google Postmaster Tools on every sending domain** (Archie, 2026-12-02): add and verify each domain
+     at postmaster.google.com (a DNS TXT record). Smartlead sends no spam-complaint event, so every week the
+     engine opens one card per sending domain asking for its Postmaster spam rate. **0.1% or more pauses
+     that domain's inboxes**, and so does leaving the card unanswered. "No data yet" is normal until a
+     domain sends enough to Gmail.
 - [ ] A sending domain you own (e.g. mail.ejtech.co.uk) with SPF, DKIM and DMARC (covered by the item above)
 - [ ] Email provider account + API key: **Smartlead** → `SMARTLEAD_API_KEY` in Controls → Keys, and the
   webhook signing secret → `SMARTLEAD_WEBHOOK_SECRET`. The real `EmailSender` adapter is integrations

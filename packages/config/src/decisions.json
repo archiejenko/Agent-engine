@@ -22,6 +22,8 @@
     "breaker": 72,
     "schema_drift": 168,
     "provider_pull_failed": 24,
+    "provider_campaign_unsafe": 24,
+    "postmaster_spam_rate": 72,
     "v4_backfill": 168
   },
   "max_open_leads": 50,
