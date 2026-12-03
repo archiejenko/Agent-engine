@@ -1501,3 +1501,47 @@ Plan: `brain/build-reports/os-country-aware-plan.md`. Gate: `docs/gates/os-m0b.m
   - Dated records (build reports, gate reports, older decisions) keep the old name as history.
 - **Backlog started** (`docs/backlog.md`): migrate test databases once per suite instead of before
   every test.
+
+## 2026-12-02 — prod:first-load built (first load only); ownership of v4 phases
+
+- **Ownership (Archie):**
+  - the integrations session owns v4 Phases 3–4;
+  - this session owns M1, M2 and `prod:first-load`;
+  - the two cross-branch fixes (core nodes on the live feed; sector and place left alone by the vault
+    backfill) go in the integrations session's rebase PR onto `main`.
+- **The Smartlead webhook is an approved exception** to "public routes stay as they are", on Archie's
+  conditions: it refuses unverified requests, is idempotent, and returns 404 until configured.
+  Archie adds it to CLAUDE.md.
+- **`pnpm prod:first-load` (plan | rehearse | load | cleanup):**
+  - loads a gated local import into an **empty** production companies database;
+  - the monthly refresh is a separate design.
+- **How a load runs:**
+  - Exports data-only, one-line INSERTs (newlines in values written as `char(10)`) under D1's 100 KB
+    statement limit, in ~250 MB chunks, in foreign-key and primary-key order. The same import gives
+    the same load id.
+  - Loads with `wrangler d1 execute --remote --file`; D1 applies a file all or nothing.
+  - **Resumable:** a chunk not marked done is checked against the target's counts. Not applied →
+    apply. Already applied → mark done (never twice). Anything else → stop for a person. A failed
+    chunk is retried up to 5 times.
+- **Refusals:**
+  - the local gate isn't MET;
+  - rows outside the companies database;
+  - migrations behind;
+  - the queue isn't paused;
+  - the target isn't empty.
+
+  `runs` is the one table allowed to have rows already (append-only, unique ids, written by the live
+  Worker), so counts are checked against the starting baseline.
+- **The rehearsal** creates a throwaway remote D1, migrates, loads, verifies, compares and deletes it,
+  even after a failure, except when stopped part-way (then the same command resumes it, or `cleanup`
+  deletes it). It writes `docs/gates/first-load-rehearsal.md`.
+- **Read-only connections:** `readOnlyDriver`, and `httpReadOnlyD1` / `wranglerD1().select`, accept one
+  SELECT only (tested).
+  - `backfill:sector-place --compare-m0 --target production` uses them.
+  - Run from this session against production on 2026-12-02: 0 companies, 0 changes (production is
+    still empty).
+  - This session's Cloudflare access stays read-only (Archie).
+- **Measured:** the export's SQL is ≈ 0.8× the database size, not the 1.3× first estimated. The plan's
+  estimates were updated.
+- **Website ingestion (cutover Stage 4b) comes after the first load.** It writes model costs to the
+  core database, which a first load doesn't carry, so the loader would refuse.

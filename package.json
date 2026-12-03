@@ -23,6 +23,8 @@
     "sources:census": "tsx scripts/import-census.ts",
     "backfill:sector-place": "tsx scripts/backfill-sector-place.ts",
     "gen:tokens": "tsx scripts/gen-tokens.ts",
+    "prod:first-load": "tsx scripts/prod-first-load.ts",
+    "gate:first-load": "tsx scripts/gate-first-load.ts",
     "ingest:universe": "tsx scripts/ingest-universe.ts",
     "ingest:accounts": "tsx scripts/ingest-accounts.ts",
     "ingest:companies": "tsx scripts/ingest-companies.ts",
