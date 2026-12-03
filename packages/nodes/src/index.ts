@@ -8,6 +8,7 @@ export * from "./fakes.ts";
 export * from "./graph-bindings.ts";
 export * from "./handle-reply.ts";
 export * from "./measure.ts";
+export * from "./opportunity-host.ts";
 export * from "./real-evals.ts";
 export * from "./registry.ts";
 export * from "./resolve.ts";

@@ -1517,3 +1517,34 @@ Choices made while building:
 - **Next:** Phase 4b, the opportunity draft card plus Workers hosting for compiled graphs, so the first
   50 real sends run through the compiled graph (Archie chose option a).
 
+
+## 2026-12-03 — v4 Phase 4b built: compiled opportunity graphs hosted on Workers, the draft card (gate in `docs/gates/v4-phase4b.md`)
+
+- **What:**
+  - the `graph_run` workflow (Cloudflare's GraphRunWorkflow) now runs compiled opportunity graphs;
+  - core nodes run through an injected host (`packages/nodes/src/opportunity-host.ts`);
+  - a node waiting on its model batch sleeps and resumes;
+  - the approval step opens one `opportunity_draft` card per draft;
+  - approved email leads become touches of the signed opportunity, behind `OPPORTUNITY_GRAPH_ENABLED`.
+
+  Report: `brain/build-reports/v4-phase4b.md`. **Stopped for Archie.**
+- **Choices:**
+  - A batch-waiting node sleeps 30 min between checks. After 48 checks (24 h) the run fails with nothing
+    sent (`graph-policy.json`).
+  - A draft card defaults after 6 days, before the run's 7-day approval timeout, so the default is
+    recorded explicitly as "defaulted".
+  - An edited draft is sent only if `comply` still allows it. It isn't re-fact-checked by the model
+    (known bias 18).
+  - Offer wording for the writer lives in `offer-copy.json` (assumed until Archie reads it).
+  - The price arm is drawn from a hash of the company: stable, no model.
+  - The hand-built path stays the default; holdout sends take the same route as ranked ones.
+- **Fixed on the way:**
+  1. On Workers, a dashboard decision for a graph-run task went to the old runner. It now reaches the
+     waiting graph run.
+  2. The graph's own cooldown check counted the touch's own task as "a draft in progress", so every
+     hosted touch stopped at the cooldown. It now excludes itself, as the hand-built path does.
+  3. A send refused by `send_email`'s per-minute limit failed its run: a draft Archie approved would
+     have been lost if he approved more than about 30 in a minute. It now records nothing, waits a
+     minute and retries (at most 60 times). The service's tool registry also runs on the service
+     clock.
+

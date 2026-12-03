@@ -191,6 +191,17 @@ Keys and accounts
   12. **Sales linked to the opportunity** (Archie's hard precondition): no opportunity can enter
       `distribute` until its payments are linked to it. Built in the phase after 4b; nothing for you to
       do until then, and the smoke test isn't affected.
+  13. **Send the first 50 through the compiled graph** (v4 Phase 4b, your option a):
+      - read `packages/config/src/offer-copy.json` (what the writer is told about the offer; marked
+        assumed until you've read it) and change it if you want, then deploy;
+      - in `apps/api/wrangler.jsonc` → `vars`, set `GRAPH_ENGINE_ENABLED` and
+        `OPPORTUNITY_GRAPH_ENABLED` to `"1"`, then deploy;
+      - approved email leads then become touches of opportunity #1. Each waits on Needs you as an
+        **"Email draft" card** showing the exact email (footer included), the recipient and the
+        compliance result. Approve, edit or reject each one. Nothing is sent without your approval on its
+        card; an unanswered card rejects itself after 6 days.
+      - Turning `OPPORTUNITY_GRAPH_ENABLED` back to empty returns new leads to the hand-built path; runs
+        already started finish on the graph.
 - [ ] A sending domain you own (e.g. mail.ejtech.co.uk) with SPF, DKIM and DMARC (covered by the item above)
 - [ ] Email provider account + API key: **Smartlead** → `SMARTLEAD_API_KEY` in Controls → Keys, and the
   webhook signing secret → `SMARTLEAD_WEBHOOK_SECRET`. The real `EmailSender` adapter is integrations

@@ -105,6 +105,9 @@
     // "1" (with the ANTHROPIC_API_KEY secret) switches the runtime from the fake model to Claude.
     "MODEL_LIVE": "",
     // "1" runs sme_outreach on the graph runtime (GraphRunWorkflow); empty keeps the old runner.
-    "GRAPH_ENGINE_ENABLED": ""
+    "GRAPH_ENGINE_ENABLED": "",
+    // "1" (with GRAPH_ENGINE_ENABLED) sends email outreach through the signed opportunity's compiled
+    // graph (v4 Phase 4b); empty keeps the hand-built sme_outreach path.
+    "OPPORTUNITY_GRAPH_ENABLED": ""
   }
 }

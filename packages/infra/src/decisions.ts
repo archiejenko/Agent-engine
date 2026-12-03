@@ -15,6 +15,13 @@ import {
 } from "./idea-cards.ts";
 import { recordOutcome } from "./ledger.ts";
 import { applyContractAnswer } from "./opportunity-contract.ts";
+import {
+  applyDraftCard,
+  DRAFT_CARD_TYPE,
+  DRAFT_OPTIONS,
+  draftCardContext,
+  isOpportunityDraftTask,
+} from "./opportunity-draft.ts";
 import { settleUnknownSend } from "./outreach.ts";
 import { applyGraphPlanOption, parsePlanRef } from "./plans.ts";
 import { decidePrintBatch } from "./playbooks/sme_letter.ts";
@@ -47,6 +54,7 @@ export interface DecisionDeps {
     taskId: string,
     d: "approve" | "edit" | "reject",
     text: string | null,
+    o?: { defaulted?: boolean },
   ) => Promise<unknown>;
   workflows?: WorkflowPort;
   vctx?: VerificationContext;
@@ -123,6 +131,24 @@ export async function syncDecisions(d: DecisionDeps): Promise<number> {
       outputs?: { company_brief?: unknown };
     };
     const est = await estimatePaid(storage, cfg, t.playbook);
+    if (isOpportunityDraftTask(t)) {
+      // v4 Phase 4b: a compiled opportunity graph waiting at its approval node.
+      const ctx = draftCardContext(t, cfg);
+      await open({
+        type: DRAFT_CARD_TYPE,
+        source_ref: `task:${t.task_id}`,
+        summary: `Email draft for ${ctx.entity_id ? await name(ctx.entity_id) : "a company"} (${ctx.opportunity?.opportunity_id ?? "opportunity"})`,
+        money_at_stake_gbp: Number((est.p_paid * fyv).toFixed(2)),
+        money_kind: "estimated",
+        options: DRAFT_OPTIONS,
+        recommended: ctx.comply?.allow ? "approve" : "reject",
+        safe_default: "reject",
+        deadline: deadline(d, DRAFT_CARD_TYPE),
+        context: ctx,
+        synthetic: t.synthetic,
+      });
+      continue;
+    }
     await open({
       type: "draft",
       source_ref: `task:${t.task_id}`,
@@ -810,6 +836,15 @@ async function apply(
     case "postmaster_spam_rate":
       // source_ref "postmaster:<domain>:<week>". 0.1% or more, or no answer, pauses the domain's inboxes.
       await applyPostmasterAnswer(storage, x, option, o.defaulted, d.now?.() ?? new Date());
+      return;
+    case "opportunity_draft":
+      // source_ref "task:<id>". The answer reaches the waiting graph run; defaulted sends nothing and
+      // is recorded as defaulted, not as Archie's rejection (rule 19).
+      await applyDraftCard(storage, id, option, {
+        defaulted: o.defaulted,
+        edited: o.payload.edited_text ?? null,
+        ...(d.decideTask ? { decideTask: d.decideTask } : {}),
+      });
       return;
     case "opportunity_contract":
       // source_ref "opportunity:<id>@<v>:<hash>". Only Archie's recorded "sign" signs it (rule 19).

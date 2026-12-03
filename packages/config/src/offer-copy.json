@@ -1,0 +1,10 @@
+{
+  "_note": "v4 Phase 4b: what write_message is told about each offer arm, per opportunity config's arms.offer. Archie's copy: review before the first live send (live-cutover Stage 6). It never states a price; prices are offered after a reply.",
+  "offers": {
+    "claim_this_site": {
+      "offer": "A refreshed, mobile-ready website, set up for you to claim.",
+      "template": "Plain text, under 120 words, one clear question at the end.",
+      "assumed": true
+    }
+  }
+}

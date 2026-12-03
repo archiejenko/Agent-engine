@@ -168,6 +168,9 @@ async function runtimeFor(env: Env): Promise<JobRuntime> {
     ...(modelKey ? { batch: new AnthropicBatchModel(models.roles, { apiKey: modelKey }) } : {}),
     // Task graph layer (G2): off unless the GRAPH_ENGINE_ENABLED var is "1".
     graphEngine: { enabled: vars.GRAPH_ENGINE_ENABLED === "1" },
+    // v4 Phase 4b: email outreach through the signed opportunity's compiled graph. Off unless "1" (and
+    // GRAPH_ENGINE_ENABLED is "1"); even on, nothing starts until the config is signed and running.
+    opportunityGraph: { enabled: vars.OPPORTUNITY_GRAPH_ENABLED === "1" },
     graphDispatch: async (job) => {
       await env.JOBS.send(job);
     },

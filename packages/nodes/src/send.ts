@@ -106,6 +106,10 @@ export async function sendNode(
   } catch (e) {
     if (e instanceof ToolBlockedError && /outcome is unknown/.test(e.reason))
       return failed("outcome_unknown", e.reason);
+    // The registry's courtesy rate limit refused it BEFORE anything ran: nothing is recorded, so a later
+    // retry starts clean (v4 Phase 4b; the hosted runtime waits a minute and tries again).
+    if (e instanceof ToolBlockedError && e.reason === "rate limit")
+      return failed("rate_limited", "send_email's per-minute limit: try again shortly");
     if (e instanceof ToolBlockedError) {
       await record("blocked", true);
       return failed("blocked", e.reason);

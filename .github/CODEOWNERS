@@ -59,6 +59,10 @@
 /packages/opportunity/src/expr.ts           @archiejenko
 /packages/opportunity/src/sales-link.ts     @archiejenko
 /packages/opportunity/src/lifecycle.ts      @archiejenko
+# v4 Phase 4b: hosting compiled opportunity graphs (durable steps, batch and rate-limit waits, the draft card)
+/packages/infra/src/graph-runtime.ts        @archiejenko
+/packages/infra/src/opportunity-draft.ts    @archiejenko
+/packages/nodes/src/opportunity-host.ts     @archiejenko
 /packages/config/src/lifecycle.json         @archiejenko
 
 # Eval harness and its holdout cases

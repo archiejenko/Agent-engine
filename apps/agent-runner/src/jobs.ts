@@ -168,8 +168,12 @@ export async function handleJob(rt: JobRuntime, job: Job): Promise<unknown> {
         storage,
         cfg: rt.service.infra,
         dcfg: loadDecisionsConfig(),
-        decideTask: (id: string, x: "approve" | "edit" | "reject", t: string | null) =>
-          rt.service.decide(id, x, t),
+        decideTask: (
+          id: string,
+          x: "approve" | "edit" | "reject",
+          t: string | null,
+          o?: { defaulted?: boolean },
+        ) => rt.service.decide(id, x, t, o),
         ...(rt.workflowPort ? { workflows: rt.workflowPort } : {}),
       };
       const opened = await syncDecisions(d);

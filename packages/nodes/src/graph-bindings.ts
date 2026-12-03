@@ -76,6 +76,53 @@ const entityOf = (businessId: string) => {
   return (m[1] as string).toUpperCase();
 };
 
+/**
+ * The comply node's input for a draft: exactly what send_email will send (the draft plus the sender's
+ * footer). Shared by the comply node and the re-check of a draft Archie edited.
+ */
+export function complyInputFor(
+  d: Pick<OpportunityBindingDeps, "cfg" | "now" | "dryRun">,
+  o: { draft: EmailDraft; recipient: Recipient; touch: TouchInput; brief?: CompanyBrief },
+): Parameters<typeof complyNode>[0] {
+  const s = d.cfg.sender;
+  return {
+    check: {
+      market: o.touch.market,
+      channel_id: o.touch.channel_id,
+      recipient: {
+        email: o.recipient.email,
+        recipient_type: o.recipient.recipient_type,
+        company_type: o.recipient.company_type,
+        ch_matched: o.recipient.ch_matched,
+      },
+      contact_source: o.recipient.contact_source,
+      message: {
+        from_name: s.name,
+        from_address: s.from_email,
+        reply_to: s.from_email,
+        subject: o.draft.subject,
+        body: composeEmail(o.draft.body, d.cfg),
+        first_touch: true,
+      },
+      sender: {
+        legal_line: tradingDisclosure(s),
+        postal_address: s.address,
+        sending_domain: s.from_email.split("@")[1] ?? "",
+      },
+      last_contact_at: null,
+      now: d.now().toISOString(),
+    } as never,
+    meta: {
+      opportunity_id: o.touch.opportunity_id,
+      touch_id: o.touch.touch_id,
+      business_id: o.touch.business_id,
+      source_ids: ["companies_house"],
+      fact_ids: o.brief?.facts.map((f) => f.fact_id) ?? [],
+      dry_run: d.dryRun,
+    },
+  };
+}
+
 export function opportunityBindings(d: OpportunityBindingDeps): Bindings {
   const base = (runId: string): BatchEnv => ({
     storage: d.storage,
@@ -92,6 +139,8 @@ export function opportunityBindings(d: OpportunityBindingDeps): Bindings {
     onFailed?: (failure: string, detail: string) => Record<string, unknown> | null,
   ): NodeOutcome => {
     if (r.status === "waiting") return { status: "waiting", kind: "model_batch", item: r.on };
+    if (r.status === "failed" && r.failure === "rate_limited")
+      return { status: "waiting", kind: "rate_limit", item: r.detail };
     if (r.status === "failed") {
       const w = onFailed?.(r.failure, r.detail);
       if (w) return { status: "done", writes: w, costGbp: r.cost_gbp };
@@ -132,6 +181,8 @@ export function opportunityBindings(d: OpportunityBindingDeps): Bindings {
               outreach_allowed:
                 (await contactBlock(d.storage, d.cfg, entityOf(touch.business_id), {
                   now: d.now(),
+                  // This touch's own task isn't "another draft in progress" (v4 Phase 4b fix).
+                  taskId: d.task.task_id,
                   threadId: `opportunity:${touch.touch_id}`,
                 })) === null,
             },
@@ -204,48 +255,14 @@ export function opportunityBindings(d: OpportunityBindingDeps): Bindings {
         case "comply@1": {
           if (!draft || !recipient || !touch)
             throw new BindingError("comply needs draft, recipient, touch");
-          const s = d.cfg.sender;
           return result(
             await complyNode(
-              {
-                check: {
-                  market: touch.market,
-                  channel_id: touch.channel_id,
-                  recipient: {
-                    email: recipient.email,
-                    recipient_type: recipient.recipient_type,
-                    company_type: recipient.company_type,
-                    ch_matched: recipient.ch_matched,
-                  },
-                  contact_source: recipient.contact_source,
-                  // Exactly what send_email will send: the draft plus the sender's footer.
-                  message: {
-                    from_name: s.name,
-                    from_address: s.from_email,
-                    reply_to: s.from_email,
-                    subject: draft.subject,
-                    body: composeEmail(draft.body, d.cfg),
-                    first_touch: true,
-                  },
-                  sender: {
-                    legal_line: tradingDisclosure(s),
-                    postal_address: s.address,
-                    sending_domain: s.from_email.split("@")[1] ?? "",
-                  },
-                  last_contact_at: null,
-                  now: d.now().toISOString(),
-                } as never,
-                meta: {
-                  opportunity_id: touch.opportunity_id,
-                  touch_id: touch.touch_id,
-                  business_id: touch.business_id,
-                  source_ids: ["companies_house"],
-                  fact_ids:
-                    (i.company_brief as CompanyBrief | undefined)?.facts.map((f) => f.fact_id) ??
-                    [],
-                  dry_run: d.dryRun,
-                },
-              },
+              complyInputFor(d, {
+                draft,
+                recipient,
+                touch,
+                brief: i.company_brief as CompanyBrief | undefined,
+              }),
               env,
             ),
             (o) => ({ send_allowed: o.allow, comply_report: o }),

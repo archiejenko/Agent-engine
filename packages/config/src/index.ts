@@ -30,6 +30,7 @@ import keysJson from "./keys.json" with { type: "json" };
 import lifecycleJson from "./lifecycle.json" with { type: "json" };
 import marketPacksJson from "./market-packs.json" with { type: "json" };
 import modelsJson from "./models.json" with { type: "json" };
+import offerCopyJson from "./offer-copy.json" with { type: "json" };
 import opportunity1Json from "./opportunity-1.json" with { type: "json" };
 import portfolioJson from "./portfolio.json" with { type: "json" };
 import productsJson from "./products.json" with { type: "json" };
@@ -641,6 +642,12 @@ export const GraphPolicy = z.object({
     approval_timeout_days: z.number().int().min(1).max(365),
     role_node_timeout_margin_s: z.number().int().min(0),
     role_node_timeout_max_s: z.number().int().min(60).max(1800),
+    /** A core node waiting for its model batch sleeps this long between checks (v4 Phase 4b). */
+    batch_wait_s: z.number().int().min(60).max(86_400),
+    /** ...and gives up (the run fails, nothing sent) after this many checks. */
+    batch_wait_max_rounds: z.number().int().min(1).max(200),
+    /** A send refused by a tool's per-minute limit waits a minute and retries, at most this many times. */
+    rate_limit_wait_max_rounds: z.number().int().min(1).max(1440),
     state_value_max_bytes: z.number().int().positive().max(1_048_576),
     budget_alert_thresholds: z.array(z.number().gt(0).max(1)).min(1),
   }),
@@ -1033,6 +1040,23 @@ export const LifecycleConfig = z.strictObject({
 export type LifecycleConfig = z.infer<typeof LifecycleConfig>;
 export function loadLifecycleConfig(raw: unknown = lifecycleJson): LifecycleConfig {
   return LifecycleConfig.parse(withoutNote(raw));
+}
+
+/** v4 Phase 4b: the offer wording write_message gets for each offer arm (Archie's copy). */
+export const OfferCopyConfig = z.strictObject({
+  offers: z.record(
+    z.string().min(1),
+    z.strictObject({
+      offer: z.string().min(10).max(500),
+      template: z.string().min(10).max(500),
+      /** True until Archie has reviewed the wording (rule 23: assumed stays assumed). */
+      assumed: z.boolean(),
+    }),
+  ),
+});
+export type OfferCopyConfig = z.infer<typeof OfferCopyConfig>;
+export function loadOfferCopyConfig(raw: unknown = offerCopyJson): OfferCopyConfig {
+  return OfferCopyConfig.parse(withoutNote(raw));
 }
 
 /**

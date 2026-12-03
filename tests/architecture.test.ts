@@ -254,6 +254,10 @@ describe("CODEOWNERS covers the safety layer (rule 14)", () => {
       "/packages/opportunity/src/expr.ts",
       "/packages/opportunity/src/sales-link.ts",
       "/packages/opportunity/src/lifecycle.ts",
+      // v4 Phase 4b: hosting compiled opportunity graphs and the opportunity draft card
+      "/packages/infra/src/graph-runtime.ts",
+      "/packages/infra/src/opportunity-draft.ts",
+      "/packages/nodes/src/opportunity-host.ts",
       "/packages/config/src/lifecycle.json",
       "/packages/nodes/src/types.ts",
       "/packages/nodes/src/registry.ts",

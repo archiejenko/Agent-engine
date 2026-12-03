@@ -73,7 +73,53 @@ export interface GraphRuntimeDeps {
    * the policy's per-attempt sandbox cap. Defaults to "live".
    */
   mode?: "live" | "sandbox";
+  /**
+   * v4 Phase 4b: runs the core nodes of a compiled OPPORTUNITY graph (`spec.opportunityId` set). Injected
+   * by the app (`@ae/nodes` builds on this package, so it can't be imported here). Absent → an
+   * opportunity graph fails at its first core node, before anything is sent.
+   */
+  opportunity?: OpportunityHost;
 }
+
+/**
+ * What the runtime needs to host a compiled opportunity graph. Each core node keeps its own env inside
+ * `bindings` (only send@1 gets the tool registry); the runtime adds the durable steps around them.
+ */
+export interface OpportunityHost {
+  /** Runs one subgraph or function node. A node still waiting for its model batch returns "waiting". */
+  bindings(task: StoredTask): Bindings;
+  /** Sends waiting model batches and collects answers (the scheduled batch job does the same). */
+  batchTick(): Promise<void>;
+  /**
+   * Archie's decision on a draft at the approval node. "approve" passes the draft on; "edit" passes the
+   * edited body on only if comply still allows it (re-checked here, deterministic); "reject" stops it.
+   */
+  decideDraft(
+    task: StoredTask,
+    inputs: Record<string, unknown>,
+    decision: "approve" | "edit" | "reject",
+    editedText: string | null,
+  ): Promise<NodeOutcome>;
+}
+
+/** Initial state of an opportunity run: set on the task when the touch was started. */
+export interface OpportunityTaskState {
+  opportunity_inputs: Record<string, unknown>;
+  opportunity_touch: {
+    opportunity_id: string;
+    version: number;
+    config_hash: string;
+    touch_id: string;
+    entity_id: string;
+  };
+}
+
+/**
+ * A touch of a signed opportunity: only `startOpportunityTouch` creates tasks with opportunity inputs.
+ * (Not the spec's `opportunityId`: planner graphs carry their idea card's id there too.)
+ */
+export const isOpportunityTask = (t: StoredTask) =>
+  !!(t.state as Partial<OpportunityTaskState>).opportunity_inputs;
 
 const NODE_TIMEOUT_MS = (p: GraphPolicy, n: GraphNode) =>
   Math.min(
@@ -334,7 +380,13 @@ export function graphRunWorkflow(d: GraphRuntimeDeps): WorkflowDef<GraphRunParam
       const compiled = await loadCompiled(d.storage, p.graph_id, p.version);
       const task = (await d.storage.tasks.get(p.task_id)) as StoredTask;
       const entity = task.source_ref.match(/entity:([^:]+)$/)?.[1] ?? "";
-      const rs0: RunState = newRunState(p.run_id, compiled, { entity_ref: entity });
+      const opp = isOpportunityTask(task);
+      const oppState = task.state as Partial<OpportunityTaskState>;
+      const rs0: RunState = newRunState(
+        p.run_id,
+        compiled,
+        opp ? (oppState.opportunity_inputs as Record<string, unknown>) : { entity_ref: entity },
+      );
       await step.do("init", async () => {
         await d.runs.putMany(
           Object.entries(rs0.values).map(([k, v]) => ({
@@ -405,6 +457,10 @@ export function graphRunWorkflow(d: GraphRuntimeDeps): WorkflowDef<GraphRunParam
         run: async (ctx): Promise<NodeOutcome> => {
           const n = ctx.node;
           const key = `${n.id}#${ctx.iteration}`;
+          if (opp && (n.kind === "subgraph" || n.kind === "function"))
+            return runOpportunityNode(d, step, task, ctx, persist);
+          if (opp && n.kind === "approval")
+            return approveOpportunityDraft(d, step, task, compiled, ctx, persist);
           if (n.kind === "role") {
             await step.do(`dispatch:${key}`, async () => {
               await d.dispatch({
@@ -575,6 +631,180 @@ export function graphRunWorkflow(d: GraphRuntimeDeps): WorkflowDef<GraphRunParam
   };
 }
 
+type Persist = (
+  ctx: NodeContext,
+  writes: Record<string, unknown>,
+  extraCost: number,
+) => Promise<void>;
+
+/**
+ * A core node of an opportunity graph, inside durable steps. Each attempt is its own named step, so a
+ * replay returns the recorded outcome and never runs the node (or its send) again. A node waiting for
+ * its model batch sleeps, runs a batch tick and tries again, up to the policy's rounds; then the run
+ * fails with nothing sent.
+ */
+async function runOpportunityNode(
+  d: GraphRuntimeDeps,
+  step: WorkflowStep,
+  task: StoredTask,
+  ctx: NodeContext,
+  persist: Persist,
+): Promise<NodeOutcome> {
+  const host = d.opportunity;
+  const key = `${ctx.node.id}#${ctx.iteration}`;
+  if (!host) throw new GraphNodeFailedError(`${key}: no opportunity host on this runtime`);
+  const rounds = d.policy.runtime.batch_wait_max_rounds;
+  const limitRounds = d.policy.runtime.rate_limit_wait_max_rounds;
+  let limited = 0;
+  for (let a = 0; a <= rounds + limitRounds; a++) {
+    const out = await step.do(
+      `${key}@${a}`,
+      async (): Promise<NodeOutcome | { status: "error"; error: string }> => {
+        try {
+          return await host.bindings(task).run(ctx);
+        } catch (e) {
+          return { status: "error", error: `${ctx.node.id}: ${(e as Error).message}` };
+        }
+      },
+    );
+    if (out.status === "error") throw new GraphNodeFailedError(out.error);
+    if (out.status === "waiting" && out.kind === "rate_limit") {
+      // Refused by a tool's per-minute limit before it ran (nothing happened): wait, then try again.
+      if (++limited > limitRounds)
+        throw new GraphNodeFailedError(
+          `${key}: still rate-limited after ${limitRounds} waits; nothing was sent`,
+        );
+      await step.sleep(`limit:${key}@${a}`, 60_000);
+      continue;
+    }
+    if (out.status === "waiting" && out.kind === "model_batch") {
+      if (a - limited >= rounds) break;
+      await step.sleep(`batch:${key}@${a}`, d.policy.runtime.batch_wait_s * 1000);
+      await step.do(`tick:${key}@${a}`, async () => {
+        await host.batchTick();
+        return true;
+      });
+      continue;
+    }
+    if (out.status === "waiting")
+      throw new GraphNodeFailedError(
+        `${key} waited on ${out.kind}, which this runtime can't answer`,
+      );
+    if (out.status === "done") {
+      assertStateSize(out.writes, d.policy.runtime.state_value_max_bytes);
+      await step.do(`post:${key}`, async () => {
+        await persist(ctx, out.writes, out.costGbp ?? 0);
+        return true;
+      });
+    }
+    return out;
+  }
+  throw new GraphNodeFailedError(
+    `${key}: its model batch didn't answer after ${rounds} checks (${(rounds * d.policy.runtime.batch_wait_s) / 3600} h); nothing was sent`,
+  );
+}
+
+/**
+ * The approval node of an opportunity graph: the task waits on the Needs-you queue as an
+ * `opportunity_draft` decision showing the exact email. Archie's answer arrives as the run's event
+ * (`sendGraphDecision`). No answer by the deadline, or a defaulted decision, sends nothing and is
+ * recorded as "defaulted", never as Archie's decision (rule 19).
+ */
+async function approveOpportunityDraft(
+  d: GraphRuntimeDeps,
+  step: WorkflowStep,
+  task: StoredTask,
+  compiled: CompiledGraph,
+  ctx: NodeContext,
+  persist: Persist,
+): Promise<NodeOutcome> {
+  const n = ctx.node;
+  const key = `${n.id}#${ctx.iteration}`;
+  const host = d.opportunity;
+  if (!host) throw new GraphNodeFailedError(`${key}: no opportunity host on this runtime`);
+  // The card and an edit's re-check need more than the node's declared reads (recipient, touch, the
+  // comply and fact-check reports): the run's current state, read from its run store.
+  const runValues = async () =>
+    Object.fromEntries((await d.runs.latest(ctx.runId)).map((v) => [v.key, v.value])) as Record<
+      string,
+      unknown
+    >;
+  const item = await step.do(`ask:${key}`, async () => {
+    const v = await runValues();
+    const it = { draft: ctx.inputs.draft ?? null };
+    const fresh = (await d.storage.tasks.get(task.task_id)) as StoredTask;
+    await d.storage.tasks.update(task.task_id, {
+      status: "awaiting_approval",
+      state: {
+        ...(fresh.state as GraphTaskState),
+        awaiting: { step_id: n.id, item: it, kind: "gate" },
+        graph_waiting: { node_id: n.id, iteration: ctx.iteration },
+        opportunity_review: {
+          draft: ctx.inputs.draft ?? null,
+          comply_report: v.comply_report ?? null,
+          verify_report: v.verify_report ?? null,
+          company_brief: v.company_brief ?? null,
+          recipient: v.recipient ?? null,
+          touch: v.touch ?? null,
+        },
+      },
+    });
+    await d.storage.graphRuns.update(ctx.runId, { status: "waiting" });
+    return it;
+  });
+  const ev = await step.waitForEvent<{
+    decision: "approve" | "edit" | "reject";
+    edited_text?: string | null;
+    defaulted?: boolean;
+  }>(
+    `approval:${key}`,
+    graphEventType("ga", ctx.runId, n.id, ctx.iteration),
+    d.policy.runtime.approval_timeout_days * 86_400_000,
+  );
+  const outcome = await step.do(`decided:${key}`, async (): Promise<NodeOutcome> => {
+    await d.storage.graphRuns.update(ctx.runId, { status: "running" });
+    const fresh = (await d.storage.tasks.get(task.task_id)) as StoredTask;
+    const st = { ...(fresh.state as GraphTaskState) };
+    delete st.awaiting;
+    delete st.graph_waiting;
+    await d.storage.tasks.update(task.task_id, { status: "running", state: st });
+    if (!ev || ev.defaulted)
+      return { status: "rejected", reason: "defaulted: no decision before the deadline" };
+    const edited = ev.decision === "edit" ? (ev.edited_text ?? null) : null;
+    await d.storage.approvals.add({
+      task_id: task.task_id,
+      step_id: n.id,
+      item_shown: item,
+      decision: ev.decision,
+      edited_text: edited,
+      graph_id: compiled.spec.graphId,
+      graph_version: compiled.spec.version,
+      node_id: n.id,
+    });
+    const out = await host.decideDraft(
+      task,
+      { ...(await runValues()), ...ctx.inputs },
+      ev.decision,
+      edited,
+    );
+    if (ev.decision === "edit" && edited)
+      await d.storage.examples.add({
+        playbook: task.playbook,
+        step_id: "draft",
+        task_id: task.task_id,
+        original: JSON.stringify((item as { draft: unknown }).draft),
+        edited,
+      });
+    return out;
+  });
+  if (outcome.status === "done")
+    await step.do(`post:${key}`, async () => {
+      await persist(ctx, outcome.writes, 0);
+      return true;
+    });
+  return outcome;
+}
+
 /** Archie's decision at an approval node: the same records as PlaybookRunner.decide. */
 async function approvalOutcome(
   d: GraphRuntimeDeps,
@@ -622,6 +852,7 @@ export async function sendGraphDecision(
   task: StoredTask,
   decision: "approve" | "edit" | "reject",
   editedText: string | null,
+  o: { defaulted?: boolean } = {},
 ): Promise<boolean> {
   const st = task.state as GraphTaskState & {
     graph_waiting?: { node_id: string; iteration: number };
@@ -633,6 +864,7 @@ export async function sendGraphDecision(
     {
       decision,
       edited_text: editedText,
+      ...(o.defaulted ? { defaulted: true } : {}),
     },
   );
   void storage;
