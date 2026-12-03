@@ -488,15 +488,21 @@ export async function compile(
   }
 
   // ---- 8 checker before outbound: content written by a writer is checked before it's sent.
-  const contentKeys = new Set(
-    spec.nodes.filter((n) => n.kind === "role" && n.ref === "writer").flatMap((n) => n.writes),
-  );
+  // v4 Phase 4: the core nodes that write copy (brief, write_message) are writers, and verify@* is a
+  // checker, exactly like the writer and checker roles.
+  const isWriter = (n: GraphNode) =>
+    (n.kind === "role" && n.ref === "writer") ||
+    (n.kind === "subgraph" && /^(write_message|brief)@\d+$/.test(n.ref));
+  const isChecker = (n: GraphNode) =>
+    (n.kind === "role" && n.ref === "checker") ||
+    (n.kind === "subgraph" && /^verify@\d+$/.test(n.ref));
+  const contentKeys = new Set(spec.nodes.filter(isWriter).flatMap((n) => n.writes));
   const checkedIn = new Map<string, Set<string>>();
   const checkedOut = (id: string) => {
     const n = byId.get(id) as GraphNode;
     const s = new Set(checkedIn.get(id));
     if (n.kind !== "approval") for (const w of n.writes) s.delete(w);
-    if (n.kind === "role" && n.ref === "checker") for (const r of n.reads) s.add(r);
+    if (isChecker(n)) for (const r of n.reads) s.add(r);
     return s;
   };
   for (const id of order) {

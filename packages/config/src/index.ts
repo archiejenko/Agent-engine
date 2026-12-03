@@ -6,6 +6,7 @@ import {
   IndustriesConfig,
   Lane,
   MarketPacksConfig,
+  OpportunityConfig,
   PortfolioConfig,
   Role,
   SourceDefinition,
@@ -26,8 +27,10 @@ import infraJson from "./infra.json" with { type: "json" };
 import infraPricesJson from "./infra-prices.json" with { type: "json" };
 import integrationsJson from "./integrations.json" with { type: "json" };
 import keysJson from "./keys.json" with { type: "json" };
+import lifecycleJson from "./lifecycle.json" with { type: "json" };
 import marketPacksJson from "./market-packs.json" with { type: "json" };
 import modelsJson from "./models.json" with { type: "json" };
+import opportunity1Json from "./opportunity-1.json" with { type: "json" };
 import portfolioJson from "./portfolio.json" with { type: "json" };
 import productsJson from "./products.json" with { type: "json" };
 import sicSectorsJson from "./sic-sectors.json" with { type: "json" };
@@ -1006,6 +1009,42 @@ const withoutNote = (raw: unknown) => {
   const { _note, ...rest } = raw as Record<string, unknown>;
   return rest;
 };
+/** v4 Phase 4: the stage-exit diagnosis thresholds (PLAN.md §5.4). */
+export const LifecycleConfig = z.strictObject({
+  insufficient_data: z.strictObject({
+    min_delivered: z.number().int().positive(),
+    extend_cap_share: z.number().min(0).max(1),
+  }),
+  wrong_channel: z.strictObject({
+    evidence_min: z.number().min(0).max(1),
+    below_benchmark_share: z.number().min(0).max(1),
+  }),
+  weak_offer: z.strictObject({
+    positive_to_paid_max: z.number().min(0).max(1),
+    not_now_or_price_share_min: z.number().min(0).max(1),
+  }),
+  cost_to_serve: z.strictObject({ max_share_of_revenue: z.number().min(0).max(1) }),
+  channel_benchmarks: z.record(
+    z.string(),
+    z.strictObject({ reply_rate: z.number().min(0).max(1), assumed: z.boolean() }),
+  ),
+  next_channel: z.record(z.string(), z.string()),
+});
+export type LifecycleConfig = z.infer<typeof LifecycleConfig>;
+export function loadLifecycleConfig(raw: unknown = lifecycleJson): LifecycleConfig {
+  return LifecycleConfig.parse(withoutNote(raw));
+}
+
+/**
+ * v4 Phase 4: opportunity #1's config (PLAN.md §4). Parsed by the contract; the opportunity compiler does
+ * the cross-field checks. The raw object (without its note) is what gets hashed and signed.
+ */
+export function rawOpportunity1(raw: unknown = opportunity1Json): Record<string, unknown> {
+  return withoutNote(raw);
+}
+export function loadOpportunity1(raw: unknown = opportunity1Json): OpportunityConfig {
+  return OpportunityConfig.parse(withoutNote(raw));
+}
 export function loadMarketPacksConfig(raw: unknown = marketPacksJson): MarketPacksConfig {
   return MarketPacksConfig.parse(withoutNote(raw));
 }

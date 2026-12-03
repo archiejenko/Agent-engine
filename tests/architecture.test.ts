@@ -247,6 +247,12 @@ describe("CODEOWNERS covers the safety layer (rule 14)", () => {
       "/packages/ports/src/smartlead.ts",
       "/packages/nodes/src/email-provider.ts",
       "/packages/nodes/src/send.ts",
+      // v4 Phase 4: signing, the graph → send bindings, the opportunity compiler and grammar
+      "/packages/infra/src/opportunity-contract.ts",
+      "/packages/nodes/src/graph-bindings.ts",
+      "/packages/opportunity/src/compile-config.ts",
+      "/packages/opportunity/src/expr.ts",
+      "/packages/config/src/lifecycle.json",
       "/packages/nodes/src/types.ts",
       "/packages/nodes/src/registry.ts",
       // v4 Phase 4: the one suppression function, the hostile-reply rules and the Postmaster card

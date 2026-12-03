@@ -24,7 +24,8 @@
     "provider_pull_failed": 24,
     "provider_campaign_unsafe": 24,
     "postmaster_spam_rate": 72,
-    "v4_backfill": 168
+    "v4_backfill": 168,
+    "opportunity_contract": 168
   },
   "max_open_leads": 50,
   "digest_hour_utc": 6,

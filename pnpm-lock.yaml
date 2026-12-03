@@ -330,6 +330,9 @@ importers:
       '@ae/contracts':
         specifier: workspace:*
         version: link:../contracts
+      '@ae/graph':
+        specifier: workspace:*
+        version: link:../graph
       '@ae/ports':
         specifier: workspace:*
         version: link:../ports

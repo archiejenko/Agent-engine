@@ -6,6 +6,7 @@ import { openSqliteStorage } from "@ae/storage/sqlite";
 import { runV4Phase1Gate } from "../apps/api/src/gates/v4-phase1.ts";
 import { runV4Phase2Gate } from "../apps/api/src/gates/v4-phase2.ts";
 import { runV4Phase3Gate } from "../apps/api/src/gates/v4-phase3.ts";
+import { runV4Phase4Gate } from "../apps/api/src/gates/v4-phase4.ts";
 import { ROOT } from "./lib.ts";
 
 // v4 gates (PLAN.md §8): `pnpm gate:v4 --phase N` writes docs/gates/v4-phaseN.md.
@@ -17,6 +18,7 @@ const GATES: Record<
   "1": (s) => runV4Phase1Gate(s, ROOT),
   "2": (s) => runV4Phase2Gate(s, ROOT),
   "3": () => runV4Phase3Gate(ROOT),
+  "4": () => runV4Phase4Gate(ROOT),
 };
 const run = GATES[values.phase as string];
 if (!run) throw new Error(`no v4 gate for phase ${values.phase}`);
@@ -27,6 +29,13 @@ const NOTES: Record<string, string[]> = {
     "Sandbox setup throughout: fake model (answering through the real Batch API queue), fake email, a fake Smartlead, no keys, synthetic rows. Nothing external happened.",
     "Eval sets are synthetic (evals/<node>/cases.json, from scripts/gen-node-evals.ts). With the fake model they test the code around the model (sentence dropping, value matching, rule-first replies, retries, failure recording), not the model's own quality: the same cases run against the real model on Archie's deployment as a costed cutover step.",
     "Costs on fakes are priced as each role's configured model; the fake prompts are short, so real per-call costs are measured on the real model, against the same 1.5x ceiling.",
+    "`pnpm check` (typecheck + lint + every test, including every earlier gate's test) was green before the commit that carries this report.",
+  ],
+  "4": [
+    "Sandbox setup throughout: fake model behind the real Batch API queue, fake email, a fake Smartlead, no keys, synthetic rows. Nothing external happened; the kill switch stayed on (rule 9).",
+    "The compiled graph runs on the one interpreter (`runGraph`) with the opportunity bindings in @ae/nodes. Hosting compiled opportunity runs in the Workers runtime (approvals that wait days, batch waits resumed by the scheduled batch job) is NOT part of this gate: see the build report, 'Before the live step'.",
+    "Finding: the configured email footer's opt-out line (\"reply 'no thanks'\") doesn't match the UK pack's opt-out patterns, so comply@1 blocks it. The smoke test uses wording the pack accepts. Archie decides which to change (his copy or the pack) before any live send.",
+    "Rules are parsed by a small grammar (packages/opportunity/src/expr.ts) and never evaluated as code; a static test checks no eval or Function in the package.",
     "`pnpm check` (typecheck + lint + every test, including every earlier gate's test) was green before the commit that carries this report.",
   ],
 };

@@ -113,7 +113,7 @@ async function settle<O>(
   return fn();
 }
 
-async function seedCompany(
+export async function seedCompany(
   storage: Storage,
   entity: string,
   name: string,

@@ -173,6 +173,23 @@ Keys and accounts
      engine opens one card per sending domain asking for its Postmaster spam rate. **0.1% or more pauses
      that domain's inboxes**, and so does leaving the card unanswered. "No data yet" is normal until a
      domain sends enough to Gmail.
+  8. **Link each inbox to its Smartlead account** (v4 Phase 4, addition 5): Controls → Inboxes → add the
+     inbox (address, market, warm-up start) → "Show Smartlead accounts" → pick the account with the same
+     address. An unlinked inbox sends nothing; each inbox's limit is the lower of ours and Smartlead's.
+  9. **Run the node evals on the real model** (addition 4; a hard precondition of the first live send):
+     `pnpm eval:nodes --real` prints the cost estimate (about 295 calls, about £4); then
+     `pnpm eval:nodes --real --yes` with `ANTHROPIC_API_KEY` in `.dev.vars`. Commit the files it writes
+     (`evals/real-model.json`, `docs/gates/v4-real-evals.md`) and deploy: the Worker refuses every live
+     send until each eval set has a real-model pass at its current hash.
+  10. **Opportunity #1** (v4 Phase 4): set both monthly price arms (P1, P2) and the setup fee in
+      `packages/config/src/opportunity-1.json` (they're `null` now, which blocks `distribute` only), then
+      sign it on its one card (Needs you → "Sign opportunity…"). A changed config is a new version and a
+      new card.
+  11. **The email footer's opt-out wording** (found at the Phase 4 gate): `infra.json` → `sender.opt_out_text`
+      says "reply 'no thanks'", which the UK compliance pack's opt-out check doesn't recognise, so the
+      compiled path blocks every send. Either add "opt out", "unsubscribe" or "reply stop" to the copy, or
+      approve adding your phrase to the pack (`market-packs.json` → `uk.opt_out`). Same for
+      `smartlead.json` → `unsubscribe_text`.
 - [ ] A sending domain you own (e.g. mail.ejtech.co.uk) with SPF, DKIM and DMARC (covered by the item above)
 - [ ] Email provider account + API key: **Smartlead** → `SMARTLEAD_API_KEY` in Controls → Keys, and the
   webhook signing secret → `SMARTLEAD_WEBHOOK_SECRET`. The real `EmailSender` adapter is integrations

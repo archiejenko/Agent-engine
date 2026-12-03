@@ -587,6 +587,205 @@ export function v4Storage(db: SqlDriver, bodies: Bodies) {
               );
           return r ? opportunityRow(r) : null;
         },
+        /**
+         * v4 Phase 4: Archie's signature. Only the signing card's apply() calls this, with the
+         * `owner_approvals` row it just recorded; the config itself never changes in place.
+         */
+        approve: async (id: string, version: number, approvalId: string): Promise<void> => {
+          await db.run(
+            `UPDATE opportunities SET status = 'approved', approval_id = ?, updated_at = ?
+             WHERE opportunity_id = ? AND version = ? AND status = 'proposed'`,
+            [approvalId, now(), id, version],
+          );
+        },
+        /** The lifecycle's stage pointer (and status, e.g. killed). History lives in opportunity_stages. */
+        setStage: async (
+          id: string,
+          version: number,
+          stage: OpportunityRow["stage"],
+          status?: OpportunityRow["status"],
+        ): Promise<void> => {
+          await db.run(
+            `UPDATE opportunities SET stage = ?, status = COALESCE(?, status), updated_at = ?
+             WHERE opportunity_id = ? AND version = ?`,
+            [stage, status ?? null, now(), id, version],
+          );
+        },
+      },
+      /** v4 Phase 4: one row per stage visit (entered, exited, cap, spend, result, evidence). */
+      stages: {
+        enter: async (s: {
+          opportunity_id: string;
+          version: number;
+          stage: string;
+          entered_at: string;
+          cap_gbp: number;
+        }): Promise<void> => {
+          await db.run(
+            `INSERT INTO opportunity_stages (opportunity_id, version, stage, entered_at, cap_gbp)
+             VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
+            [s.opportunity_id, s.version, s.stage, s.entered_at, s.cap_gbp],
+          );
+        },
+        exit: async (s: {
+          opportunity_id: string;
+          version: number;
+          stage: string;
+          entered_at: string;
+          exited_at: string;
+          spent_gbp: number;
+          exit_result: "passed" | "failed" | "killed" | "breaker";
+          evidence: Record<string, unknown>;
+        }): Promise<void> => {
+          await db.run(
+            `UPDATE opportunity_stages SET exited_at = ?, spent_gbp = ?, exit_result = ?, evidence = ?
+             WHERE opportunity_id = ? AND version = ? AND stage = ? AND entered_at = ? AND exited_at IS NULL`,
+            [
+              s.exited_at,
+              s.spent_gbp,
+              s.exit_result,
+              j(s.evidence),
+              s.opportunity_id,
+              s.version,
+              s.stage,
+              s.entered_at,
+            ],
+          );
+        },
+        list: async (id: string, version: number) =>
+          (
+            await db.all(
+              `SELECT * FROM opportunity_stages WHERE opportunity_id = ? AND version = ?
+               ORDER BY entered_at, stage`,
+              [id, version],
+            )
+          ).map((r) => ({
+            opportunity_id: r.opportunity_id as string,
+            version: Number(r.version),
+            stage: r.stage as string,
+            entered_at: r.entered_at as string,
+            exited_at: (r.exited_at as string | null) ?? null,
+            cap_gbp: Number(r.cap_gbp),
+            spent_gbp: Number(r.spent_gbp),
+            exit_result: (r.exit_result as string | null) ?? null,
+            evidence: parse<Record<string, unknown>>(r.evidence, {}),
+          })),
+      },
+      diagnoses: {
+        add: async (d: {
+          diagnosis_id: string;
+          opportunity_id: string;
+          version: number;
+          stage: string;
+          class:
+            | "no_demand"
+            | "wrong_channel"
+            | "weak_offer"
+            | "cost_to_serve_too_high"
+            | "insufficient_data";
+          rule_id: string;
+          inputs: Record<string, unknown>;
+          respawn_opportunity_id: string | null;
+          synthetic: boolean;
+          at: string;
+        }): Promise<void> => {
+          await db.run(
+            `INSERT INTO diagnoses (diagnosis_id, opportunity_id, version, stage, class, rule_id, inputs,
+               respawn_opportunity_id, synthetic, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             ON CONFLICT (diagnosis_id) DO NOTHING`,
+            [
+              d.diagnosis_id,
+              d.opportunity_id,
+              d.version,
+              d.stage,
+              d.class,
+              d.rule_id,
+              j(d.inputs),
+              d.respawn_opportunity_id,
+              b(d.synthetic),
+              d.at,
+            ],
+          );
+        },
+        list: async (id: string) =>
+          (await db.all("SELECT * FROM diagnoses WHERE opportunity_id = ? ORDER BY at", [id])).map(
+            (r) => ({
+              diagnosis_id: r.diagnosis_id as string,
+              stage: r.stage as string,
+              class: r.class as string,
+              rule_id: r.rule_id as string,
+              inputs: parse<Record<string, unknown>>(r.inputs, {}),
+              at: r.at as string,
+            }),
+          ),
+      },
+      /** Assets an opportunity leaves behind (PLAN.md §2). One row per kind + ref; reuse is appended. */
+      assets: {
+        record: async (a: {
+          asset_id: string;
+          kind:
+            | "template"
+            | "domain"
+            | "inbox"
+            | "endpoint"
+            | "page"
+            | "dataset"
+            | "prompt"
+            | "eval_set"
+            | "brief"
+            | "source_connector";
+          ref: string;
+          market: Market | null;
+          region: string | null;
+          opportunity_id: string;
+          synthetic: boolean;
+        }): Promise<void> => {
+          const [prior] = await db.all<{
+            created_by_opportunity_id: string | null;
+            reused_by: string;
+          }>("SELECT created_by_opportunity_id, reused_by FROM assets WHERE kind = ? AND ref = ?", [
+            a.kind,
+            a.ref,
+          ]);
+          if (!prior) {
+            await db.run(
+              `INSERT INTO assets (asset_id, kind, ref, market, region, created_by_opportunity_id, synthetic, created_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+              [
+                a.asset_id,
+                a.kind,
+                a.ref,
+                a.market,
+                a.region,
+                a.opportunity_id,
+                b(a.synthetic),
+                now(),
+              ],
+            );
+            return;
+          }
+          if (prior.created_by_opportunity_id === a.opportunity_id) return;
+          const reused = parse<string[]>(prior.reused_by, []);
+          if (reused.includes(a.opportunity_id)) return;
+          await db.run("UPDATE assets SET reused_by = ? WHERE kind = ? AND ref = ?", [
+            j([...reused, a.opportunity_id]),
+            a.kind,
+            a.ref,
+          ]);
+        },
+        forOpportunity: async (id: string) =>
+          (
+            await db.all(
+              `SELECT kind, ref, created_by_opportunity_id, reused_by FROM assets
+               WHERE created_by_opportunity_id = ? OR reused_by LIKE ? ORDER BY kind, ref`,
+              [id, `%"${id}"%`],
+            )
+          ).map((r) => ({
+            kind: r.kind as string,
+            ref: r.ref as string,
+            created_by_opportunity_id: (r.created_by_opportunity_id as string | null) ?? null,
+            reused_by: parse<string[]>(r.reused_by, []),
+          })),
       },
     },
 
@@ -785,6 +984,14 @@ export function v4Storage(db: SqlDriver, bodies: Bodies) {
             domain: (r.domain as string | null) ?? null,
           };
         },
+        /** v4 Phase 4: trips since a time that touch an opportunity or one of its inboxes (real only). */
+        countSince: async (o: { since: string; opportunity_id: string; inbox_ids: string[] }) =>
+          count(
+            db,
+            `SELECT COUNT(*) AS n FROM breaker_trips WHERE tripped_at >= ? AND synthetic = 0
+             AND (opportunity_id = ?${o.inbox_ids.length ? ` OR inbox_id IN (${o.inbox_ids.map(() => "?").join(", ")})` : ""})`,
+            [o.since, o.opportunity_id, ...o.inbox_ids],
+          ),
         open: async () =>
           (
             await db.all(

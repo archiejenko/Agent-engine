@@ -51,6 +51,14 @@
 /packages/nodes/src/registry.ts             @archiejenko
 /packages/infra/src/model-jobs.ts           @archiejenko
 
+# v4 Phase 4: signing an opportunity (the one card that approves a config), the bindings that hand graph
+# state to send@1, the opportunity compiler and its rule grammar, the lifecycle thresholds
+/packages/infra/src/opportunity-contract.ts @archiejenko
+/packages/nodes/src/graph-bindings.ts       @archiejenko
+/packages/opportunity/src/compile-config.ts @archiejenko
+/packages/opportunity/src/expr.ts           @archiejenko
+/packages/config/src/lifecycle.json         @archiejenko
+
 # Eval harness and its holdout cases
 /evals/                                     @archiejenko
 

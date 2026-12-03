@@ -14,6 +14,7 @@ import {
   parseCardRef,
 } from "./idea-cards.ts";
 import { recordOutcome } from "./ledger.ts";
+import { applyContractAnswer } from "./opportunity-contract.ts";
 import { settleUnknownSend } from "./outreach.ts";
 import { applyGraphPlanOption, parsePlanRef } from "./plans.ts";
 import { decidePrintBatch } from "./playbooks/sme_letter.ts";
@@ -809,6 +810,14 @@ async function apply(
     case "postmaster_spam_rate":
       // source_ref "postmaster:<domain>:<week>". 0.1% or more, or no answer, pauses the domain's inboxes.
       await applyPostmasterAnswer(storage, x, option, o.defaulted, d.now?.() ?? new Date());
+      return;
+    case "opportunity_contract":
+      // source_ref "opportunity:<id>@<v>:<hash>". Only Archie's recorded "sign" signs it (rule 19).
+      await applyContractAnswer(storage, x, option, {
+        approvalId: o.approvalId,
+        defaulted: o.defaulted,
+        now: d.now?.() ?? new Date(),
+      });
       return;
     case "v4_backfill":
       // Only Archie's recorded "run" approves it; a defaulted card is "don't run" (rule 19).

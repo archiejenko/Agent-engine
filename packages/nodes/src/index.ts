@@ -5,6 +5,7 @@ export * from "./detect-signal.ts";
 export * from "./email-provider.ts";
 export * from "./enrich.ts";
 export * from "./fakes.ts";
+export * from "./graph-bindings.ts";
 export * from "./handle-reply.ts";
 export * from "./measure.ts";
 export * from "./real-evals.ts";

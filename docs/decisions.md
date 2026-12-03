@@ -1465,3 +1465,35 @@ Choices made while building:
 - **Not built yet:** linking our inboxes to Smartlead account ids (needed before Phase 4's live step);
   a Smartlead complaint feed (Smartlead has no such event).
 
+
+## 2026-12-03 — v4 Phase 4 built: opportunity compiler, lifecycle, opportunity #1 (gate in `docs/gates/v4-phase4.md`)
+
+- **What:**
+  - Archie's five additions: one `suppress()` from every surface, the sweep re-reading campaigns,
+    hostile replies counted as complaints plus the weekly Postmaster card, the real-model eval
+    precondition, and Controls → Inboxes;
+  - the opportunity config schema, compiler and lifecycle;
+  - opportunity #1 as a config, signed by one `opportunity_contract` card;
+  - a 50-touch dry-run smoke test through the compiled graph.
+
+  Report: `brain/build-reports/v4-phase4.md`. **Stopped for Archie.**
+- **Choices (why in the report):**
+  - The config's `daily_max_gbp` must be at or below the global daily cap. Stage caps must add up to
+    the budget or less.
+  - The compiled graph covers one company and ends at `send`. Replies stay on the shared inbound path;
+    the policy's depth limit of 10 is part of the safety layer and wasn't raised.
+  - Order: `comply` before the approval; only the suppression and cooldown checks between the approval
+    and `send` (the L1 rule).
+  - The graph compiler counts `write_message@*` and `brief@*` as writers and `verify@*` as their
+    checker (rule 8).
+  - A stage with no pass rule passes when its days run out.
+  - "Too little data" extends a stage once, and only when the stage ran out (a kill rule still kills).
+  - A rule naming an unknown metric fails closed.
+  - Diagnosis thresholds are in `lifecycle.json`. The cold-email reply benchmark (3%) is assumed.
+  - Asset kinds in the config are the `assets` table's kinds (the draft schema's `list` kind dropped).
+- **Findings:**
+  - The footer's opt-out wording ("reply 'no thanks'") fails the UK pack's opt-out check: Archie's call.
+  - Payments aren't linked to v4 opportunities yet: needed before `distribute`.
+- **Not done:** the compiled graph isn't hosted in the Workers runtime yet. That needs a draft card for
+  opportunity approvals and batch waits that sleep and resume. Archie chooses between building it next
+  and running the first 50 sends on the hand-built fallback.
