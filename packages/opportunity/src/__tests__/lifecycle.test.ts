@@ -15,6 +15,7 @@ import { openSqliteStorage } from "@ae/storage/sqlite";
 import { beforeEach, describe, expect, it } from "vitest";
 import { compileOpportunity, type OpportunityCompileResult } from "../compile-config.ts";
 import {
+  applyTransition,
   type DiagnosisInputs,
   decide,
   diagnoseFailure,
@@ -23,6 +24,7 @@ import {
 } from "../lifecycle.ts";
 import type { Metrics } from "../metrics.ts";
 import { proposeOpportunity } from "../register.ts";
+import { SALES_UNLINKED } from "../sales-link.ts";
 
 /** v4 Phase 4 gate check 2: the lifecycle state machine (PLAN.md §5.4). */
 const t = loadLifecycleConfig();
@@ -88,6 +90,10 @@ beforeEach(async () => {
   c = compiled.config as OpportunityConfig;
 });
 
+/** For pure-decision tests of other rules only; storage never answers "linked" until linking is built. */
+const LINKED = { linked: true, why: "" };
+const UNLINKED = { linked: false, why: SALES_UNLINKED };
+
 describe("decide (pure)", () => {
   it("passes the smoke test on its exit rule; the next stage starts", () => {
     const tr = decide({
@@ -96,6 +102,7 @@ describe("decide (pure)", () => {
       metrics: base({ sends: 40, positive_replies: 2 }),
       diagnosis: diag(),
       blocked: {},
+      sales: LINKED,
     });
     expect(tr).toMatchObject({ kind: "advance", from: "smoke_test", to: "build_minimum" });
   });
@@ -107,6 +114,7 @@ describe("decide (pure)", () => {
       metrics: base({ sends: 60, positive_replies: 2, "breaker.tripped_count_7d": 2 }),
       diagnosis: diag(),
       blocked: {},
+      sales: LINKED,
     });
     expect(tr.kind).toBe("end");
     if (tr.kind !== "end") return;
@@ -121,6 +129,7 @@ describe("decide (pure)", () => {
       metrics: m,
       diagnosis: diag(),
       blocked: {},
+      sales: LINKED,
     });
     expect(first).toMatchObject({ kind: "extend", extra_cap_gbp: 12.5 });
     const second = decide({
@@ -129,6 +138,7 @@ describe("decide (pure)", () => {
       metrics: m,
       diagnosis: diag({ already_extended: true }),
       blocked: {},
+      sales: LINKED,
     });
     expect(second).toMatchObject({ kind: "end", result: "failed" });
   });
@@ -139,8 +149,50 @@ describe("decide (pure)", () => {
       metrics: base({ "stage.days": 14 }),
       diagnosis: diag(),
       blocked: compiled.blocked_stages,
+      sales: LINKED,
     });
     expect(tr).toMatchObject({ kind: "blocked", to: "distribute" });
+  });
+  it("sales not linked: distribute is blocked even with prices set, and serve never scales", () => {
+    for (const blocked of [{}, compiled.blocked_stages]) {
+      const tr = decide({
+        config: c,
+        stage: "build_minimum",
+        metrics: base({ "stage.days": 14 }),
+        diagnosis: diag(),
+        blocked,
+        sales: UNLINKED,
+      });
+      expect(tr).toMatchObject({ kind: "blocked", to: "distribute" });
+    }
+    const noPrices = decide({
+      config: c,
+      stage: "build_minimum",
+      metrics: base({ "stage.days": 14 }),
+      diagnosis: diag(),
+      blocked: {},
+      sales: UNLINKED,
+    });
+    expect(noPrices).toMatchObject({ why: SALES_UNLINKED });
+    const serve = decide({
+      config: c,
+      stage: "serve",
+      metrics: base({ paid: 3, margin_per_gbp: 2 }),
+      diagnosis: diag(),
+      blocked: {},
+      sales: UNLINKED,
+    });
+    expect(serve.kind).toBe("stay");
+    // Linked (the next phase), the same inputs advance.
+    const linked = decide({
+      config: c,
+      stage: "build_minimum",
+      metrics: base({ "stage.days": 14 }),
+      diagnosis: diag(),
+      blocked: {},
+      sales: LINKED,
+    });
+    expect(linked).toMatchObject({ kind: "advance", to: "distribute" });
   });
   it("serve scales on success.scale_when", () => {
     const tr = decide({
@@ -149,6 +201,7 @@ describe("decide (pure)", () => {
       metrics: base({ paid: 3, margin_per_gbp: 2 }),
       diagnosis: diag(),
       blocked: {},
+      sales: LINKED,
     });
     expect(tr).toMatchObject({ kind: "advance", to: "scale" });
   });
@@ -161,6 +214,7 @@ describe("decide (pure)", () => {
       metrics: m,
       diagnosis: diag(),
       blocked: {},
+      sales: LINKED,
     });
     expect(tr).toMatchObject({ kind: "error" });
   });
@@ -259,6 +313,65 @@ describe("lifecycle on storage", () => {
     expect(
       (await storage.portfolio.assets.forOpportunity(c.opportunity_id)).map((a) => a.kind),
     ).toEqual(["domain", "eval_set", "template"]);
+  });
+  it("hard precondition: no opportunity enters distribute until its sales are linked", async () => {
+    // Prices set (so nothing else blocks it), build_minimum ran its days out: still blocked.
+    const priced = await compileWith((x) => {
+      x.arms.price = [
+        { arm: "P1", monthly_gbp: 49, assumed: false },
+        { arm: "P2", monthly_gbp: 99, assumed: false },
+      ];
+      x.route.offer.setup_gbp = 0;
+    });
+    const pc = priced.config as OpportunityConfig;
+    const now = new Date("2027-01-01T00:00:00Z");
+    await startLifecycle(storage, pc, now);
+    await storage.portfolio.stages.exit({
+      ...(await storage.portfolio.stages.list(pc.opportunity_id, 1))[0],
+      exited_at: now.toISOString(),
+      spent_gbp: 0,
+      exit_result: "passed",
+      evidence: null,
+    } as never);
+    await storage.portfolio.stages.enter({
+      opportunity_id: pc.opportunity_id,
+      version: 1,
+      stage: "build_minimum",
+      entered_at: new Date(now.getTime() + 1).toISOString(),
+      cap_gbp: pc.stages.build_minimum.cap_gbp,
+    });
+    await storage.portfolio.opportunities.setStage(pc.opportunity_id, 1, "build_minimum");
+    const later = new Date(now.getTime() + 30 * 86_400_000);
+    // Even a caller that passes no blocked stages at all can't get past it.
+    const tr = await lifecycleTick(storage, {
+      config: pc,
+      now: later,
+      blocked: {},
+      problem_evidence: 0.5,
+    });
+    expect(tr).toMatchObject({ kind: "blocked", to: "distribute", why: SALES_UNLINKED });
+    expect((await storage.portfolio.opportunities.get(pc.opportunity_id, 1))?.stage).toBe(
+      "build_minimum",
+    );
+    // A forged "advance" handed straight to the write path is refused there, from storage.
+    for (const to of ["distribute", "serve", "scale"] as const)
+      await expect(
+        applyTransition(storage, {
+          config: pc,
+          stage: "build_minimum",
+          transition: { kind: "advance", from: "build_minimum", to, rule: "forged" },
+          metrics: base(),
+          diagnosisInputs: diag(),
+          now: later,
+          synthetic: true,
+        }),
+      ).rejects.toThrow(/sales aren't linked/);
+    expect((await storage.portfolio.opportunities.get(pc.opportunity_id, 1))?.stage).toBe(
+      "build_minimum",
+    );
+    expect((await storage.portfolio.stages.list(pc.opportunity_id, 1)).map((x) => x.stage)).toEqual(
+      ["smoke_test", "build_minimum"],
+    );
   });
   it("kills on a kill rule after diagnosing; the diagnosis and assets are written", async () => {
     const now = new Date("2027-01-01T00:00:00Z");

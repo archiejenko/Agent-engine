@@ -10,6 +10,7 @@ import {
 import { canonicalJson, compile, type NodeLibrary, sha256Hex } from "@ae/graph";
 import { ExprError, names, parseExpr } from "./expr.ts";
 import { isKnownMetric } from "./metrics.ts";
+import { SALES_UNLINKED, type SalesLink } from "./sales-link.ts";
 
 /**
  * The opportunity compiler (v4 Phase 4, PLAN.md §4). Config → GraphSpec, built from its route's and
@@ -41,6 +42,7 @@ export interface ConfigError {
     | "tools"
     | "unsigned"
     | "prices"
+    | "sales_unlinked"
     | `graph:${string}`;
   path: string;
   message: string;
@@ -59,8 +61,13 @@ export interface CompileOpportunityOptions {
   /** "dry_run" compiles anything valid; "live" also needs a signature for this exact config. */
   purpose: "dry_run" | "live";
   signature?: Signature | null;
-  /** The stage the graph is compiled for (prices are needed from `distribute` on). */
+  /** The stage the graph is compiled for (prices and linked sales are needed from `distribute` on). */
   stage?: StageName;
+  /**
+   * The answer of `salesLinkage(storage, …)` for this opportunity. Missing means not linked: no
+   * opportunity enters `distribute` until its sales are linked (Archie's hard precondition).
+   */
+  sales?: SalesLink;
 }
 
 export interface OpportunityCompileResult {
@@ -186,6 +193,14 @@ export async function compileOpportunity(
   const stage = o.stage ?? "smoke_test";
   if (blocked[stage])
     errors.push({ rule: "prices", path: "arms.price", message: `${stage}: ${blocked[stage]}` });
+  // Sales linked: a hard precondition for distribute and every stage after it.
+  const sales = o.sales ?? { linked: false, why: SALES_UNLINKED };
+  if (!sales.linked) {
+    for (const s of ["distribute", "serve"] as const)
+      blocked[s] = blocked[s] ? `${blocked[s]}; ${sales.why}` : sales.why;
+    if (stage === "distribute" || stage === "serve")
+      errors.push({ rule: "sales_unlinked", path: "stage", message: `${stage}: ${sales.why}` });
+  }
 
   if (o.purpose === "live") {
     if (!o.signature)

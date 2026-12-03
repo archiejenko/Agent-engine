@@ -144,7 +144,31 @@ describe("the compiler refuses bad configs (gate check 1)", () => {
     const r = await compileOpportunity(set, opts({ stage: "distribute" }));
     expect(r.errors.map((e) => e.message).join()).toMatch(/P2/);
     set.arms.price[1].assumed = false;
-    expect((await compileOpportunity(set, opts({ stage: "distribute" }))).ok).toBe(true);
+    // Prices set: the only thing left is Archie's hard precondition, linked sales.
+    const priced = await compileOpportunity(set, opts({ stage: "distribute" }));
+    expect(priced.errors.map((e) => e.rule)).toEqual(["sales_unlinked"]);
+    expect((await compileOpportunity(set, opts({ stage: "smoke_test" }))).ok).toBe(true);
+  });
+  it("sales not linked blocks distribute and serve, with or without prices; linked, it compiles", async () => {
+    const r = await compileOpportunity(cfg(), opts({ stage: "smoke_test" }));
+    expect(r.blocked_stages.distribute).toMatch(/sales aren't linked/);
+    expect(r.blocked_stages.serve).toMatch(/sales aren't linked/);
+    for (const stage of ["distribute", "serve"] as const)
+      expect(
+        (await compileOpportunity(cfg(), opts({ stage }))).errors.map((e) => e.rule),
+      ).toContain("sales_unlinked");
+    const set = cfg();
+    set.arms.price = [
+      { arm: "P1", monthly_gbp: 49, assumed: false },
+      { arm: "P2", monthly_gbp: 99, assumed: false },
+    ];
+    set.route.offer.setup_gbp = 0;
+    const linked = await compileOpportunity(
+      set,
+      opts({ stage: "distribute", sales: { linked: true, why: "" } }),
+    );
+    expect(linked.ok).toBe(true);
+    expect(linked.blocked_stages).toEqual({});
   });
   it("an unsigned config is refused for live work; a signature for another version doesn't count", async () => {
     await refused(() => {}, "unsigned", opts({ purpose: "live" }));

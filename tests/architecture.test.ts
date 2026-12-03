@@ -252,6 +252,8 @@ describe("CODEOWNERS covers the safety layer (rule 14)", () => {
       "/packages/nodes/src/graph-bindings.ts",
       "/packages/opportunity/src/compile-config.ts",
       "/packages/opportunity/src/expr.ts",
+      "/packages/opportunity/src/sales-link.ts",
+      "/packages/opportunity/src/lifecycle.ts",
       "/packages/config/src/lifecycle.json",
       "/packages/nodes/src/types.ts",
       "/packages/nodes/src/registry.ts",

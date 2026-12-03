@@ -5,6 +5,7 @@ import type { Storage } from "@ae/storage";
 import type { StageName } from "./compile-config.ts";
 import { ExprError, holds } from "./expr.ts";
 import type { Metrics } from "./metrics.ts";
+import { NEEDS_SALES_LINK, type SalesLink, salesLinkage } from "./sales-link.ts";
 
 /**
  * The opportunity lifecycle (v4 Phase 4, PLAN.md §5.4). Deterministic: no model, all maths in code.
@@ -135,6 +136,8 @@ export function decide(o: {
   metrics: Metrics;
   diagnosis: DiagnosisInputs;
   blocked: Partial<Record<StageName, string>>;
+  /** Whether this opportunity's sales are linked (`salesLinkage`); no stage from distribute on without it. */
+  sales: SalesLink;
   thresholds?: LifecycleConfig;
 }): Transition {
   const { config: c, stage, metrics: m } = o;
@@ -158,14 +161,17 @@ export function decide(o: {
     for (const r of c.kill_rules)
       if (holds(r, metrics)) return ending(/^breaker\./.test(r) ? "breaker" : "killed", r);
     if (stage === "serve" && holds(c.success.scale_when, metrics))
-      return { kind: "advance", from: stage, to: "scale", rule: c.success.scale_when };
-    if (s.exit?.pass && holds(s.exit.pass, metrics)) return advance(stage, s.exit.pass, o.blocked);
+      return o.sales.linked
+        ? { kind: "advance", from: stage, to: "scale", rule: c.success.scale_when }
+        : { kind: "stay", reason: `scale: ${o.sales.why}` };
+    if (s.exit?.pass && holds(s.exit.pass, metrics))
+      return advance(stage, s.exit.pass, o.blocked, o.sales);
     if (s.exit?.fail && holds(s.exit.fail, metrics)) return ending("failed", s.exit.fail);
     if (Number(m["stage.spent_gbp"]) >= s.cap_gbp) return ending("failed", "stage cap spent");
     if (s.max_days !== undefined && Number(m["stage.days"]) >= s.max_days)
       return s.exit?.pass
         ? ending("failed", `max_days ${s.max_days} passed`)
-        : advance(stage, `max_days ${s.max_days} passed (no pass rule)`, o.blocked);
+        : advance(stage, `max_days ${s.max_days} passed (no pass rule)`, o.blocked, o.sales);
     return { kind: "stay", reason: "no exit or kill rule holds" };
   } catch (e) {
     if (e instanceof ExprError) return { kind: "error", reason: e.message };
@@ -177,9 +183,12 @@ function advance(
   from: StageName,
   rule: string,
   blocked: Partial<Record<StageName, string>>,
+  sales: SalesLink,
 ): Transition {
   const to = NEXT[from];
   if (to !== "scale" && blocked[to]) return { kind: "blocked", from, to, why: blocked[to] };
+  if (to !== "scale" && !sales.linked && (NEEDS_SALES_LINK as readonly string[]).includes(to))
+    return { kind: "blocked", from, to, why: sales.why };
   return { kind: "advance", from, to, rule };
 }
 
@@ -309,6 +318,11 @@ export async function applyTransition(
 ): Promise<void> {
   const { config: c, transition: t } = o;
   if (t.kind === "stay" || t.kind === "blocked" || t.kind === "error") return;
+  // The hard precondition, checked here at the write, from storage, whatever the caller decided.
+  if (t.kind === "advance" && (NEEDS_SALES_LINK as readonly string[]).includes(t.to)) {
+    const sales = await salesLinkage(storage, c.opportunity_id, c.version);
+    if (!sales.linked) throw new Error(`${c.opportunity_id} can't enter ${t.to}: ${sales.why}`);
+  }
   const at = o.now.toISOString();
   const stages = await storage.portfolio.stages.list(c.opportunity_id, c.version);
   const visit = [...stages].reverse().find((x) => x.stage === o.stage && !x.exited_at);
@@ -441,6 +455,7 @@ export async function lifecycleTick(
     metrics,
     diagnosis: diagnosisInputs,
     blocked: o.blocked,
+    sales: await salesLinkage(storage, c.opportunity_id, c.version),
     ...(o.thresholds ? { thresholds: o.thresholds } : {}),
   });
   await applyTransition(storage, {

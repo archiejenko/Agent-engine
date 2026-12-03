@@ -1497,3 +1497,23 @@ Choices made while building:
 - **Not done:** the compiled graph isn't hosted in the Workers runtime yet. That needs a draft card for
   opportunity approvals and batch waits that sleep and resume. Archie chooses between building it next
   and running the first 50 sends on the hand-built fallback.
+
+
+## 2026-12-03 — Phase 4 approved: footer wording, sales-linked precondition, Phase 4b next
+
+- **Footer (Archie):** `infra.json` → `sender.opt_out_text` and `smartlead.json` →
+  `unsubscribe_text` now say: If you'd rather not hear from me again, just reply "stop" or "no thanks"
+  and we won't contact you again.
+  - The UK pack is unchanged. A test proves both texts pass `uk.opt_out` with the real composed email.
+  - **One punctuation change from Archie's wording:** double quotes around "stop" instead of single.
+    The pack's pattern is `reply "stop"`, and the single-quoted `reply 'stop'` doesn't match it.
+- **Sales linked before `distribute` (Archie, hard precondition):**
+  - `salesLinkage()` in `packages/opportunity/src/sales-link.ts` answers "not linked" for every
+    opportunity until the linking is built (the phase after 4b).
+  - The compiler refuses `distribute` and `serve` (rule `sales_unlinked`). `decide` returns `blocked`
+    (or stays, for `serve → scale`).
+  - `applyTransition` checks storage itself and throws on any move into distribute, serve or scale, so
+    no caller can skip it. Added to CODEOWNERS and the read-only list, with `lifecycle.ts`.
+- **Next:** Phase 4b, the opportunity draft card plus Workers hosting for compiled graphs, so the first
+  50 real sends run through the compiled graph (Archie chose option a).
+

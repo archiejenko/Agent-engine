@@ -50,11 +50,6 @@ describe("compiled opportunity #1: 50-touch dry-run smoke test", () => {
     cfg.sender.from_email = "hello@sender.example";
     cfg.sender.legal.company_number = "12345678";
     cfg.sender.legal.registered_office = "1 Test Street, Manchester";
-    // The configured footer says "reply 'no thanks'", which the UK pack's opt-out patterns don't
-    // recognise (a gate finding for Archie: his copy or the pack, his call). The smoke test uses
-    // wording the pack accepts, so every other guardrail is exercised.
-    cfg.sender.opt_out_text =
-      'If you\'d rather not hear from me again, reply "stop" or "no thanks" and I won\'t contact you again.';
     let clock = Date.now();
     const tools = new ToolRegistry(storage, cfg, () => {
       clock += 5000; // send_email's courtesy rate limit: a real run spreads touches over the day

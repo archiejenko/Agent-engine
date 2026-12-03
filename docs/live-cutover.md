@@ -185,11 +185,12 @@ Keys and accounts
       `packages/config/src/opportunity-1.json` (they're `null` now, which blocks `distribute` only), then
       sign it on its one card (Needs you → "Sign opportunity…"). A changed config is a new version and a
       new card.
-  11. **The email footer's opt-out wording** (found at the Phase 4 gate): `infra.json` → `sender.opt_out_text`
-      says "reply 'no thanks'", which the UK compliance pack's opt-out check doesn't recognise, so the
-      compiled path blocks every send. Either add "opt out", "unsubscribe" or "reply stop" to the copy, or
-      approve adding your phrase to the pack (`market-packs.json` → `uk.opt_out`). Same for
-      `smartlead.json` → `unsubscribe_text`.
+  11. ~~**The email footer's opt-out wording**~~ **Settled 2026-12-03 (Archie):** the footer and
+      Smartlead's `unsubscribe_text` now say "…just reply "stop" or "no thanks" and we won't contact you
+      again." Both pass the unchanged UK pack (`packages/nodes/src/__tests__/footer.test.ts`).
+  12. **Sales linked to the opportunity** (Archie's hard precondition): no opportunity can enter
+      `distribute` until its payments are linked to it. Built in the phase after 4b; nothing for you to
+      do until then, and the smoke test isn't affected.
 - [ ] A sending domain you own (e.g. mail.ejtech.co.uk) with SPF, DKIM and DMARC (covered by the item above)
 - [ ] Email provider account + API key: **Smartlead** → `SMARTLEAD_API_KEY` in Controls → Keys, and the
   webhook signing secret → `SMARTLEAD_WEBHOOK_SECRET`. The real `EmailSender` adapter is integrations

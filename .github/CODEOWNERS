@@ -57,6 +57,8 @@
 /packages/nodes/src/graph-bindings.ts       @archiejenko
 /packages/opportunity/src/compile-config.ts @archiejenko
 /packages/opportunity/src/expr.ts           @archiejenko
+/packages/opportunity/src/sales-link.ts     @archiejenko
+/packages/opportunity/src/lifecycle.ts      @archiejenko
 /packages/config/src/lifecycle.json         @archiejenko
 
 # Eval harness and its holdout cases

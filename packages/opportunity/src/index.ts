@@ -13,4 +13,5 @@ export * from "./metrics.ts";
 export * from "./queue.ts";
 export * from "./register.ts";
 export * from "./runner.ts";
+export * from "./sales-link.ts";
 export * from "./signals.ts";
