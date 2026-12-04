@@ -1548,3 +1548,17 @@ Choices made while building:
      minute and retries (at most 60 times). The service's tool registry also runs on the service
      clock.
 
+
+## 2026-12-04 — UK opt-out rule normalises quote marks; footer wording (Archie, Phase 4b approval)
+
+- **What:** `uk.opt_out` is now version 2 (an approved pack change). Before matching, it turns straight
+  and curly, single and double quote marks (and their low and reversed forms) into one mark, in both the
+  email and the patterns. The patterns themselves are unchanged. The footer and Smartlead's unsubscribe
+  text now read "If you'd rather not hear from me again, just reply 'stop' or 'no thanks' and I won't
+  contact you again."
+- **Why:** Archie's wording uses single quotes; the rule only knew `reply "stop"`.
+- **Choices:** the change is a rule parameter (`normalise_quotes: true`), so the US pack's opt-out rule
+  is untouched. The pack reference stays `uk@1`, so opportunity #1's config and its fingerprint don't
+  change; the rule's own version (2) and `effective_from` (2026-12-04) record the change.
+- **Tests:** `packages/nodes/src/__tests__/footer.test.ts`: the footer passes with "stop", 'stop',
+  “stop” and ‘stop’; the rule still refuses an email with no opt-out wording.

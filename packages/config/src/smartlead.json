@@ -9,7 +9,7 @@
     "track_settings": ["DONT_TRACK_EMAIL_OPEN", "DONT_TRACK_LINK_CLICK"],
     "stop_lead_settings": "REPLY_TO_AN_EMAIL",
     "send_as_plain_text": true,
-    "unsubscribe_text": "If you'd rather not hear from me again, just reply \"stop\" or \"no thanks\" and we won't contact you again."
+    "unsubscribe_text": "If you'd rather not hear from me again, just reply 'stop' or 'no thanks' and I won't contact you again."
   },
   "webhook": {
     "events": ["EMAIL_SENT", "EMAIL_REPLY", "EMAIL_BOUNCE", "LEAD_UNSUBSCRIBED"],

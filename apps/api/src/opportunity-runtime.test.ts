@@ -169,7 +169,9 @@ describe("v4 Phase 4b: compiled opportunity graphs on the graph_run workflow", (
       opportunity: { opportunity_id: string; config_hash: string };
     };
     expect(ctx.email.to).toBe("info@hosted1.example");
-    expect(ctx.email.body).toContain('just reply "stop" or "no thanks"');
+    expect(ctx.email.body).toContain(
+      "just reply 'stop' or 'no thanks' and I won't contact you again",
+    );
     expect(ctx.comply).toEqual({ allow: true, pack: "uk@1" });
     expect(ctx.opportunity.opportunity_id).toBe("opp_uk_gm_website_retainer_email");
     expect(JSON.stringify(card.context)).not.toMatch(/holdout/); // rule 22
@@ -240,7 +242,9 @@ describe("v4 Phase 4b: compiled opportunity graphs on the graph_run workflow", (
     expect((await state(h.storage, t.task_id)).status).toBe("done");
     expect(h.email.sent).toHaveLength(1);
     expect(h.email.sent[0]?.body).toContain("Shall I send a sample?");
-    expect(h.email.sent[0]?.body).toContain('just reply "stop" or "no thanks"');
+    expect(h.email.sent[0]?.body).toContain(
+      "just reply 'stop' or 'no thanks' and I won't contact you again",
+    );
     expect(await h.storage.examples.list("sme_outreach", "draft", 10)).toHaveLength(1);
   });
 

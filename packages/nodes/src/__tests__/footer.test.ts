@@ -10,16 +10,29 @@ import { composeEmail } from "@ae/infra";
 import { describe, expect, it } from "vitest";
 
 /**
- * Archie's Phase 4 approval, item 1: the email footer and the Smartlead unsubscribe text both say
- * "…just reply "stop" or "no thanks" and we won't contact you again.", and both pass the UK pack's
- * opt-out rule, with the pack itself left exactly as it was.
+ * Archie's Phase 4b approval: the UK pack's opt-out rule normalises quote marks before matching
+ * (uk.opt_out v2, an approved pack change), and the email footer and the Smartlead unsubscribe text both
+ * say "…just reply 'stop' or 'no thanks' and I won't contact you again.".
  */
 const WORDING =
-  'If you\'d rather not hear from me again, just reply "stop" or "no thanks" and we won\'t contact you again.';
+  "If you'd rather not hear from me again, just reply 'stop' or 'no thanks' and I won't contact you again.";
 
-describe("email footer opt-out wording (Archie, Phase 4 approval)", () => {
-  it("the UK pack's opt-out patterns are unchanged", () => {
+/** An email that passes every other UK rule, with `line` as its only opt-out wording. */
+function ukEmailWith(line: string) {
+  const g = good("UK");
+  return comply({
+    ...g,
+    message: {
+      ...g.message,
+      body: `Hello. This is a commercial message.\n\n${line}\n\n${g.sender.legal_line}`,
+    },
+  });
+}
+
+describe("email footer opt-out wording (Archie, Phase 4b approval)", () => {
+  it("uk.opt_out v2: the patterns are unchanged and quote normalisation is the only change", () => {
     const rule = loadMarketPacksConfig().rules.find((r) => r.rule_id === "uk.opt_out");
+    expect(rule?.version).toBe(2);
     expect(rule?.params).toEqual({
       patterns: [
         "unsubscribe",
@@ -29,7 +42,37 @@ describe("email footer opt-out wording (Archie, Phase 4 approval)", () => {
         "reply stop",
         'reply "stop"',
       ],
+      normalise_quotes: true,
     });
+    // The US pack is untouched.
+    const us = loadMarketPacksConfig().rules.find((r) => r.rule_id === "us.opt_out");
+    expect(us?.version).toBe(1);
+    expect(us?.params.normalise_quotes).toBeUndefined();
+  });
+
+  it.each([
+    ["straight double", '"stop"'],
+    ["straight single", "'stop'"],
+    ["curly double", "\u201Cstop\u201D"],
+    ["curly single", "\u2018stop\u2019"],
+  ])("the footer passes the UK opt-out rule with %s quotes (%s)", (_name, quoted) => {
+    const line = WORDING.replace("'stop'", quoted);
+    expect(line).toContain(quoted);
+    const r = ukEmailWith(line);
+    expect(r.results.find((x) => x.rule_id === "uk.opt_out")?.ok).toBe(true);
+    expect(r.allow).toBe(true);
+  });
+
+  it("the UK opt-out rule still refuses a footer with no opt-out wording", () => {
+    for (const line of [
+      "Thanks for reading, and have a good week.",
+      "Reply 'yes' if you'd like to hear more.",
+      "\u201CStopping by\u201D was the old name of our newsletter.",
+    ]) {
+      const r = ukEmailWith(line);
+      expect(r.blocked_by).toEqual(["uk.opt_out"]);
+      expect(r.results.find((x) => x.rule_id === "uk.opt_out")?.reason).toBe("no way to opt out");
+    }
   });
 
   it("the footer and the Smartlead text carry Archie's wording", () => {

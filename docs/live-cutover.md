@@ -185,9 +185,11 @@ Keys and accounts
       `packages/config/src/opportunity-1.json` (they're `null` now, which blocks `distribute` only), then
       sign it on its one card (Needs you → "Sign opportunity…"). A changed config is a new version and a
       new card.
-  11. ~~**The email footer's opt-out wording**~~ **Settled 2026-12-03 (Archie):** the footer and
-      Smartlead's `unsubscribe_text` now say "…just reply "stop" or "no thanks" and we won't contact you
-      again." Both pass the unchanged UK pack (`packages/nodes/src/__tests__/footer.test.ts`).
+  11. ~~**The email footer's opt-out wording**~~ **Settled 2026-12-04 (Archie):** the footer and
+      Smartlead's `unsubscribe_text` now say "…just reply 'stop' or 'no thanks' and I won't contact you
+      again." The UK pack's opt-out rule (`uk.opt_out` v2) treats straight and curly, single and double
+      quotes as the same (`packages/nodes/src/__tests__/footer.test.ts`). **Copy the new text into
+      Smartlead's unsubscribe setting** if you set it up before this change.
   12. **Sales linked to the opportunity** (Archie's hard precondition): no opportunity can enter
       `distribute` until its payments are linked to it. Built in the phase after 4b; nothing for you to
       do until then, and the smoke test isn't affected.
