@@ -24,6 +24,7 @@ const opp = (id: string, o: Partial<PortfolioInput> = {}): PortfolioInput => ({
   parent_opportunity_id: null,
   sends: 0,
   paid: 0,
+  revenue_gbp: 0,
   margin_gbp: 0,
   acquisition_gbp: 0,
   serve_gbp_per_month: null,

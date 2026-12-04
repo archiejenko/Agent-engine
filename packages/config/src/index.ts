@@ -1181,22 +1181,30 @@ export const AllocatorConfig = z.strictObject({
         explore: z.number().min(0).max(1),
       })
       .refine((b) => Math.abs(b.exploit + b.adjacent + b.explore - 1) < 1e-9, "shares sum to 1"),
+    _moot: z.string().min(1).optional(),
     max_share: z.number().gt(0).max(1),
     stage_floor_gbp: z.number().min(0),
     weekly_total_gbp: z.number().min(0),
     assumed: z.boolean(),
-    applied_after_paid_opportunities: z.number().int().min(1),
+    /** Archie (2026-12-04): advice only until at least two real opportunities have real revenue. */
+    applied_after_revenue_opportunities: z.number().int().min(2),
   }),
   autonomy: z.strictObject({
     _why: z.string().min(1),
     climbing_nodes: z.array(z.string().min(1)).min(1),
     start_rung: z.enum(["R0", "D1"]),
+    // Archie's lock on the middle rung (2026-12-04), enforced here so the config can only tighten it:
+    // ≥ 50 real sends, ≤ 10% of his approvals edited, and zero comply, verify or complaint breaches.
     promote_s2: z.strictObject({
-      min_drafts: z.number().int().min(1),
-      verifier_pass_min: z.number().min(0).max(1),
+      min_real_sends: z.number().int().min(50),
+      edit_rate_max: z.number().min(0).max(0.1),
       approve_without_edit_min: z.number().min(0).max(1),
-      max_draft_blocks: z.number().int().min(0),
+      max_comply_blocks: z.literal(0),
+      max_verify_failures: z.literal(0),
+      max_complaints: z.literal(0),
     }),
+    /** After-the-fact review at S2: this share of sends (seeded by touch) goes on a sample card. */
+    spot_check: z.strictObject({ share: z.number().min(0.2).max(1) }),
     promote_v3: z.strictObject({
       min_sends: z.number().int().min(1),
       bounce_max: z.number().min(0).max(1),

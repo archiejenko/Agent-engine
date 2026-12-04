@@ -19,7 +19,9 @@ import {
 import type { RunStore, Storage, StoredRunLog, StoredTask } from "@ae/storage";
 import { K, queuePaused } from "./controls.ts";
 import { legacyBindings } from "./graph-legacy.ts";
+import { isOfferReplyTask } from "./offer-reply.ts";
 import type { PlaybookRunner } from "./runner.ts";
+import { autonomousSend } from "./spot-check.ts";
 import type { WorkflowDef, WorkflowPort, WorkflowStep } from "./workflow.ts";
 
 /**
@@ -732,6 +734,50 @@ async function approveOpportunityDraft(
       string,
       unknown
     >;
+  // Archie's lock (2026-12-04): only once the ladder has the send node at S2 or above does a draft skip
+  // the card, and only one that comply allowed and the checker passed, on a live run, not a holdout
+  // touch or an interested reply. It's recorded as sent without review (never as Archie's approval),
+  // and a seeded 20% go on a Sample review card after they're sent (spot-check.ts).
+  const auto = await step.do(`autonomy:${key}`, async () => {
+    const v = await runValues();
+    const fresh = (await d.storage.tasks.get(task.task_id)) as StoredTask;
+    const a = await autonomousSend(d.storage, {
+      mode: d.mode ?? "live",
+      offerReply: isOfferReplyTask(fresh),
+      touch: (v.touch ?? null) as Parameters<typeof autonomousSend>[1]["touch"],
+      comply_report: v.comply_report as { allow?: boolean } | null,
+      verify_report: v.verify_report as { passed?: boolean } | null,
+    });
+    if (!a) return null;
+    await d.storage.tasks.update(task.task_id, {
+      state: {
+        ...(fresh.state as GraphTaskState),
+        opportunity_review: {
+          draft: ctx.inputs.draft ?? null,
+          comply_report: v.comply_report ?? null,
+          verify_report: v.verify_report ?? null,
+          company_brief: v.company_brief ?? null,
+          recipient: v.recipient ?? null,
+          touch: v.touch ?? null,
+          autonomy: { ...a, at: new Date().toISOString() },
+        },
+      },
+    });
+    return a;
+  });
+  if (auto) {
+    const sent = await step.do(
+      `auto:${key}`,
+      async (): Promise<NodeOutcome> =>
+        host.decideDraft(task, { ...(await runValues()), ...ctx.inputs }, "approve", null),
+    );
+    if (sent.status === "done")
+      await step.do(`post:${key}`, async () => {
+        await persist(ctx, sent.writes, 0);
+        return true;
+      });
+    return sent;
+  }
   const item = await step.do(`ask:${key}`, async () => {
     const v = await runValues();
     const it = { draft: ctx.inputs.draft ?? null };

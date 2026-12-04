@@ -1,17 +1,24 @@
 import { type AllocatorConfig, loadAllocatorConfig } from "@ae/config";
 import type { OpportunityConfig } from "@ae/contracts";
 import type { Rung, Storage, StoredTask } from "@ae/storage";
+import { SAMPLE_CARD_TYPE, SAMPLE_OK, SAMPLE_PROBLEM } from "./spot-check.ts";
 
 /**
  * v4 Phase 5 (PLAN.md §5.5): the autonomy ladder, one rung per node per opportunity (never per run).
  * R0 research only · D1 draft (every draft to Archie) · S2 send sample · V3 volume.
  * - Only nodes with external effects climb (`climbing_nodes`); every other node stays at R0.
- * - D1 → S2 is automatic; S2 → V3 is ONLY a gate card for Archie (rule 14), never a move by itself.
+ * - D1 → S2 is automatic, but locked until Archie's terms (2026-12-04): ≥ 50 real sends, ≤ 10% of his
+ *   approvals edited, zero comply, verify and complaint breaches. Promotion evidence is REAL only: it never
+ *   counts synthetic, dry-run, sandbox or holdout sends, whatever the opportunity.
+ * - At S2 a send doesn't wait for the Email draft card; a seeded 20% go on a Sample review card after
+ *   they're sent (spot-check.ts), and those answers feed demotion and V3.
+ * - S2 → V3 is ONLY a gate card for Archie (rule 14), never a move by itself.
  * - Demotion is automatic and immediate, on the tick that sees the breach.
  * - Nothing climbs past the opportunity's `autonomy_ceiling`.
  * Evidence is the outcome ledgers and the checker's reports (rule 12 lets Archie's approve/edit/reject
- * judge copy, which is what D1 → S2 measures). Synthetic rows count only inside a synthetic opportunity:
- * a real node is never promoted or demoted on simulated data (rule 10). Pure step + a ledger reader.
+ * judge copy, which is what D1 → S2 measures). Demotion evidence counts synthetic rows only inside a
+ * synthetic opportunity, so a real node is never demoted on simulated data (rule 10); promotion evidence
+ * never counts them at all. Pure step + a ledger reader.
  */
 export const RUNGS: Rung[] = ["R0", "D1", "S2", "V3"];
 const CEILING: Record<OpportunityConfig["autonomy_ceiling"], Rung> = {
@@ -27,22 +34,47 @@ const idx = (r: Rung) => RUNGS.indexOf(r);
 export interface LadderEvidence {
   drafts: number;
   verifier_passed: number;
+  /** Drafts the fact checker failed. */
+  verify_failures: number;
   /** Checker results of the most recent drafts, newest last. */
   recent_verifier: boolean[];
+  /** Archie's answers on the Email draft card (approve, edit or reject). */
   decided: number;
   approved_without_edit: number;
+  /** Archie's approvals (approve or edit) and, of those, the ones he edited. */
+  approvals: number;
+  edits: number;
   /** Drafts the comply node blocked (a guardrail block caused by the draft). */
   draft_blocks: number;
   sends: number;
   bounces: number;
   complaints: number;
   positives: number;
-  /** After-the-fact sample review at S2/V3 (not built yet: 0 reviewed means no evidence). */
+  /** After-the-fact Sample review cards Archie answered (defaulted ones don't count), and passed. */
   sample_reviewed: number;
   sample_approved: number;
   /** Compliance blocks traced to this node since it reached its current rung. */
   compliance_blocks: number;
 }
+
+export const NO_EVIDENCE: LadderEvidence = {
+  drafts: 0,
+  verifier_passed: 0,
+  verify_failures: 0,
+  recent_verifier: [],
+  decided: 0,
+  approved_without_edit: 0,
+  approvals: 0,
+  edits: 0,
+  draft_blocks: 0,
+  sends: 0,
+  bounces: 0,
+  complaints: 0,
+  positives: 0,
+  sample_reviewed: 0,
+  sample_approved: 0,
+  compliance_blocks: 0,
+};
 
 export type LadderMove =
   | { kind: "stay"; reason: string }
@@ -58,7 +90,10 @@ export function ladderStep(
     node_id: string;
     rung: Rung;
     ceiling: Rung;
+    /** Demotion evidence (synthetic rows count only inside a synthetic opportunity). */
     evidence: LadderEvidence;
+    /** Promotion evidence: real sends only (never synthetic, dry-run, sandbox or holdout). */
+    promotion: LadderEvidence;
     /** Days the node has met the S2 → V3 rules continuously (from its rung history). */
     days_meeting_v3: number;
   },
@@ -66,6 +101,7 @@ export function ladderStep(
 ): LadderMove {
   const a = cfg.autonomy;
   const e = o.evidence;
+  const p = o.promotion;
   if (!a.climbing_nodes.includes(o.node_id.replace(/@\d+$/, "")))
     return o.rung === "R0"
       ? { kind: "stay", reason: "research nodes stay at R0" }
@@ -113,32 +149,38 @@ export function ladderStep(
   if (o.rung === "R0" && idx(o.ceiling) >= idx("D1"))
     return { kind: "promote", to: "D1", reason: "drafts are allowed: every draft goes to Archie" };
   if (o.rung === "D1" && idx(o.ceiling) >= idx("S2")) {
-    const p = a.promote_s2;
+    // Archie's lock on the middle rung, on real evidence only.
+    const r = a.promote_s2;
     const missing: string[] = [];
-    if (e.drafts < p.min_drafts) missing.push(`${e.drafts}/${p.min_drafts} drafts`);
-    if (rate(e.verifier_passed, e.drafts) < p.verifier_pass_min)
-      missing.push(`verifier pass below ${p.verifier_pass_min * 100}%`);
-    if (rate(e.approved_without_edit, e.decided) < p.approve_without_edit_min)
-      missing.push(`approve-without-edit below ${p.approve_without_edit_min * 100}%`);
-    if (e.draft_blocks > p.max_draft_blocks) missing.push(`${e.draft_blocks} guardrail block(s)`);
+    if (p.sends < r.min_real_sends) missing.push(`${p.sends}/${r.min_real_sends} real sends`);
+    if (p.approvals === 0 || rate(p.edits, p.approvals) > r.edit_rate_max)
+      missing.push(
+        `edit rate ${Math.round(rate(p.edits, p.approvals) * 100)}% of ${p.approvals} approvals (max ${r.edit_rate_max * 100}%)`,
+      );
+    if (p.decided === 0 || rate(p.approved_without_edit, p.decided) < r.approve_without_edit_min)
+      missing.push(`approve-without-edit below ${r.approve_without_edit_min * 100}%`);
+    if (p.draft_blocks > r.max_comply_blocks) missing.push(`${p.draft_blocks} comply block(s)`);
+    if (p.verify_failures > r.max_verify_failures)
+      missing.push(`${p.verify_failures} fact-check failure(s)`);
+    if (p.complaints > r.max_complaints) missing.push(`${p.complaints} complaint(s)`);
     return missing.length
-      ? { kind: "stay", reason: `D1 → S2 not yet: ${missing.join(", ")}` }
+      ? { kind: "stay", reason: `D1 → S2 locked: ${missing.join(", ")}` }
       : {
           kind: "promote",
           to: "S2",
-          reason: `${e.drafts} drafts, verifier ${Math.round(rate(e.verifier_passed, e.drafts) * 100)}%, approved without edit ${Math.round(rate(e.approved_without_edit, e.decided) * 100)}%, no guardrail blocks`,
+          reason: `${p.sends} real sends, ${p.edits}/${p.approvals} approvals edited, no comply, fact-check or complaint breaches`,
         };
   }
   if (o.rung === "S2" && idx(o.ceiling) >= idx("V3")) {
-    const p = a.promote_v3;
+    const r = a.promote_v3;
     const meets =
-      e.sends >= p.min_sends &&
-      rate(e.bounces, e.sends) < p.bounce_max &&
-      rate(e.complaints, e.sends) < p.complaint_max &&
-      e.sample_reviewed > 0 &&
-      rate(e.sample_approved, e.sample_reviewed) >= p.sample_approval_min &&
-      rate(e.positives, e.sends) >= p.positive_rate_min;
-    if (meets && o.days_meeting_v3 >= p.days_at_s2)
+      p.sends >= r.min_sends &&
+      rate(p.bounces, p.sends) < r.bounce_max &&
+      rate(p.complaints, p.sends) < r.complaint_max &&
+      p.sample_reviewed > 0 &&
+      rate(p.sample_approved, p.sample_reviewed) >= r.sample_approval_min &&
+      rate(p.positives, p.sends) >= r.positive_rate_min;
+    if (meets && o.days_meeting_v3 >= r.days_at_s2)
       return {
         kind: "ask_archie",
         to: "V3",
@@ -152,48 +194,73 @@ export function ladderStep(
   return { kind: "stay", reason: `at ${o.rung} (ceiling ${o.ceiling})` };
 }
 
-/** The evidence for one node of one opportunity, from the task states and ledgers. */
+/**
+ * The evidence for one node of one opportunity, from the task states and ledgers.
+ * - `promotion: true` (Archie, 2026-12-04): REAL sends only. A draft or send counts only if its task is
+ *   not synthetic, its graph run is live (never sandbox or probe), and its touch is not synthetic, dry-run
+ *   or holdout. Fails closed: a draft with no touch or no run, or a send with no live task, doesn't count.
+ * - otherwise (demotion): synthetic rows count only inside a synthetic opportunity; holdout and dry-run
+ *   sends don't count towards rates.
+ * Interested-reply drafts (offer replies) are replies, not the send node's work, so they never count.
+ */
 export async function ladderEvidence(
   storage: Storage,
   c: Pick<OpportunityConfig, "opportunity_id">,
-  o: { since?: string; synthetic: boolean },
+  o: { since?: string; synthetic: boolean; promotion?: boolean },
 ): Promise<LadderEvidence> {
-  const counts = (x: { synthetic: boolean }) => o.synthetic || !x.synthetic;
+  const strict = o.promotion === true;
+  const counts = (x: { synthetic: boolean }) =>
+    strict ? !x.synthetic : o.synthetic || !x.synthetic;
+  type St = {
+    opportunity_touch?: { opportunity_id?: string; touch_id?: string };
+    graph_run?: { run_id?: string };
+    offer_reply?: unknown;
+    opportunity_review?: {
+      draft?: unknown;
+      verify_report?: { passed?: boolean } | null;
+      comply_report?: { allow?: boolean } | null;
+      touch?: { touch_id?: string } | null;
+    };
+  };
   const tasks = (await storage.tasks.list({ playbook: "sme_outreach", limit: 100_000 }))
     .filter((t) => {
-      const ot = (t.state as { opportunity_touch?: { opportunity_id?: string } }).opportunity_touch;
-      return ot?.opportunity_id === c.opportunity_id && counts({ synthetic: t.synthetic === true });
+      const st = t.state as St;
+      return (
+        st.opportunity_touch?.opportunity_id === c.opportunity_id &&
+        !st.offer_reply &&
+        counts({ synthetic: t.synthetic === true })
+      );
     })
     .sort((a, b) => a.created_at.localeCompare(b.created_at));
-  const e: LadderEvidence = {
-    drafts: 0,
-    verifier_passed: 0,
-    recent_verifier: [],
-    decided: 0,
-    approved_without_edit: 0,
-    draft_blocks: 0,
-    sends: 0,
-    bounces: 0,
-    complaints: 0,
-    positives: 0,
-    sample_reviewed: 0,
-    sample_approved: 0,
-    compliance_blocks: 0,
+  const allTouches = await storage.touches.forOpportunity(c.opportunity_id);
+  const touchById = new Map(allTouches.map((t) => [t.touch_id, t]));
+  const realTouch = (id: string | undefined) => {
+    const t = id ? touchById.get(id) : undefined;
+    return !!t && !t.synthetic && !t.dry_run && !t.holdout;
   };
+  const runModes = new Map<string, string>();
+  const liveRun = async (runId: string | undefined) => {
+    if (!runId) return false;
+    if (!runModes.has(runId))
+      runModes.set(runId, (await storage.graphRuns.get(runId))?.mode ?? "missing");
+    return runModes.get(runId) === "live";
+  };
+  const e: LadderEvidence = { ...NO_EVIDENCE, recent_verifier: [] };
+  /** Touches whose task is real and ran live: the only sends promotion may count. */
+  const liveTouches = new Set<string>();
   for (const t of tasks as (StoredTask & { created_at: string })[]) {
-    const r = (
-      t.state as {
-        opportunity_review?: {
-          draft?: unknown;
-          verify_report?: { passed?: boolean } | null;
-          comply_report?: { allow?: boolean } | null;
-        };
-      }
-    ).opportunity_review;
+    const st = t.state as St;
+    const touchId = st.opportunity_touch?.touch_id ?? st.opportunity_review?.touch?.touch_id;
+    if (strict) {
+      if (!realTouch(touchId) || !(await liveRun(st.graph_run?.run_id))) continue;
+      liveTouches.add(touchId as string);
+    }
+    const r = st.opportunity_review;
     if (!r?.draft) continue;
     e.drafts++;
     const passed = r.verify_report?.passed === true;
     if (passed) e.verifier_passed++;
+    else e.verify_failures++;
     e.recent_verifier.push(passed);
     if (r.comply_report && r.comply_report.allow === false) {
       e.draft_blocks++;
@@ -203,10 +270,18 @@ export async function ladderEvidence(
     if (last) {
       e.decided++;
       if (last.decision === "approve" && !last.edited_text) e.approved_without_edit++;
+      if (last.decision === "approve" || last.decision === "edit") e.approvals++;
+      if (last.decision === "edit" || (last.decision === "approve" && !!last.edited_text))
+        e.edits++;
     }
   }
-  const touches = (await storage.touches.forOpportunity(c.opportunity_id)).filter(
-    (t) => (t.status === "sent" || t.status === "bounced") && !t.holdout && !t.dry_run && counts(t),
+  const touches = allTouches.filter(
+    (t) =>
+      (t.status === "sent" || t.status === "bounced") &&
+      !t.holdout &&
+      !t.dry_run &&
+      counts(t) &&
+      (!strict || liveTouches.has(t.touch_id)),
   );
   e.sends = touches.length;
   e.bounces = touches.filter((t) => t.status === "bounced").length;
@@ -215,6 +290,19 @@ export async function ladderEvidence(
     replies.filter((x) => x.class === "complaint").map((x) => x.touch_id),
   ).size;
   e.positives = new Set(replies.filter((x) => x.class === "positive").map((x) => x.touch_id)).size;
+  // After-the-fact sample reviews Archie answered (a defaulted card is not a review: rule 19). For
+  // promotion only real live sends' reviews count; for demotion every answered review does (a flagged
+  // dry-run send still says the node isn't ready), except simulated ones on a real opportunity.
+  const counted = new Set(touches.map((t) => t.touch_id));
+  for (const x of await storage.decisions.list({ type: SAMPLE_CARD_TYPE, limit: 100_000 })) {
+    const ctx = x.context as { opportunity_id?: string; touch_id?: string };
+    if (ctx.opportunity_id !== c.opportunity_id || x.status !== "decided" || !counts(x)) continue;
+    if (strict && !counted.has(ctx.touch_id ?? "")) continue;
+    if (x.chosen_option === SAMPLE_OK) {
+      e.sample_reviewed++;
+      e.sample_approved++;
+    } else if (x.chosen_option === SAMPLE_PROBLEM) e.sample_reviewed++;
+  }
   return e;
 }
 
@@ -262,12 +350,18 @@ export async function ladderTick(
       row = await storage.nodeRungs.get(c.opportunity_id, c.version, node);
     }
     const rung = (row?.rung ?? "R0") as Rung;
-    const evidence = await ladderEvidence(storage, c, {
+    const since = row ? { since: row.since } : {};
+    const evidence = await ladderEvidence(storage, c, { synthetic: o.synthetic, ...since });
+    const promotion = await ladderEvidence(storage, c, {
       synthetic: o.synthetic,
-      ...(row ? { since: row.since } : {}),
+      promotion: true,
+      ...since,
     });
     const days = row ? Math.floor((o.now.getTime() - Date.parse(row.since)) / 86_400_000) : 0;
-    const move = ladderStep({ node_id: node, rung, ceiling, evidence, days_meeting_v3: days }, cfg);
+    const move = ladderStep(
+      { node_id: node, rung, ceiling, evidence, promotion, days_meeting_v3: days },
+      cfg,
+    );
     if (move.kind === "demote" || move.kind === "promote")
       await storage.nodeRungs.move({
         event_id: crypto.randomUUID(),
@@ -278,7 +372,10 @@ export async function ladderTick(
         to_rung: move.to,
         direction: move.kind,
         reason: move.reason,
-        evidence: evidence as unknown as Record<string, unknown>,
+        evidence: (move.kind === "promote" ? promotion : evidence) as unknown as Record<
+          string,
+          unknown
+        >,
         approval_id: null,
         synthetic: o.synthetic,
         at,

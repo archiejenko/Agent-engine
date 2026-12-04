@@ -13,7 +13,7 @@ import type { Rung, Storage } from "@ae/storage";
 import { openSqliteStorage } from "@ae/storage/sqlite";
 import { beforeEach, describe, expect, it } from "vitest";
 import { type DecisionDeps, decide } from "../decisions.ts";
-import { type LadderEvidence, ladderStep } from "../ladder.ts";
+import { type LadderEvidence, ladderEvidence, ladderStep, NO_EVIDENCE } from "../ladder.ts";
 import { autonomyLadderTick, LADDER_CARD_TYPE } from "../ladder-job.ts";
 
 /**
@@ -23,56 +23,86 @@ import { autonomyLadderTick, LADDER_CARD_TYPE } from "../ladder-job.ts";
  * simulated data (rule 10).
  */
 const cfg = loadAllocatorConfig();
-const none: LadderEvidence = {
-  drafts: 0,
-  verifier_passed: 0,
-  recent_verifier: [],
-  decided: 0,
-  approved_without_edit: 0,
-  draft_blocks: 0,
-  sends: 0,
-  bounces: 0,
-  complaints: 0,
-  positives: 0,
-  sample_reviewed: 0,
-  sample_approved: 0,
-  compliance_blocks: 0,
-};
-const step = (rung: Rung, e: Partial<LadderEvidence>, ceiling: Rung = "S2", days = 0) =>
+const none: LadderEvidence = NO_EVIDENCE;
+/** One step; promotion evidence is the same as demotion evidence unless given. */
+const step = (
+  rung: Rung,
+  e: Partial<LadderEvidence>,
+  ceiling: Rung = "S2",
+  days = 0,
+  p?: Partial<LadderEvidence>,
+) =>
   ladderStep(
-    { node_id: "send", rung, ceiling, evidence: { ...none, ...e }, days_meeting_v3: days },
+    {
+      node_id: "send",
+      rung,
+      ceiling,
+      evidence: { ...none, ...e },
+      promotion: { ...none, ...(p ?? e) },
+      days_meeting_v3: days,
+    },
     cfg,
   );
-const good = {
-  drafts: 30,
-  verifier_passed: 30,
+/** Archie's lock met exactly: 50 real sends, 5 of 50 approvals edited (10%), no breaches. */
+const good: Partial<LadderEvidence> = {
+  drafts: 50,
+  verifier_passed: 50,
   recent_verifier: Array(20).fill(true),
-  decided: 30,
-  approved_without_edit: 28,
+  decided: 50,
+  approvals: 50,
+  edits: 5,
+  approved_without_edit: 45,
+  sends: 50,
 };
 
 describe("ladderStep (pure)", () => {
   it("research nodes stay at R0; a research node above R0 goes straight back", () => {
     expect(
       ladderStep(
-        { node_id: "brief", rung: "R0", ceiling: "S2", evidence: none, days_meeting_v3: 0 },
+        {
+          node_id: "brief",
+          rung: "R0",
+          ceiling: "S2",
+          evidence: none,
+          promotion: none,
+          days_meeting_v3: 0,
+        },
         cfg,
       ).kind,
     ).toBe("stay");
     expect(
       ladderStep(
-        { node_id: "brief", rung: "D1", ceiling: "S2", evidence: none, days_meeting_v3: 0 },
+        {
+          node_id: "brief",
+          rung: "D1",
+          ceiling: "S2",
+          evidence: none,
+          promotion: none,
+          days_meeting_v3: 0,
+        },
         cfg,
       ),
     ).toMatchObject({ kind: "demote", to: "R0" });
   });
 
-  it("D1 → S2 is automatic at 30 drafts, ≥95% verifier, ≥90% approve-without-edit, no blocks", () => {
+  it("D1 → S2 is locked until 50 real sends, edit rate ≤ 10%, and zero comply, verify or complaint breaches", () => {
     expect(step("D1", good)).toMatchObject({ kind: "promote", to: "S2" });
-    expect(step("D1", { ...good, drafts: 29 }).kind).toBe("stay");
-    expect(step("D1", { ...good, approved_without_edit: 26 }).kind).toBe("stay"); // 86.7%
-    expect(step("D1", { ...good, verifier_passed: 28 }).kind).toBe("stay"); // 93.3%
-    expect(step("D1", { ...good, draft_blocks: 1 }).kind).toBe("stay");
+    expect(step("D1", { ...good, sends: 49 })).toMatchObject({
+      kind: "stay",
+      reason: expect.stringMatching(/locked: 49\/50 real sends/),
+    });
+    expect(step("D1", { ...good, edits: 6 }).kind).toBe("stay"); // 12% of 50
+    expect(step("D1", { ...good, approvals: 0, edits: 0 }).kind).toBe("stay"); // no approvals yet
+    expect(step("D1", { ...good, draft_blocks: 1 }).kind).toBe("stay"); // a comply breach
+    expect(step("D1", { ...good, verify_failures: 1 }).kind).toBe("stay"); // a fact-check breach
+    expect(step("D1", { ...good, complaints: 1 }).kind).toBe("stay"); // a complaint
+    expect(step("D1", { ...good, approved_without_edit: 40 }).kind).toBe("stay"); // 80%
+  });
+
+  it("promotion reads only the promotion evidence: great demotion evidence can't unlock S2", () => {
+    expect(
+      step("D1", { ...good, sends: 500, approvals: 500, decided: 500 }, "S2", 0, {}).kind,
+    ).toBe("stay");
   });
 
   it("never past the ceiling: at a 'draft' ceiling D1 stays; above it, straight down", () => {
@@ -243,7 +273,8 @@ describe("the ladder tick", () => {
     const since = new Date(NOW.getTime() - 31 * 86_400_000);
     await setRung("opp_vol", "send", "S2", false, since);
     await sends("opp_vol", 250, 0, false);
-    // V3 also needs sample review and positives; sample review isn't built yet, so the rules can't be met.
+    // V3 also needs real sends (tasks on live runs) with sample reviews and positives: these bare
+    // touches have no live task, so promotion evidence doesn't count them.
     await autonomyLadderTick(storage, { dcfg: d.dcfg, now: NOW });
     expect((await rungs("opp_vol")).send).toBe("S2");
     expect(await storage.decisions.list({ type: LADDER_CARD_TYPE, limit: 10 })).toHaveLength(0);
@@ -274,5 +305,157 @@ describe("the ladder tick", () => {
     expect((await rungs("opp_vol")).send).toBe("V3");
     const evs = await storage.nodeRungs.events("opp_vol", 1, "send");
     expect(evs.at(-1)?.approval_id).toBeTruthy();
+  });
+});
+
+// ---- Archie's lock (2026-12-04): promotion evidence is real sends only
+
+type Kind = "real" | "synthetic" | "dry_run" | "sandbox" | "probe" | "holdout";
+let m = 0;
+/** One opportunity draft on the ledgers: graph run, touch, task state, Archie's answer, the send. */
+async function draft(
+  opp: string,
+  kind: Kind,
+  o: {
+    decision?: "approve" | "edit" | "reject";
+    verified?: boolean;
+    allowed?: boolean;
+    complaint?: boolean;
+  } = {},
+) {
+  const i = ++m;
+  const runId = crypto.randomUUID();
+  const touchId = `lt_${i}`;
+  const synthetic = kind === "synthetic";
+  await storage.graphRuns.add({
+    run_id: runId,
+    graph_id: `opportunity:${opp}`,
+    version: 1,
+    instance_id: null,
+    mode: kind === "sandbox" ? "sandbox" : kind === "probe" ? "probe" : "live",
+    status: "done",
+    started_at: NOW.toISOString(),
+    synthetic,
+  });
+  await storage.touches.add({
+    touch_id: touchId,
+    opportunity_id: opp,
+    version: 1,
+    node_run_id: null,
+    business_id: `gb-ch:${String(90_000_000 + i)}`,
+    contact_id: null,
+    channel_id: "cold_email",
+    inbox_id: null,
+    market: "UK",
+    region: "ENG",
+    arm_id: null,
+    price_arm: "P1",
+    holdout: kind === "holdout",
+    basis: "corporate_b2b",
+    compliance_pack: "uk@1",
+    status: "queued",
+    effect_key: null,
+    dry_run: kind === "dry_run",
+    synthetic,
+  });
+  const task_id = crypto.randomUUID();
+  await storage.tasks.insertIdempotent({
+    task_id,
+    idempotency_key: task_id,
+    playbook: "sme_outreach",
+    playbook_version: 2,
+    revenue_path: "sme_outreach",
+    source_ref: `opportunity:${opp}`,
+    lane: "open",
+    autonomy: "L1",
+    status: "done",
+    budget_gbp: 0.4,
+    revenue_gbp: 0,
+    cost_gbp: 0,
+    priority: "outreach",
+    state: {
+      opportunity_touch: { opportunity_id: opp, touch_id: touchId },
+      graph_run: { run_id: runId, instance_id: runId, graph_id: `opportunity:${opp}`, version: 1 },
+      opportunity_review: {
+        draft: { subject: "s", body: "b" },
+        verify_report: { passed: o.verified ?? true },
+        comply_report: { allow: o.allowed ?? true, pack: "uk@1", blocked_by: [] },
+        touch: { touch_id: touchId, opportunity_id: opp, version: 1, holdout: kind === "holdout" },
+      },
+    },
+    synthetic,
+  });
+  const decision = o.decision ?? "approve";
+  await storage.approvals.add({
+    task_id,
+    step_id: "approve",
+    item_shown: {},
+    decision,
+    edited_text: decision === "edit" ? "edited" : null,
+  });
+  if (decision !== "reject" && (o.allowed ?? true))
+    await storage.touches.setStatus(touchId, "sent", { sent_at: NOW.toISOString() });
+  if (o.complaint)
+    await storage.replies.add({
+      reply_id: `rp_${i}`,
+      touch_id: touchId,
+      mail_message_id: null,
+      class: "complaint",
+      class_method: "rule",
+      routed_to: null,
+      synthetic,
+      received_at: NOW.toISOString(),
+    });
+  return { task_id, touchId };
+}
+
+describe("Archie's S2 lock on the ledgers", () => {
+  it("GATE: promotion evidence excludes synthetic, dry-run, sandbox, probe and holdout sends", async () => {
+    await add("opp_lock", { synthetic: false });
+    // 60 flawless drafts of every excluded kind: none of them may unlock S2.
+    for (const kind of ["synthetic", "dry_run", "sandbox", "probe", "holdout"] as const)
+      for (let i = 0; i < 60; i++) await draft("opp_lock", kind);
+    const p = await ladderEvidence(
+      storage,
+      { opportunity_id: "opp_lock" },
+      { synthetic: false, promotion: true },
+    );
+    expect(p).toMatchObject({ drafts: 0, sends: 0, approvals: 0, decided: 0 });
+    await autonomyLadderTick(storage, { dcfg: d.dcfg, now: NOW });
+    expect((await rungs("opp_lock")).send).toBe("D1");
+
+    // 49 real sends: still locked; the 50th unlocks it, and the move records the real evidence.
+    for (let i = 0; i < 49; i++) await draft("opp_lock", "real");
+    await autonomyLadderTick(storage, { dcfg: d.dcfg, now: NOW });
+    expect((await rungs("opp_lock")).send).toBe("D1");
+    await draft("opp_lock", "real");
+    await autonomyLadderTick(storage, { dcfg: d.dcfg, now: NOW });
+    expect((await rungs("opp_lock")).send).toBe("S2");
+    const ev = (await storage.nodeRungs.events("opp_lock", 1, "send")).at(-1);
+    expect(ev).toMatchObject({ from_rung: "D1", to_rung: "S2", direction: "promote" });
+    expect(ev?.evidence).toMatchObject({ sends: 50, approvals: 50, edits: 0, drafts: 50 });
+  });
+
+  it("a real edit rate above 10%, or one real comply, fact-check or complaint breach, keeps it locked", async () => {
+    const cases: [string, Parameters<typeof draft>[2]][] = [
+      ["opp_edits", { decision: "edit" }],
+      ["opp_comply", { allowed: false }],
+      ["opp_verify", { verified: false }],
+      ["opp_complaint", { complaint: true }],
+    ];
+    for (const [opp, bad] of cases) {
+      await add(opp, { synthetic: false });
+      const n = opp === "opp_edits" ? 6 : 1; // 6 edits of 56 approvals = 10.7%
+      for (let i = 0; i < 50; i++) await draft(opp, "real");
+      for (let i = 0; i < n; i++) await draft(opp, "real", bad);
+      await autonomyLadderTick(storage, { dcfg: d.dcfg, now: NOW });
+      expect((await rungs(opp)).send, opp).toBe("D1");
+    }
+    // 5 edits of 55 approvals (9.1%) is within the lock.
+    await add("opp_ok", { synthetic: false });
+    for (let i = 0; i < 50; i++) await draft("opp_ok", "real");
+    for (let i = 0; i < 5; i++) await draft("opp_ok", "real", { decision: "edit" });
+    await autonomyLadderTick(storage, { dcfg: d.dcfg, now: NOW });
+    expect((await rungs("opp_ok")).send).toBe("S2");
   });
 });

@@ -272,6 +272,7 @@ describe("CODEOWNERS covers the safety layer (rule 14)", () => {
       "/packages/infra/src/ladder.ts",
       "/packages/infra/src/allocation.ts",
       "/packages/infra/src/ladder-job.ts",
+      "/packages/infra/src/spot-check.ts",
       "/packages/storage/src/v4p5.ts",
       "/packages/nodes/src/types.ts",
       "/packages/nodes/src/registry.ts",

@@ -173,16 +173,21 @@ describe("the weekly split", () => {
     expect(r?.split.rows.map((x) => x.opportunity_id)).toEqual(["opp_real"]);
   });
 
-  it("applied directly (no card) once three real opportunities each have a real sale", async () => {
-    for (const id of ["opp_a", "opp_b", "opp_c"]) {
-      await add(id);
-      await sale(id);
-    }
-    const r = await job();
+  it("advice only until two real opportunities have real revenue; then applied directly (no card)", async () => {
+    // One opportunity with revenue (and one without): still a card; the split is moot with one earner.
+    await add("opp_a");
+    await sale("opp_a");
+    await add("opp_b");
+    const first = await job();
+    expect(first?.run.mode).toBe("advisory");
+    expect(first?.card).not.toBeNull();
+    // A second opportunity with real revenue: applied directly, no card.
+    await sale("opp_b");
+    const r = await job(new Date(MONDAY.getTime() + 7 * 86_400_000));
     expect(r?.run.mode).toBe("applied");
     expect(r?.card).toBeNull();
     expect(await storage.controls.get(ALLOCATION_CURRENT)).toMatchObject({ run_id: r?.run.run_id });
-    // All three are exploit (paid, positive margin).
+    // Both are exploit (paid, positive margin).
     expect(r?.split.rows.every((x) => x.bucket === "exploit")).toBe(true);
   });
 });

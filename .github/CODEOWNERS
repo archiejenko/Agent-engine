@@ -78,6 +78,7 @@
 /packages/infra/src/ladder.ts               @archiejenko
 /packages/infra/src/allocation.ts           @archiejenko
 /packages/infra/src/ladder-job.ts           @archiejenko
+/packages/infra/src/spot-check.ts           @archiejenko
 /packages/storage/src/v4p5.ts               @archiejenko
 
 # Eval harness and its holdout cases

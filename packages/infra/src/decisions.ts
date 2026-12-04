@@ -31,6 +31,7 @@ import { decidePrintBatch } from "./playbooks/sme_letter.ts";
 import { applyPostmasterAnswer } from "./postmaster.ts";
 import { applyPromotionOption } from "./promotion.ts";
 import { runwayFigures } from "./runway.ts";
+import { applySampleAnswer } from "./spot-check.ts";
 import type { WorkflowPort } from "./workflow.ts";
 
 /**
@@ -876,6 +877,11 @@ async function apply(
         approvalId: o.approvalId,
         now: d.now?.() ?? new Date(),
       });
+      return;
+    case "sample_review":
+      // source_ref "spot:<task id>". Record-only: the ladder reads the answer on its next tick; a failed
+      // sample raises an alert at once. A defaulted card is not a review (rule 19).
+      await applySampleAnswer(storage, x, option, { defaulted: o.defaulted });
       return;
     case "top_up_or_pause":
       // Pausing is the safe default: no new work starts, so nothing more is spent (rule 19).

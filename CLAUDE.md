@@ -90,6 +90,9 @@ Three layers, in dependency order:
   recorded approval (rule 14).
 - **Deterministic nodes never call a model:** detect, score, resolve (except ambiguous merges),
   comply, suppress and route. All non-urgent LLM work uses the Batch API with prompt caching.
+- **Paused after Phase 5 (Archie, 2026-12-04).** Build no new phases. Work only on what the live cutover
+  needs (`docs/live-cutover.md` Stages 6/6b and the offer-page hostname), so the first 50 real sends can go
+  out as soon as inbox warm-up finishes.
 - **`lead_scores`** is Phase 2's per-company scored leads (renamed from `opportunities`); the
   `opportunities` table is the portfolio. Frozen revenue paths stay frozen; they come back only as
   opportunity configs Archie signs.

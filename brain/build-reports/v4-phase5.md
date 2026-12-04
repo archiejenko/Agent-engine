@@ -1,6 +1,6 @@
 ---
 title: v4 Phase 5 build report (costs per opportunity, price-arm learning, portfolio split, autonomy ladder)
-status: built in dry-run; gate passed; STOPPED for Archie
+status: approved 2026-12-04; follow-up built (S2 lock + spot-check); gate re-run and passed; new phases PAUSED (live cutover only)
 date: 2026-12-04
 gate: docs/gates/v4-phase5.md
 ---
@@ -100,7 +100,7 @@ All in `packages/config/src/allocator.json`, labelled assumed:
 | `portfolio.weekly_total_gbp` | £70 | the most the split hands out a week |
 | `portfolio.stage_floor_gbp` | £5 | the floor each live opportunity gets |
 | `ranking.reuse_cost_gbp` | per asset kind | what re-using an existing asset is worth |
-| `ranking` prior | 1 sale in 100 sends | used before an opportunity has data |
+| `ranking` prior | 1 sale in 300 sends (Archie, 2026-12-04) | used before an opportunity has data |
 | `bandit` prior | Beta(1, 1) | "no idea yet" for each price arm |
 
 First-year value of a customer = setup fee + 12 × the average monthly price.
@@ -131,3 +131,32 @@ New safety-layer files (CODEOWNERS, read-only to agents): `allocator.json`, `all
 4. Review the reply wording in `offer-copy.json` → `replies`.
 5. Stage 6b and set prices; then run the wire test (`docs/runbooks/sales-link.md`).
 6. New: set the assumed numbers above in `allocator.json`.
+
+## Follow-up after Archie's approval (2026-12-04)
+
+Archie approved Phase 5 with four items. All four are done; the gate was re-run (now 10 criteria, all
+passed).
+
+1. **The 20% post-send spot-check, with S2 locked.**
+   - **Locked until:** 50 real sends, at most 10% of Archie's approvals edited, and zero comply,
+     fact-check or complaint breaches. The earlier "approved without edit ≥ 90%" rule also stays, so a
+     high reject rate keeps it locked too. These limits are enforced by the config schema, so the config
+     can only make them stricter.
+   - **Real sends only.** Promotion evidence never counts synthetic, dry-run, sandbox, probe or holdout
+     sends. A send counts only if its task ran on a live graph run; anything it can't place doesn't count.
+     A gate test puts 60 flawless sends of each excluded kind on the ledgers and the node stays at D1;
+     then 49 real sends keep it locked and the 50th unlocks it.
+   - **At S2:** a draft that comply allowed and the fact checker passed is sent without the Email draft
+     card. It's recorded as "sent without review", never as Archie's approval. Holdout touches,
+     interested replies, sandbox runs and anything comply or the checker flagged still go to the card.
+   - **The spot-check:** a seeded 20% of those sends (the same send is always picked the same way) get a
+     **Sample review** card *after* sending, showing exactly what went out. Answers: "Looks right",
+     "Something's wrong" (an alert at once; below 85% passed, the node drops back to drafts on the next
+     tick) or "Skip". A card that defaults counts for nothing (rule 19).
+   - While dry-run stays on (rule 9) no send is real, so S2 can't open before the live step.
+2. **Ranking prior is now 1 sale in 300 sends.** The weekly total is Archie's to set; the floor and reuse
+   values stay placeholders. The config notes that the split is moot until there's a second opportunity.
+3. **The split stays advice only until at least two real opportunities have real revenue** (was: three
+   with a sale). Also enforced by the config schema (at least 2).
+4. **New phases are paused.** Next work is only what the live cutover needs (Stages 6 and 6b, and the
+   offer-page hostname), so the first 50 real sends can go out as soon as warm-up finishes.

@@ -18,6 +18,7 @@ const FILES = [
   "packages/infra/src/__tests__/allocation.test.ts",
   "packages/infra/src/__tests__/ladder.test.ts",
   "apps/api/src/phase5.test.ts",
+  "apps/api/src/spot-check.test.ts",
   "apps/api/src/panels.test.ts",
   "packages/storage/src/__tests__/placement.test.ts",
   "tests/architecture.test.ts",
@@ -86,27 +87,39 @@ const CHECKS: { criterion: string; tests: string[] }[] = [
   },
   {
     criterion:
-      "6. Advisory until real data: one weekly budget card (safe default: last week's split, rule 19); a default sets nothing; the week's total is capped by the pool's runway and the global cap; applied directly only after 3 opportunities each have a real sale",
+      "6. Advisory until real data: one weekly budget card (safe default: last week's split, rule 19); a default sets nothing; the week's total is capped by the pool's runway and the global cap; advice only until at least two real opportunities have real revenue (Archie), then applied directly",
     tests: [
       "advisory: one card a week, safe default 'keep last week's split', nothing set until Archie applies",
       "a card that defaults keeps last week's split and is recorded as defaulted (rule 19)",
       "the week's total is capped by the agent pool (runway) and seven days of the global cap",
-      "applied directly (no card) once three real opportunities each have a real sale",
+      "advice only until two real opportunities have real revenue; then applied directly (no card)",
     ],
   },
   {
     criterion:
-      "7. Autonomy ladder per node: demotion fires on a synthetic breach within one tick; research nodes stay at R0; D1 → S2 automatic; V3 only with Archie's recorded approval; never past the ceiling; real nodes never move on simulated rows",
+      "7. Autonomy ladder per node: demotion fires on a synthetic breach within one tick; research nodes stay at R0; D1 → S2 automatic once Archie's lock is met; V3 only with Archie's recorded approval; never past the ceiling; real nodes never move on simulated rows",
     tests: [
       "GATE: a synthetic breach demotes the node within one tick, with an alert and its evidence",
       "demotion is immediate on any breach: bounce ≥3%, complaints ≥0.08%, verifier <90% of the last 20, a compliance block",
       "research nodes stay at R0; a research node above R0 goes straight back",
-      "D1 → S2 is automatic at 30 drafts, ≥95% verifier, ≥90% approve-without-edit, no blocks",
       "never past the ceiling: at a 'draft' ceiling D1 stays; above it, straight down",
       "S2 → V3 is never a move by itself: after 30 days meeting the rules it asks Archie",
       "V3 only with Archie's recorded approval: a card, never a move; a default changes nothing",
       "a real node is never moved by simulated rows (rule 10)",
       "gives every graph node a rung: send starts at D1, research nodes at R0",
+    ],
+  },
+  {
+    criterion:
+      "8. Archie's S2 lock and 20% post-send spot-check (2026-12-04): S2 stays locked until 50 real sends, an edit rate at or below 10% on his approvals and zero comply, verify or complaint breaches; promotion evidence excludes synthetic, dry-run, sandbox (and probe) and holdout sends; at S2 sends skip the draft card (never recorded as Archie's approval), a seeded 20% get a Sample review card after sending, a failed sample demotes within one tick, a defaulted card counts for nothing, holdout touches still go to the card",
+    tests: [
+      "D1 → S2 is locked until 50 real sends, edit rate ≤ 10%, and zero comply, verify or complaint breaches",
+      "promotion reads only the promotion evidence: great demotion evidence can't unlock S2",
+      "GATE: promotion evidence excludes synthetic, dry-run, sandbox, probe and holdout sends",
+      "a real edit rate above 10%, or one real comply, fact-check or complaint breach, keeps it locked",
+      "selection is seeded by the touch and close to 20%",
+      "GATE: at S2 sends skip the draft card, 20% get a Sample review card after sending, and a failed sample demotes within one tick",
+      "a defaulted Sample review card counts for nothing; a holdout touch at S2 still waits for the card",
     ],
   },
   {
@@ -119,17 +132,25 @@ export async function runV4Phase5Gate(root: string): Promise<{ criteria: GateCri
   const criteria: GateCriterion[] = [];
   const a = loadAllocatorConfig();
   criteria.push({
-    criterion: "Config: allocator.json (cost kinds, bandit, ranking, portfolio, autonomy ladder)",
+    criterion:
+      "Config: allocator.json (cost kinds, bandit, ranking, portfolio, autonomy ladder, Archie's S2 lock and spot-check)",
     status:
       a.bandit.floor_share === 0.1 &&
       a.bandit.floor_until_sends === 30 &&
       a.portfolio.bucket_shares.exploit === 0.7 &&
       a.portfolio.max_share === 0.4 &&
       a.ranking.reuse_bonus_cap === 0.5 &&
-      a.portfolio.applied_after_paid_opportunities === 3
+      a.portfolio.applied_after_revenue_opportunities >= 2 &&
+      a.ranking.prior.alpha / (a.ranking.prior.alpha + a.ranking.prior.beta) === 1 / 300 &&
+      a.autonomy.promote_s2.min_real_sends >= 50 &&
+      a.autonomy.promote_s2.edit_rate_max <= 0.1 &&
+      a.autonomy.promote_s2.max_comply_blocks === 0 &&
+      a.autonomy.promote_s2.max_verify_failures === 0 &&
+      a.autonomy.promote_s2.max_complaints === 0 &&
+      a.autonomy.spot_check.share >= 0.2
         ? "passed"
         : "failed",
-    evidence: `${a.cost_kinds.rules.length} cost-kind rules (default ${a.cost_kinds.default}); bandit floor ${a.bandit.floor_share * 100}% until ${a.bandit.floor_until_sends} sends, prior Beta(${a.bandit.prior.alpha}, ${a.bandit.prior.beta}); buckets ${a.portfolio.bucket_shares.exploit}/${a.portfolio.bucket_shares.adjacent}/${a.portfolio.bucket_shares.explore}, max ${a.portfolio.max_share * 100}% each, floor £${a.portfolio.stage_floor_gbp}, weekly total £${a.portfolio.weekly_total_gbp} (assumed), applied after ${a.portfolio.applied_after_paid_opportunities} paid opportunities; reuse bonus cap ${a.ranking.reuse_bonus_cap}; ladder climbs ${a.autonomy.climbing_nodes.join(", ")} from ${a.autonomy.start_rung}`,
+    evidence: `${a.cost_kinds.rules.length} cost-kind rules (default ${a.cost_kinds.default}); bandit floor ${a.bandit.floor_share * 100}% until ${a.bandit.floor_until_sends} sends, prior Beta(${a.bandit.prior.alpha}, ${a.bandit.prior.beta}); buckets ${a.portfolio.bucket_shares.exploit}/${a.portfolio.bucket_shares.adjacent}/${a.portfolio.bucket_shares.explore}, max ${a.portfolio.max_share * 100}% each, floor £${a.portfolio.stage_floor_gbp}, weekly total £${a.portfolio.weekly_total_gbp} (assumed), advice only until ${a.portfolio.applied_after_revenue_opportunities} opportunities have real revenue; ranking prior 1 sale in ${(a.ranking.prior.alpha + a.ranking.prior.beta) / a.ranking.prior.alpha} sends; reuse bonus cap ${a.ranking.reuse_bonus_cap}; ladder climbs ${a.autonomy.climbing_nodes.join(", ")} from ${a.autonomy.start_rung}; S2 locked until ${a.autonomy.promote_s2.min_real_sends} real sends, edit rate ≤ ${a.autonomy.promote_s2.edit_rate_max * 100}%, comply/verify/complaint breaches ${a.autonomy.promote_s2.max_comply_blocks}/${a.autonomy.promote_s2.max_verify_failures}/${a.autonomy.promote_s2.max_complaints}; spot-check ${a.autonomy.spot_check.share * 100}% of S2 sends`,
   });
 
   const out = join(mkdtempSync(join(tmpdir(), "ae-gate-v4p5-")), "results.json");

@@ -61,8 +61,8 @@ NOTES["4c"] = [
 NOTES["5"] = [
   "Sandbox setup throughout: fake model behind the real Batch API queue, fake email, synthetic and fixture rows, seeded randomness. Nothing external happened; the kill switch stayed on (rule 9).",
   "Hand-computed references: the bandit's shares were checked against Evan Miller's closed form for P(B beats A) with Beta posteriors, computed independently; the portfolio fixtures are worked in pence in the test comments.",
-  "The ladder records rungs and demotes/promotes on the ledgers, but S2 does NOT yet skip review: every draft still goes to Archie's card. Turning S2's after-the-fact 20% sample review on is Archie's call (build report, 'Questions').",
-  "The weekly split is advisory and recorded (allocation:current); per-opportunity spend is still held by the existing caps and stage caps, not by the split.",
+  "Archie's follow-up (2026-12-04): at S2 a send skips the Email draft card and a seeded 20% get a Sample review card after sending; S2 stays locked until 50 real sends, edit rate ≤ 10% on his approvals and zero comply, verify or complaint breaches, counted on real sends only (never synthetic, dry-run, sandbox, probe or holdout). While dry-run stays on (rule 9) no send is real, so the lock can't open before the live step.",
+  "The weekly split is advice only (allocation:current) until at least two real opportunities have real revenue; with one opportunity it is moot. Per-opportunity spend is held by the existing caps and stage caps, not by the split.",
   "`pnpm check` (typecheck + lint + every test, including every earlier gate's test) was green before the commit that carries this report.",
 ];
 const md = gateMarkdown(

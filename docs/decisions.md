@@ -1669,3 +1669,29 @@ Choices made while building:
   - First-year value of a customer = setup + 12 × mean monthly price.
 - **Why:** PLAN.md Phase 5 (Archie's 4c approval, item 3). Advisory first because there's no real money
   data; the gate proves the maths on hand-computed fixtures.
+
+## 2026-12-04 — Phase 5 approved: S2 lock, 20% post-send spot-check, prior, split rule, pause
+
+- **What (Archie):**
+  1. D1 → S2 stays locked until 50 real sends, edit rate ≤ 10% on his approvals, and zero comply, verify
+     and complaint breaches. Promotion evidence excludes synthetic, dry-run, sandbox (and probe) and
+     holdout sends (`packages/infra/src/ladder.ts`, `ladderEvidence({promotion: true})`; fails closed: a
+     send counts only if its task ran on a live graph run). At S2 a send skips the Email draft card and a
+     seeded 20% get a Sample review card after sending (`packages/infra/src/spot-check.ts`).
+  2. Ranking prior 1 sale in 300 sends (`allocator.json` → `ranking.prior` Beta(1, 299)). Weekly total is
+     his to set; floor and reuse values stay placeholders; the split is moot until a second opportunity.
+  3. The split is advice only until at least two real opportunities have real revenue
+     (`portfolio.applied_after_revenue_opportunities: 2`, was 3 with a sale).
+  4. Pause new phases. Next work: only what the live cutover needs (Stages 6/6b, offer-page hostname).
+- **Choices:**
+  - The lock's numbers are enforced by the config schema (`min_real_sends ≥ 50`, `edit_rate_max ≤ 0.1`,
+    breach maxima fixed at 0, `spot_check.share ≥ 0.2`), so a config edit can only tighten them.
+  - The existing "approved without edit ≥ 90%" rule is kept alongside, so a high reject rate also keeps it
+    locked.
+  - An auto-sent draft is never written to `approvals` (that's Archie's answers only); the task records
+    `opportunity_review.autonomy` (rung, spot_check) instead.
+  - Demotion counts every answered sample review (dry-run ones included; simulated ones only inside a
+    simulated opportunity): a flagged email always means "not ready". Promotion counts only real live sends'
+    reviews.
+  - Holdout touches, interested replies, sandbox/probe runs and drafts comply or the checker flagged always
+    go to the card, whatever the rung.

@@ -26,6 +26,8 @@ export interface PortfolioInput {
   sends: number;
   /** Real paying businesses. */
   paid: number;
+  /** Real revenue (linked sales, net of refunds; never test-mode, synthetic or holdout). */
+  revenue_gbp: number;
   margin_gbp: number;
   /** Real acquisition cost so far. */
   acquisition_gbp: number;
@@ -332,6 +334,7 @@ export async function portfolioInput(
     parent_opportunity_id: row.parent_opportunity_id,
     sends,
     paid: pnl.paid,
+    revenue_gbp: pnl.revenue_gbp,
     margin_gbp: pnl.margin_gbp,
     acquisition_gbp: pnl.costs.acquisition,
     serve_gbp_per_month: pnl.cost_to_serve_gbp_per_month,

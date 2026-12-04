@@ -63,9 +63,10 @@ export async function weeklyAllocation(
     ) / 100;
   const seed = `allocation:${week}`;
   const split = allocatePortfolio(inputs, { total_gbp: total, seed, cfg: acfg });
-  const paidOpps = inputs.filter((i) => i.paid >= 1).length;
+  // Archie (2026-12-04): advice only until at least two real opportunities have real revenue.
+  const revenueOpps = inputs.filter((i) => i.revenue_gbp > 0.005).length;
   const mode: AllocationRunRow["mode"] =
-    paidOpps >= acfg.portfolio.applied_after_paid_opportunities ? "applied" : "advisory";
+    revenueOpps >= acfg.portfolio.applied_after_revenue_opportunities ? "applied" : "advisory";
   const ranks = inputs.map((i) => ({ ...rankOpportunity(i, acfg), assumed: i.assumed }));
   const runId = crypto.randomUUID();
   const run: AllocationRunRow = {
@@ -73,7 +74,7 @@ export async function weeklyAllocation(
     week,
     mode,
     total_gbp: total,
-    split: { ...split, ranks, pool_gbp: pool, paid_opportunities: paidOpps },
+    split: { ...split, ranks, pool_gbp: pool, revenue_opportunities: revenueOpps },
     inputs_hash: await sha256Hex(JSON.stringify(inputs)),
     seed,
     decision_id: null,
@@ -94,7 +95,7 @@ export async function weeklyAllocation(
   const card = await storage.decisions.open({
     type: ALLOCATION_CARD_TYPE,
     source_ref: `allocation:${runId}`,
-    summary: `Weekly budget split, week of ${week} (advisory: ${paidOpps} of ${acfg.portfolio.applied_after_paid_opportunities} opportunities have a real sale): £${total.toFixed(2)} → ${lines}; £${split.unallocated_gbp.toFixed(2)} unallocated.`,
+    summary: `Weekly budget split, week of ${week} (advisory: ${revenueOpps} of ${acfg.portfolio.applied_after_revenue_opportunities} opportunities have real revenue${inputs.length < 2 ? "; moot with one opportunity" : ""}): £${total.toFixed(2)} → ${lines}; £${split.unallocated_gbp.toFixed(2)} unallocated.`,
     money_at_stake_gbp: total,
     money_kind: assumed.length ? "assumed" : "estimated",
     options: [

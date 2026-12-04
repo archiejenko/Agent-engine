@@ -58,11 +58,11 @@
     }
   },
   "ranking": {
-    "_why": "PLAN.md §5.1: score = expected margin per £ + reuse bonus. P(paid) per send is a Beta posterior per opportunity; its prior is the measured rate of the same route × channel (other real opportunities), otherwise the assumed prior. Reuse costs are what connecting or building each kind of asset would cost; all ASSUMED placeholders until measured (rule 23).",
+    "_why": "PLAN.md §5.1: score = expected margin per £ + reuse bonus. P(paid) per send is a Beta posterior per opportunity; its prior is the measured rate of the same route × channel (other real opportunities), otherwise the assumed prior (1 sale in 300 sends, Archie 2026-12-04). Reuse costs are what connecting or building each kind of asset would cost; all ASSUMED placeholders until measured (rule 23).",
     "reuse_bonus_cap": 0.5,
     "prior": {
       "alpha": 1,
-      "beta": 99,
+      "beta": 299,
       "assumed": true
     },
     "reuse_cost_gbp": {
@@ -80,7 +80,7 @@
     }
   },
   "portfolio": {
-    "_why": "PLAN.md §5.2: weekly (Monday) split of the week's budget. Buckets exploit 70% (≥1 paid and margin > 0), adjacent 20% (shares a problem or segment with an exploit opportunity, or was spawned from one), explore 10% (the rest); an empty bucket's share moves to the next. Within a bucket, Thompson sampling on margin per £, funded in draw order up to each one's remaining stage cap. Every running opportunity gets a floor first; none gets more than max_share of the week. Advisory (one weekly decision; default: last week's split) until applied_after real opportunities each have a real paid outcome. weekly_total_gbp and stage_floor_gbp are ASSUMED placeholders for Archie to set.",
+    "_why": "PLAN.md §5.2: weekly (Monday) split of the week's budget. Buckets exploit 70% (≥1 paid and margin > 0), adjacent 20% (shares a problem or segment with an exploit opportunity, or was spawned from one), explore 10% (the rest); an empty bucket's share moves to the next. Within a bucket, Thompson sampling on margin per £, funded in draw order up to each one's remaining stage cap. Every running opportunity gets a floor first; none gets more than max_share of the week. Advisory (one weekly decision; default: last week's split) until applied_after_revenue_opportunities real opportunities each have real revenue (Archie, 2026-12-04: at least two). weekly_total_gbp and stage_floor_gbp are ASSUMED placeholders for Archie to set.",
     "bucket_shares": {
       "exploit": 0.7,
       "adjacent": 0.2,
@@ -90,17 +90,23 @@
     "stage_floor_gbp": 5,
     "weekly_total_gbp": 70,
     "assumed": true,
-    "applied_after_paid_opportunities": 3
+    "applied_after_revenue_opportunities": 2,
+    "_moot": "The split is moot until there is a second opportunity: with one running opportunity it all goes to that one (up to its stage cap and the 40% ceiling). weekly_total_gbp is Archie's to set; the floor and reuse costs stay placeholders."
   },
   "autonomy": {
-    "_why": "PLAN.md §5.5: the autonomy ladder, per node, per opportunity (never per run). Only nodes with external effects climb (send, later publish/list); research nodes stay at R0. Promotion to D1 and S2 is automatic; V3 needs Archie's recorded approval on a gate card (rule 14). Demotion is automatic and immediate. Nothing climbs past the config's autonomy_ceiling. Real outcomes only (synthetic counts only inside a synthetic opportunity). positive_rate_min is an ASSUMED stage pass line.",
+    "_why": "PLAN.md §5.5: the autonomy ladder, per node, per opportunity (never per run). Only nodes with external effects climb (send, later publish/list); research nodes stay at R0. Promotion to D1 is automatic; D1 → S2 is automatic only once Archie's lock is met (promote_s2: 50 real sends, edit rate ≤ 10% on his approvals, zero comply, verify and complaint breaches; promotion evidence never counts synthetic, dry-run, sandbox or holdout sends). At S2 a send no longer waits for the Email draft card; spot_check.share of them (seeded by touch) go on a Sample review card after they're sent; V3 needs Archie's recorded approval on a gate card (rule 14). Demotion is automatic and immediate. Nothing climbs past the config's autonomy_ceiling. Real outcomes only (synthetic counts only inside a synthetic opportunity). positive_rate_min is an ASSUMED stage pass line.",
     "climbing_nodes": ["send"],
     "start_rung": "D1",
     "promote_s2": {
-      "min_drafts": 30,
-      "verifier_pass_min": 0.95,
+      "min_real_sends": 50,
+      "edit_rate_max": 0.1,
       "approve_without_edit_min": 0.9,
-      "max_draft_blocks": 0
+      "max_comply_blocks": 0,
+      "max_verify_failures": 0,
+      "max_complaints": 0
+    },
+    "spot_check": {
+      "share": 0.2
     },
     "promote_v3": {
       "min_sends": 200,
