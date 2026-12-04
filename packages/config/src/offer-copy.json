@@ -1,9 +1,15 @@
 {
-  "_note": "v4 Phase 4b: what write_message is told about each offer arm, per opportunity config's arms.offer. Archie's copy: review before the first live send (live-cutover Stage 6). It never states a price; prices are offered after a reply.",
+  "_note": "v4 Phase 4b: what write_message is told about each offer arm, per opportunity config's arms.offer. Archie's copy: review before the first live send (live-cutover Stage 6). It never states a price; prices are offered after a reply. `replies`: the reply drafted when someone answers with interest (Archie, 2026-12-04): {checkout_link} becomes the link made when Archie approves the card.",
   "offers": {
     "claim_this_site": {
       "offer": "A refreshed, mobile-ready website, set up for you to claim.",
       "template": "Plain text, under 120 words, one clear question at the end.",
+      "assumed": true
+    }
+  },
+  "replies": {
+    "claim_this_site": {
+      "body": "Thanks for getting back to me. You can see the price and get started here:\n\n{checkout_link}\n\nThe link is just for your business and works once. If you'd rather talk it through first, reply and we'll find a time for a short call.",
       "assumed": true
     }
   }

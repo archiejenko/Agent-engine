@@ -15,6 +15,7 @@ import {
   type BatchModelPort,
   FakeBatchModel,
   FakeEmailSender,
+  FakeInbox,
   FakeKeyStore,
   FakeModel,
 } from "@ae/ports";
@@ -34,6 +35,8 @@ export interface Harness {
   storage: Storage;
   service: AgentService;
   email: FakeEmailSender;
+  /** Replies the next tick picks up (the mailbox path). */
+  inbox: FakeInbox;
   clock: { t: number };
   /** Moves the clock past every sleep (batch waits) and wakes the workflows until nothing is due. */
   drain(): Promise<void>;
@@ -65,6 +68,7 @@ export async function opportunityHarness(
   const keys = new FakeKeyStore();
   await keys.put("SMARTLEAD_API_KEY", "smartlead-test-key-0123456789");
   const email = new FakeEmailSender();
+  const inbox = new FakeInbox();
   const service = new AgentService({
     storage,
     infra,
@@ -75,6 +79,7 @@ export async function opportunityHarness(
     // The v4 core nodes' batched calls (brief, write, verify) answered by their fakes.
     batch: o.batch ?? new FakeBatchModel(new FakeModel(NODE_FAKE_HANDLERS)),
     email,
+    inbox,
     now,
     synthetic,
   });
@@ -101,6 +106,7 @@ export async function opportunityHarness(
     storage,
     service,
     email,
+    inbox,
     clock,
     drain,
     dd,

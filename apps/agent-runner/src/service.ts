@@ -20,6 +20,7 @@ import {
   type Channel,
   createPrintBatch,
   createTask,
+  draftOfferReply,
   drawHoldout,
   estimatePaid,
   evGate,
@@ -68,7 +69,14 @@ import {
   type WorkflowDef,
   type WorkflowPort,
 } from "@ae/infra";
-import { makeSuppressor, opportunityHost, touchStartFor } from "@ae/nodes";
+import {
+  handleReplyNode,
+  makeSuppressor,
+  NODE_FAKE_HANDLERS,
+  opportunityHost,
+  providerRepliesSince,
+  touchStartFor,
+} from "@ae/nodes";
 import {
   compileOpportunity,
   fakeExplainer,
@@ -92,6 +100,7 @@ import {
   InMemoryQueue,
   type McpToolClient,
   type ModelClient,
+  type ModelRequest,
   type QueueBus,
   type WebFetcher,
 } from "@ae/ports";
@@ -139,6 +148,8 @@ export function fakeModel(): FakeModel {
     claim_site_draft: fakeSiteWriter,
     idea_answer: fakeIdeaAnswerer,
     graph_plan: fakePlanner,
+    // v4: reply handling's classifier (handle_reply@1), the same fake the node evals use.
+    handle_reply: NODE_FAKE_HANDLERS.handle_reply as (r: ModelRequest) => string,
   });
 }
 
@@ -841,6 +852,46 @@ export class AgentService {
     );
   }
 
+  /**
+   * Reply handling for a reply to an opportunity's email: handle_reply@1 classifies it (rules first, then
+   * the model on the words as untrusted data). Interested (`positive`) → the reply with a checkout link on
+   * the Email draft card. True when that card exists; false hands it to the ordinary reply path.
+   */
+  async answerInterested(
+    m: {
+      message_id: string;
+      touch_id: string;
+      from: string;
+      subject: string;
+      body: string;
+      received_at: string;
+    },
+    synthetic: boolean,
+  ): Promise<boolean> {
+    const r = await handleReplyNode(
+      { message: { ...m } },
+      {
+        storage: this.storage,
+        ctx: this.ctx,
+        now: () => new Date(),
+        synthetic,
+        lane: "open",
+        run_id: `reply:${m.message_id}`,
+        model: this.model,
+      },
+    );
+    if (r.status !== "done" || r.output?.class !== "positive") return false;
+    const d = await draftOfferReply(this.storage, {
+      message_id: m.message_id,
+      from: m.from,
+      subject: m.subject,
+      received_at: m.received_at,
+      touch_id: m.touch_id,
+      synthetic,
+    });
+    return "task" in d;
+  }
+
   /** Decisions recorded by the dashboard API (which can't run playbooks itself). */
   async applyPendingDecisions(): Promise<number> {
     const waiting = await this.storage.tasks.list({ status: "awaiting_approval", limit: 500 });
@@ -952,7 +1003,26 @@ export class AgentService {
       this.suppress,
     );
     // Each reply to our outreach (not an opt-out) gets a drafted answer for Archie (post_reply, L0).
-    for (const r of inbox.to_answer)
+    // An interested reply to an opportunity's email gets the reply with a checkout link instead
+    // (Archie, 2026-12-04): same Email draft card, link made only on approval.
+    for (const r of inbox.to_answer) {
+      const touchId = r.task_id
+        ? (
+            (await this.storage.tasks.get(r.task_id))?.state as
+              | {
+                  opportunity_touch?: { touch_id?: string };
+                }
+              | undefined
+          )?.opportunity_touch?.touch_id
+        : undefined;
+      if (
+        touchId &&
+        (await this.answerInterested(
+          { ...r.message, message_id: r.message.id, touch_id: touchId },
+          r.synthetic,
+        ))
+      )
+        continue;
       if (this.playbooks.has("post_reply"))
         await createTask(this.storage, this.infra, this.playbooks, this.queue, {
           idempotency_key: `reply:${r.message.id}`,
@@ -963,7 +1033,17 @@ export class AgentService {
           state: { reply: r.message, thread_id: r.thread_id },
           synthetic: r.synthetic,
         });
+    }
     await this.storage.controls.set("inbox:last_poll", now.toISOString(), "runner");
+    // Smartlead replies (opportunity sends): the same interested-reply card.
+    const lastProvider =
+      (await this.storage.controls.get<string>("provider:last_reply_answer")) ??
+      "1970-01-01T00:00:00Z";
+    for (const r of await providerRepliesSince(this.storage, lastProvider)) {
+      const touch = await this.storage.touches.get(r.touch_id);
+      await this.answerInterested(r, touch?.synthetic ?? this.synthetic);
+    }
+    await this.storage.controls.set("provider:last_reply_answer", now.toISOString(), "runner");
     const followups = await this.processFollowups(now);
     const intake = await this.intakeApproved();
     const decisions = await this.applyPendingDecisions();

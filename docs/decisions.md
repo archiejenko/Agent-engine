@@ -1621,3 +1621,27 @@ Choices made while building:
     unused.
   - The offer line is new config (`products.json` → `claim_site.offer_line`), not the cold-email offer
     copy (that one is "assumed" and written for the model).
+
+## 2026-12-04 — An interested reply gets a reply with a checkout link (Archie's 4c approval, item 2)
+
+- **What:** when reply handling (`handle_reply@1`: rules first, then the model on the words as
+  untrusted data) classifies a reply to an opportunity's email as interested (`positive`), the runner
+  drafts a reply with a checkout link for **that email's price arm** and puts it on the same **Email
+  draft** card (`opportunity_draft`, titled "Reply with checkout link"). It works for the mailbox path
+  and for Smartlead replies (`packages/infra/src/offer-reply.ts`; tests
+  `apps/api/src/interested-reply.test.ts`).
+- **Choices:**
+  - **The link is made only when Archie approves** (or approves an edit). Before that the card shows
+    the price in place of the link. Reject makes nothing; a card that defaults makes nothing and is
+    recorded as defaulted, not as Archie's answer (rule 19). The card is answered once.
+  - **Nothing is sent by the engine.** The approved reply, with its link and the usual footer, goes to
+    the mailbox's **Drafts** (the Inbox page) for Archie to send, as the existing reply playbook does
+    (post_reply is L0: drafts only). Sending replies automatically would need the cold-email send rules
+    (cooldown, attempts) reworked for replies; not done.
+  - The reply's words are Archie's wording in `offer-copy.json` → `replies` (marked assumed until he
+    reviews it), not a model's, so there's nothing for the fact check to check. An edit that drops
+    `{checkout_link}` still gets the link, at the end.
+  - Falls back to the ordinary reply draft when the reply isn't interested, when the email wasn't an
+    opportunity's, or while prices are unset. An opt-out is suppressed by rules first and never reaches
+    this.
+  - Making links by hand on the CRM company page is unchanged.

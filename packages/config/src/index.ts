@@ -1056,6 +1056,24 @@ export const OfferCopyConfig = z.strictObject({
       assumed: z.boolean(),
     }),
   ),
+  /**
+   * The reply to an interested answer, per offer (Archie, 2026-12-04). `{checkout_link}` is replaced by
+   * the checkout link, which is made only when Archie approves the card.
+   */
+  replies: z.record(
+    z.string().min(1),
+    z.strictObject({
+      body: z
+        .string()
+        .min(10)
+        .max(1000)
+        .refine(
+          (b) => b.split("{checkout_link}").length === 2,
+          "needs {checkout_link} exactly once",
+        ),
+      assumed: z.boolean(),
+    }),
+  ),
 });
 export type OfferCopyConfig = z.infer<typeof OfferCopyConfig>;
 export function loadOfferCopyConfig(raw: unknown = offerCopyJson): OfferCopyConfig {

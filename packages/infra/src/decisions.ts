@@ -14,6 +14,7 @@ import {
   parseCardRef,
 } from "./idea-cards.ts";
 import { recordOutcome } from "./ledger.ts";
+import { isOfferReplyTask, OFFER_REPLY_OPTIONS } from "./offer-reply.ts";
 import { applyContractAnswer } from "./opportunity-contract.ts";
 import {
   applyDraftCard,
@@ -137,11 +138,11 @@ export async function syncDecisions(d: DecisionDeps): Promise<number> {
       await open({
         type: DRAFT_CARD_TYPE,
         source_ref: `task:${t.task_id}`,
-        summary: `Email draft for ${ctx.entity_id ? await name(ctx.entity_id) : "a company"} (${ctx.opportunity?.opportunity_id ?? "opportunity"})`,
+        summary: `${isOfferReplyTask(t) ? "Reply with checkout link" : "Email draft"} for ${ctx.entity_id ? await name(ctx.entity_id) : "a company"} (${ctx.opportunity?.opportunity_id ?? "opportunity"})`,
         money_at_stake_gbp: Number((est.p_paid * fyv).toFixed(2)),
         money_kind: "estimated",
-        options: DRAFT_OPTIONS,
-        recommended: ctx.comply?.allow ? "approve" : "reject",
+        options: isOfferReplyTask(t) ? OFFER_REPLY_OPTIONS : DRAFT_OPTIONS,
+        recommended: isOfferReplyTask(t) || ctx.comply?.allow ? "approve" : "reject",
         safe_default: "reject",
         deadline: deadline(d, DRAFT_CARD_TYPE),
         context: ctx,

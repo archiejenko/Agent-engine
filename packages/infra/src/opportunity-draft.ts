@@ -1,5 +1,12 @@
 import type { InfraConfig } from "@ae/config";
 import type { DecisionOption, Storage, StoredTask } from "@ae/storage";
+import {
+  applyOfferReply,
+  isOfferReplyTask,
+  LINK_PLACEHOLDER,
+  linkPreviewText,
+  type OfferReplyState,
+} from "./offer-reply.ts";
 import { composeEmail } from "./outreach.ts";
 
 /**
@@ -51,7 +58,12 @@ export function draftCardContext(t: StoredTask, cfg: InfraConfig) {
   };
   const r = st.opportunity_review;
   const s = cfg.sender;
+  // An interested-reply card: the link doesn't exist until Archie approves, so the card shows its price.
+  const offer = (t.state as { offer_reply?: OfferReplyState }).offer_reply ?? null;
+  const shownBody = (b: string) =>
+    offer ? b.split(LINK_PLACEHOLDER).join(linkPreviewText(offer)) : b;
   return {
+    kind: offer ? "interested_reply" : "first_email",
     task_id: t.task_id,
     entity_id: st.opportunity_touch?.entity_id ?? null,
     playbook: t.playbook,
@@ -70,12 +82,23 @@ export function draftCardContext(t: StoredTask, cfg: InfraConfig) {
           to: r.recipient?.email ?? null,
           subject: r.draft.subject,
           // Exactly what send_email sends: the draft plus the sender's footer (opt-out, disclosures).
-          body: composeEmail(r.draft.body, cfg),
+          body: composeEmail(shownBody(r.draft.body), cfg),
         }
       : null,
     comply: r.comply_report ? { allow: r.comply_report.allow, pack: r.comply_report.pack } : null,
     fact_check: r.verify_report ? "passed" : null,
     facts: (r.company_brief?.facts ?? []).map((f) => f.statement),
+    ...(offer
+      ? {
+          reply_to: { from: offer.reply.from, subject: offer.reply.subject },
+          checkout: {
+            price_arm: offer.price_arm,
+            setup_gbp: offer.setup_gbp,
+            monthly_gbp: offer.monthly_gbp,
+            made: "when you approve",
+          },
+        }
+      : {}),
     cost_gbp: t.cost_gbp,
   };
 }
@@ -96,6 +119,21 @@ export async function applyDraftCard(
     ) => Promise<unknown>;
   },
 ): Promise<void> {
+  const t0 = await storage.tasks.get(taskId);
+  if (t0 && isOfferReplyTask(t0)) {
+    // An interested reply: no run waits for it, so the answer is applied here, on either runtime.
+    const d = o.defaulted
+      ? "reject"
+      : option === "reject"
+        ? "reject"
+        : o.edited
+          ? "edit"
+          : "approve";
+    await applyOfferReply(storage, taskId, d, o.defaulted ? null : o.edited, {
+      defaulted: o.defaulted,
+    });
+    return;
+  }
   const choice = o.defaulted
     ? "reject"
     : option === "reject"

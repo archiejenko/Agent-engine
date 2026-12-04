@@ -294,7 +294,6 @@ export function offerPrice(
   return { setup_gbp: setup, monthly_gbp: arm.monthly_gbp };
 }
 
-/** Makes a checkout link for a touch (Archie, from the dashboard). Refuses with why. */
 /** A checkout link's token: 32 random bytes (256 bits), base64url, 43 characters. Unguessable. */
 export const OFFER_TOKEN = /^[A-Za-z0-9_-]{43}$/;
 export function newOfferToken(): string {
@@ -302,6 +301,31 @@ export function newOfferToken(): string {
   let bin = "";
   for (const x of bytes) bin += String.fromCharCode(x);
   return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+/**
+ * Whether a checkout link could be made for this touch now, and at what price. Makes nothing: the
+ * interested-reply card uses it to show the price, and the link is made only on Archie's approval.
+ */
+export async function offerLinkPreview(
+  storage: Storage,
+  touchId: string,
+  cfg: SalesLinkConfig = loadSalesLinkConfig(),
+): Promise<
+  | { touch: TouchRow; offer_arm: string | null; setup_gbp: number; monthly_gbp: number }
+  | { refused: string }
+> {
+  const t = await storage.touches.get(touchId);
+  if (!t) return { refused: `no touch ${touchId}` };
+  if (t.status !== "sent") return { refused: `touch ${touchId} wasn't sent (${t.status})` };
+  const row = await storage.portfolio.opportunities.get(t.opportunity_id, t.version);
+  if (!row?.config) return { refused: `no opportunity ${t.opportunity_id} v${t.version}` };
+  const c = row.config as OpportunityConfig;
+  if (cfg.routes[c.route.route_id]?.checkout !== "offer_link")
+    return { refused: `route ${c.route.route_id} doesn't sell through offer links` };
+  const price = offerPrice(c, t.price_arm);
+  if ("refused" in price) return price;
+  return { touch: t, offer_arm: c.arms.offer[0] ?? null, ...price };
 }
 
 /**

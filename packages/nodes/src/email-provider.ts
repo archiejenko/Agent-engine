@@ -602,3 +602,37 @@ export class SmartleadInbox implements Inbox {
     return out;
   }
 }
+
+/**
+ * Smartlead replies received since `since`, each tied to the touch it answers (the recipient's latest
+ * lead). For the interested-reply card (Archie, 2026-12-04); opt-outs were already acted on when the
+ * webhook arrived. The words are untrusted: they only ever reach the reply classifier as data.
+ */
+export async function providerRepliesSince(storage: ProviderDeps["storage"], since: string) {
+  const out: {
+    message_id: string;
+    touch_id: string;
+    from: string;
+    subject: string;
+    body: string;
+    received_at: string;
+  }[] = [];
+  for (const e of await storage.webhookEvents.since(PROVIDER, "EMAIL_REPLY", since)) {
+    const ev = (e.payload ?? {}) as Record<string, unknown>;
+    const lead = String(ev.to_email ?? ev.lead_email ?? "").toLowerCase();
+    if (!lead) continue;
+    const latest = (
+      await storage.providerLeads.byRecipient(PROVIDER, await recipientHash(lead))
+    ).at(-1);
+    if (!latest?.touch_id) continue;
+    out.push({
+      message_id: `smartlead:${e.event_id}`,
+      touch_id: latest.touch_id,
+      from: lead,
+      subject: String(ev.subject ?? ""),
+      body: String(ev.preview_text ?? ev.reply_body ?? ""),
+      received_at: String(ev.time_replied ?? e.received_at),
+    });
+  }
+  return out;
+}

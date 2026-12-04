@@ -273,6 +273,8 @@ export async function processInbox(
     message: { id: string; from: string; subject: string; body: string; received_at: string };
     entity_id: string;
     thread_id: string;
+    /** The task that sent the email this answers (its opportunity touch, if any). */
+    task_id: string | null;
     synthetic: boolean;
   }[] = [];
   for (const m of await inbox.poll(since)) {
@@ -360,6 +362,7 @@ export async function processInbox(
         },
         entity_id: original.entity_id,
         thread_id: original.thread_id,
+        task_id: original.task_id ?? null,
         synthetic: original.task_id
           ? ((await storage.tasks.get(original.task_id))?.synthetic ?? false)
           : false,
