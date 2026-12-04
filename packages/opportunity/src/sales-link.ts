@@ -295,9 +295,22 @@ export function offerPrice(
 }
 
 /** Makes a checkout link for a touch (Archie, from the dashboard). Refuses with why. */
+/** A checkout link's token: 32 random bytes (256 bits), base64url, 43 characters. Unguessable. */
+export const OFFER_TOKEN = /^[A-Za-z0-9_-]{43}$/;
+export function newOfferToken(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(32));
+  let bin = "";
+  for (const x of bytes) bin += String.fromCharCode(x);
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+/**
+ * Makes the checkout link for one sent touch. Making it revokes the business's earlier unused links,
+ * so a business has at most one live link (Archie, 2026-12-04); each link can be used once.
+ */
 export async function createOfferLink(
   storage: Storage,
-  o: { touch_id: string; created_by: string; now: Date; token?: string },
+  o: { touch_id: string; created_by: string; now: Date },
   cfg: SalesLinkConfig = loadSalesLinkConfig(),
 ): Promise<OfferLinkRow | { refused: string }> {
   const t = await storage.touches.get(o.touch_id);
@@ -312,7 +325,7 @@ export async function createOfferLink(
   const price = offerPrice(c, t.price_arm);
   if ("refused" in price) return price;
   const link: OfferLinkRow = {
-    token: o.token ?? crypto.randomUUID().replace(/-/g, ""),
+    token: newOfferToken(),
     touch_id: t.touch_id,
     opportunity_id: t.opportunity_id,
     version: t.version,
@@ -326,6 +339,7 @@ export async function createOfferLink(
     expires_at: new Date(o.now.getTime() + cfg.offer_link_ttl_days * DAY).toISOString(),
   };
   await storage.offerLinks.add(link);
+  await storage.offerLinks.revokeForBusiness(link.business_id, link.created_at, link.token);
   return link;
 }
 

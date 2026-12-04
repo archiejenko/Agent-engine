@@ -428,6 +428,8 @@ export const ProductsConfig = z.object({
     human_minutes_target: z.number().positive(),
     base_url: z.string().url(),
     terms_version: z.string().min(1),
+    /** The one line describing the offer on a checkout link's page (Archie, 2026-12-04). */
+    offer_line: z.string().min(10).max(200),
     terms: z.array(z.string().min(1)).min(3),
   }),
   blind_verifier: z.object({
@@ -1067,6 +1069,12 @@ export function loadOfferCopyConfig(raw: unknown = offerCopyJson): OfferCopyConf
 export const SalesLinkConfig = z.strictObject({
   attribution_window_days: z.number().int().min(1).max(365),
   offer_link_ttl_days: z.number().int().min(1).max(90),
+  /** Requests per visitor IP on the public checkout pages (Workers Rate Limiting: period 10 or 60). */
+  public_rate_limit: z.strictObject({
+    _why: z.string().optional(),
+    limit: z.number().int().min(1).max(1000),
+    period_s: z.union([z.literal(10), z.literal(60)]),
+  }),
   routes: z.record(
     z.string().min(1),
     z.strictObject({

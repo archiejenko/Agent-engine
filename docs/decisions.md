@@ -1591,3 +1591,33 @@ Choices made while building:
   - The checkout link's price is frozen when it's made and lasts 30 days; it is refused while either
     price is unset or assumed.
 
+
+## 2026-12-04 — Archie's conditions for the public checkout page (4c approval), each tested
+
+- **What:** `/claim/offer/*` approved as a public page on four conditions, built and tested in
+  `apps/api/src/public-checkout.test.ts`:
+  1. **Public host, never behind Access.** The Worker answers claim pages only on `PUBLIC_BASE_URL`'s
+     host and never `/api` (or the dashboard) there; with no public host, claim pages answer nowhere.
+     `pnpm cf:deploy` now runs `scripts/check-access.ts` before deploying: it reads the account's Access
+     apps (Cloudflare API, read-only) and stops the deploy if any claim path on the public host would
+     sit behind Access, or if the dashboard's `/api` would be bypassed. After deploying it probes the
+     live host. Skipped while `PUBLIC_BASE_URL` is empty.
+  2. **Unguessable, single use per business.** Tokens are 32 random bytes (43 base64url characters).
+     A link is used once, atomically, when the buyer starts checkout (migration 0038, `used_at`); making
+     a new link for a business retires its earlier unused one (`revoked_at`), so a business has at most
+     one live link.
+  3. **Noindex and rate-limited.** Every claim response carries `X-Robots-Tag: noindex`, a robots meta
+     tag, `Cache-Control: no-store` and `Referrer-Policy: no-referrer` (the token is in the URL). Each
+     visitor IP gets 20 requests a minute (`sales-link.json`; the Workers Rate Limiting binding
+     `CLAIM_RATE_LIMIT`, a test keeps the two equal).
+  4. **Only the business name, the offer and the price.** Plus what a buyer has to see to buy: the
+     terms they agree to, the form and the legally required trading disclosure. No email, opportunity,
+     price arm, company number or fact. Without a registered name it says "your business".
+- **Choices:**
+  - Access picks the most specific app for a URL; between "exact host, short path" and "wildcard host,
+    longer path" the check doesn't guess: it ranks both ways and both must be a Bypass for Everyone.
+  - Used at checkout start, not at payment: a buyer who abandons Stripe's page needs a new link
+    (the cancel page says so). If starting the checkout fails before a session exists, the link stays
+    unused.
+  - The offer line is new config (`products.json` → `claim_site.offer_line`), not the cold-email offer
+    copy (that one is "assumed" and written for the model).

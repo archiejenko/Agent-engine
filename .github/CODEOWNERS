@@ -67,6 +67,10 @@
 # v4 Phase 4c: sales linked to opportunities (how payments are attributed; the distribute precondition)
 /packages/config/src/sales-link.json        @archiejenko
 /packages/storage/src/v4sales.ts            @archiejenko
+# Archie's 4c conditions: claim pages only on the public Bypass host, rate-limited; the Access check
+/apps/api/src/public-host.ts                @archiejenko
+/apps/api/src/access-check.ts               @archiejenko
+/scripts/check-access.ts                    @archiejenko
 
 # Eval harness and its holdout cases
 /evals/                                     @archiejenko

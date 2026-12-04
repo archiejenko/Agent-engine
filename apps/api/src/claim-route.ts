@@ -5,8 +5,9 @@ import {
   decideSource,
   externalActionsAllowed,
   handleClaimEvent,
-  liveOfferLink,
   loadBundledPlaybooks,
+  offerCompanyName,
+  offerLinkState,
   renderClaimPage,
   renderOfferPage,
   renderPublicPage,
@@ -26,6 +27,7 @@ import {
 import type { Storage } from "@ae/storage";
 import type { Hono } from "hono";
 import { z } from "zod";
+import { NOINDEX } from "./public-host.ts";
 
 /**
  * "Claim this site" (v2 Phase 4): public claim page and form, the customer's details form, the live
@@ -33,7 +35,6 @@ import { z } from "zod";
  */
 const SIMPLE = (title: string, extra = "") =>
   renderPublicPage(title, tradingDisclosure(loadInfraConfig().sender), extra);
-const NOINDEX = { "X-Robots-Tag": "noindex, nofollow", "Cache-Control": "no-store" };
 const esc = (s: string) =>
   s.replace(
     /[&<>"']/g,
@@ -58,6 +59,14 @@ export interface ClaimDeps {
 // biome-ignore lint/suspicious/noExplicitAny: the app's env type is generic across runtimes.
 export function mountClaims(app: Hono<any>, deps: ClaimDeps) {
   // ---- Offer links: one touch's checkout, at its opportunity's price (sales linked, 2026-12-04).
+  // Archie's conditions (2026-12-04): served only on the public host, noindex, rate-limited, single use,
+  // and the page shows only the business name, the offer and the price (public-host.ts, claim.ts).
+  const GONE: Record<string, string> = {
+    used: "This link has already been used. If you didn't finish paying, reply to our email and we'll send you a new one.",
+    replaced: "There's a newer link for your business. Please use the one in our latest email.",
+    expired: "This link has expired. Reply to our email and we'll send you a new one.",
+    unknown: "This link isn't valid.",
+  };
   app.get("/claim/offer/:token/thanks", (c) =>
     c.html(
       SIMPLE("Thank you. Check your email for a short form so we can build your site."),
@@ -65,15 +74,27 @@ export function mountClaims(app: Hono<any>, deps: ClaimDeps) {
       NOINDEX,
     ),
   );
+  app.get("/claim/offer/:token/cancelled", (c) =>
+    c.html(
+      SIMPLE(
+        "You haven't been charged. Each link works once, so reply to our email if you'd like a new one.",
+      ),
+      200,
+      NOINDEX,
+    ),
+  );
   app.get("/claim/offer/:token", async (c) => {
     const s = deps.storage(c.env);
-    const link = await liveOfferLink(s, c.req.param("token"));
-    if (!link || !deps.payments)
-      return c.html(SIMPLE("This link isn't valid any more."), 404, NOINDEX);
-    const entityId = link.business_id.replace(/^gb-ch:/, "");
-    const company = (await s.entities.get(entityId))?.name ?? entityId;
+    const st = await offerLinkState(s, c.req.param("token"));
+    if (st.state !== "live" || !deps.payments)
+      return c.html(SIMPLE(GONE[st.state] ?? "This link isn't valid."), 404, NOINDEX);
     return c.html(
-      renderOfferPage(loadInfraConfig(), loadProductsConfig(), link, company),
+      renderOfferPage(
+        loadInfraConfig(),
+        loadProductsConfig(),
+        st.link,
+        await offerCompanyName(s, st.link),
+      ),
       200,
       NOINDEX,
     );
@@ -107,7 +128,12 @@ export function mountClaims(app: Hono<any>, deps: ClaimDeps) {
           publicBaseUrl: deps.payments.publicBaseUrl,
         },
       );
-      if ("error" in r) return c.html(SIMPLE("This link isn't valid any more."), 404, NOINDEX);
+      if ("error" in r)
+        return c.html(
+          SIMPLE(r.error === "used" ? (GONE.used as string) : (GONE.unknown as string)),
+          404,
+          NOINDEX,
+        );
       return c.redirect(r.url, 303);
     } catch (e) {
       if (e instanceof PaymentsPausedError)

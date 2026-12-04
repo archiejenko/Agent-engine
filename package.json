@@ -16,7 +16,7 @@
     "test:watch": "vitest",
     "check": "pnpm typecheck && pnpm lint && pnpm test",
     "build:dashboard": "pnpm --filter @ae/dashboard build",
-    "cf:deploy": "pnpm gen:brain && pnpm rehearse:prod && pnpm build:dashboard && pnpm --filter @ae/api run cf:deploy",
+    "cf:deploy": "pnpm gen:brain && pnpm rehearse:prod && pnpm check:access && pnpm build:dashboard && pnpm --filter @ae/api run cf:deploy && pnpm check:access --live",
     "rehearse:prod": "tsx scripts/rehearse-prod-migrations.ts",
     "sources:download": "tsx scripts/download-sources.ts",
     "ingest:universe": "tsx scripts/ingest-universe.ts",
@@ -48,7 +48,8 @@
     "eval:nodes": "tsx scripts/eval-nodes.ts",
     "gen:graphs": "tsx scripts/gen-graphs.ts",
     "ideas:import": "tsx scripts/import-ideas.ts",
-    "compare:extractors": "tsx scripts/compare-extractors.ts"
+    "compare:extractors": "tsx scripts/compare-extractors.ts",
+    "check:access": "tsx scripts/check-access.ts"
   },
   "devDependencies": {
     "@ae/agent-runner": "workspace:*",

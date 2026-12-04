@@ -62,6 +62,7 @@ import { type AskQuestion, mountIdeas } from "./ideas-routes.ts";
 import { mountInboxes } from "./inboxes-route.ts";
 import { mountLetters } from "./letters-route.ts";
 import { mountPanels } from "./panels.ts";
+import { claimRateLimit, defaultClaimLimiter, hostGate, type RateLimiter } from "./public-host.ts";
 import { mountV3 } from "./v3-routes.ts";
 import { mountX402, type X402Deps } from "./x402-route.ts";
 
@@ -99,6 +100,13 @@ export interface AppDeps {
   ask?: (env: unknown) => AskQuestion;
   /** Data layer step 4: a 60-second cache for heavy aggregates (KV on Cloudflare). Absent = no cache. */
   cache?: (env: unknown) => CacheStore | null;
+  /**
+   * Which hostname serves public pages (Archie's 4c conditions). The Worker always sets it; null means
+   * no public host, so claim pages answer nowhere. Absent (local runs) = no host check.
+   */
+  hosts?: { public: string | null };
+  /** Rate limiter for the public claim pages (the Workers binding); absent = an in-memory one. */
+  claimLimiter?: (env: unknown) => RateLimiter;
 }
 
 const Decision = z.object({ decision: z.enum(["approve", "reject"]) });
@@ -201,6 +209,10 @@ export function createApp(deps: AppDeps) {
       throw e;
     }
   };
+  // Archie's 4c conditions: claim pages only on the public host (Bypass), never /api there; rate limit.
+  if (deps.hosts) app.use("*", hostGate(deps.hosts.public));
+  const fallbackLimiter = defaultClaimLimiter();
+  app.use("*", claimRateLimit(deps.claimLimiter ?? (() => fallbackLimiter)));
   if (deps.auth) app.use("/api/*", deps.auth);
   // After auth: only logged-in requests can read a cached answer. Never money caps or Budgets.
   if (deps.cache) for (const r of CACHED_ROUTES) app.use(r, cacheMiddleware(deps.cache));

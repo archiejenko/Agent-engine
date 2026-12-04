@@ -1,6 +1,6 @@
 import type { InfraConfig, ProductsConfig } from "@ae/config";
 import { legalDetailsArePlaceholders, tradingDisclosure } from "@ae/config";
-import { recordPayment, recordSale } from "@ae/opportunity";
+import { OFFER_TOKEN, recordPayment, recordSale } from "@ae/opportunity";
 import type {
   EmailSender,
   ModelClient,
@@ -113,18 +113,24 @@ export async function startClaim(
 // ---- Offer links: a checkout for one opportunity touch (sales linked to opportunities, 2026-12-04)
 
 /** The offer link page: the touch's business, the price frozen on the link, and the claim terms. */
+/**
+ * A checkout link's page. Archie's condition (2026-12-04): it shows only the business name, the offer and
+ * the price, plus what a buyer must see to buy (the terms they agree to, the form and the trading
+ * disclosure the law requires). Never the touch, opportunity, price arm, company number or any fact.
+ */
 export function renderOfferPage(
   cfg: InfraConfig,
   p: ProductsConfig,
-  link: OfferLinkRow,
-  company: string,
+  link: Pick<OfferLinkRow, "token" | "setup_gbp" | "monthly_gbp">,
+  company: string | null,
 ) {
   const c = p.claim_site;
   const terms = c.terms.map((t) => `<li>${esc(t)}</li>`).join("");
   return renderPublicPage(
-    `A website for ${company}`,
+    `A website for ${company ?? "your business"}`,
     tradingDisclosure(cfg.sender),
-    `<p>£${link.setup_gbp.toFixed(2)} setup, then £${link.monthly_gbp.toFixed(2)} a month. Card payment through Stripe.</p>
+    `<p>${esc(c.offer_line)}</p>
+<p>£${link.setup_gbp.toFixed(2)} setup, then £${link.monthly_gbp.toFixed(2)} a month. Card payment through Stripe.</p>
 <ul style="font-size:15px;line-height:1.5">${terms}</ul>
 <form method="post" action="/public/claim/offer/${esc(link.token)}" style="display:grid;gap:8px;max-width:360px">
 <label>Your name <input name="name" required maxlength="120" autocomplete="name"></label>
@@ -135,10 +141,35 @@ export function renderOfferPage(
   );
 }
 
-/** A live (unexpired) offer link, or null. */
-export async function liveOfferLink(storage: Storage, token: string, now: Date = new Date()) {
+export type OfferLinkState =
+  | { state: "live"; link: OfferLinkRow }
+  | { state: "used" | "replaced" | "expired" | "unknown" };
+
+/** Where a checkout link stands. A token that isn't the right shape is never looked up. */
+export async function offerLinkState(
+  storage: Storage,
+  token: string,
+  now: Date = new Date(),
+): Promise<OfferLinkState> {
+  if (!OFFER_TOKEN.test(token)) return { state: "unknown" };
   const link = await storage.offerLinks.get(token);
-  return link && Date.parse(link.expires_at) > now.getTime() ? link : null;
+  if (!link) return { state: "unknown" };
+  if (link.used_at) return { state: "used" };
+  if (link.revoked_at) return { state: "replaced" };
+  if (Date.parse(link.expires_at) <= now.getTime()) return { state: "expired" };
+  return { state: "live", link };
+}
+
+/** A live (unused, unreplaced, unexpired) offer link, or null. */
+export async function liveOfferLink(storage: Storage, token: string, now: Date = new Date()) {
+  const s = await offerLinkState(storage, token, now);
+  return s.state === "live" ? s.link : null;
+}
+
+/** The business name for a checkout page; never the company number. */
+export async function offerCompanyName(storage: Storage, link: OfferLinkRow) {
+  const e = await storage.entities.get(link.business_id.replace(/^gb-ch:/, ""));
+  return e?.name?.trim() ? e.name : null;
 }
 
 /**
@@ -161,33 +192,46 @@ export async function startOfferClaim(
   },
 ): Promise<{ url: string; claim_id: string } | { error: string }> {
   if (!o.accepted) return { error: "terms_not_accepted" };
-  const link = await liveOfferLink(storage, o.token, o.now);
-  if (!link || !provider.createSubscriptionCheckout) return { error: "not_available" };
+  const now = o.now ?? new Date();
+  const st = await offerLinkState(storage, o.token, now);
+  if (st.state !== "live") return { error: st.state === "used" ? "used" : "not_available" };
+  const link = st.link;
+  if (!provider.createSubscriptionCheckout) return { error: "not_available" };
+  // Single use: exactly one caller flips used_at; a second use or a race is refused.
+  const usedAt = now.toISOString();
+  if (!(await storage.offerLinks.consume(link.token, usedAt))) return { error: "used" };
   const entityId = link.business_id.replace(/^gb-ch:/, "");
-  const company = (await storage.entities.get(entityId))?.name ?? entityId;
+  const company = (await offerCompanyName(storage, link)) ?? "your business";
   const c = products.claim_site;
   const id = crypto.randomUUID();
   // The live site's address: not the token (which would let anyone open the checkout).
   const slug = `site-${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
   const base = `${o.publicBaseUrl}/claim/offer/${encodeURIComponent(o.token)}`;
-  const session = await provider.createSubscriptionCheckout({
-    product: "claim_site",
-    setup_fee_gbp: link.setup_gbp,
-    monthly_gbp: link.monthly_gbp,
-    description: `Website for ${company}`,
-    success_url: `${base}/thanks`,
-    cancel_url: base,
-    customer_email: o.email,
-    metadata: {
-      claim_id: id,
-      slug,
-      entity_id: entityId,
-      touch_id: link.touch_id,
-      opportunity_id: link.opportunity_id,
-      version: String(link.version),
-      price_arm: link.price_arm ?? "",
-    },
-  });
+  let session: { id: string; url: string };
+  try {
+    session = await provider.createSubscriptionCheckout({
+      product: "claim_site",
+      setup_fee_gbp: link.setup_gbp,
+      monthly_gbp: link.monthly_gbp,
+      description: `Website for ${company}`,
+      success_url: `${base}/thanks`,
+      cancel_url: `${base}/cancelled`,
+      customer_email: o.email,
+      metadata: {
+        claim_id: id,
+        slug,
+        entity_id: entityId,
+        touch_id: link.touch_id,
+        opportunity_id: link.opportunity_id,
+        version: String(link.version),
+        price_arm: link.price_arm ?? "",
+      },
+    });
+  } catch (e) {
+    // No checkout session exists, so nothing can be paid: the link is still unused.
+    await storage.offerLinks.release(link.token, usedAt);
+    throw e;
+  }
   await storage.siteClaims.create({
     id,
     slug,

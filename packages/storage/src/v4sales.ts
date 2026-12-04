@@ -47,6 +47,10 @@ export interface OfferLinkRow {
   created_by: string;
   created_at: string;
   expires_at: string;
+  /** Set once, when the buyer starts checkout: a link can be used once (Archie, 2026-12-04). */
+  used_at?: string | null;
+  /** Set when a newer link for the same business replaces it: one live link per business. */
+  revoked_at?: string | null;
 }
 
 const b = (v: unknown) => Number(v) === 1;
@@ -84,6 +88,8 @@ export function v4SalesStorage(db: SqlDriver) {
     created_by: r.created_by as string,
     created_at: r.created_at as string,
     expires_at: r.expires_at as string,
+    used_at: (r.used_at as string | null) ?? null,
+    revoked_at: (r.revoked_at as string | null) ?? null,
   });
 
   return {
@@ -168,6 +174,34 @@ export function v4SalesStorage(db: SqlDriver) {
       get: async (token: string) => {
         const rows = await db.all("SELECT * FROM offer_links WHERE token = ?", [token]);
         return rows[0] ? toLink(rows[0]) : null;
+      },
+      /**
+       * Uses a link once, atomically: true only for the one caller that flips used_at, and only while
+       * the link is unexpired and not revoked. A second use (or a race) gets false.
+       */
+      consume: async (token: string, at: string): Promise<boolean> => {
+        const r = await db.run(
+          `UPDATE offer_links SET used_at = ?
+           WHERE token = ? AND used_at IS NULL AND revoked_at IS NULL AND expires_at > ?`,
+          [at, token, at],
+        );
+        return r.changes > 0;
+      },
+      /** Undoes a use only when starting checkout failed before any session existed. */
+      release: async (token: string, at: string): Promise<void> => {
+        await db.run("UPDATE offer_links SET used_at = NULL WHERE token = ? AND used_at = ?", [
+          token,
+          at,
+        ]);
+      },
+      /** Revokes a business's unused links (all but `keep`): one live link per business. */
+      revokeForBusiness: async (businessId: string, at: string, keep: string): Promise<number> => {
+        const r = await db.run(
+          `UPDATE offer_links SET revoked_at = ?
+           WHERE business_id = ? AND token <> ? AND used_at IS NULL AND revoked_at IS NULL`,
+          [at, businessId, keep],
+        );
+        return r.changes;
       },
       forTouch: async (touchId: string) =>
         (

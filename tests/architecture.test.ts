@@ -262,6 +262,10 @@ describe("CODEOWNERS covers the safety layer (rule 14)", () => {
       // v4 Phase 4c: sales linked to opportunities
       "/packages/config/src/sales-link.json",
       "/packages/storage/src/v4sales.ts",
+      // Archie's 4c conditions: the public host gate, rate limit and the pre-deploy Access check
+      "/apps/api/src/public-host.ts",
+      "/apps/api/src/access-check.ts",
+      "/scripts/check-access.ts",
       "/packages/nodes/src/types.ts",
       "/packages/nodes/src/registry.ts",
       // v4 Phase 4: the one suppression function, the hostile-reply rules and the Postmaster card
