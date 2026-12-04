@@ -8,12 +8,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildSyntheticWorld, fakeModel } from "@ae/agent-runner";
 import { type D1Like as D1Like2, d1Driver, migrate, SqlStorage } from "@ae/storage";
-import { httpReadOnlyD1, inlineParams } from "@ae/storage/d1-remote";
+import { httpReadOnlyD1, inlineParams, wranglerSecretNames } from "@ae/storage/d1-remote";
 import {
   assertReadOnly,
   FirstLoadError,
   firstLoadRefusals,
   inspectLocalImport,
+  keysRefusal,
   type LoadManifest,
   loadChunks,
   ReadOnlyError,
@@ -44,6 +45,8 @@ let work: string;
 let dbPath: string;
 let manifest: LoadManifest;
 let chunkDir: string;
+/** Production with neither Companies House key set. */
+const noKeys = async () => ["X402_PAY_TO", "STRIPE_SECRET_KEY"];
 
 /** A Miniflare D1 as a RemoteD1; `failNext` makes the next applyFile throw before touching anything. */
 function target(
@@ -110,7 +113,7 @@ beforeAll(async () => {
   mf = new Miniflare({
     modules: true,
     script: "export default { fetch() { return new Response('ok'); } }",
-    d1Databases: ["T1", "T2", "T3", "T4", "T5", "T6", "CORE"],
+    d1Databases: ["T1", "T2", "T3", "T4", "T5", "T6", "T7", "T8", "CORE"],
   });
 }, 240_000);
 
@@ -227,6 +230,7 @@ describe("loading into an empty target", () => {
         localFactsMigrations: migrations,
         manifest,
         resuming: false,
+        keys: noKeys,
       }),
     ).toEqual([]);
     const state = await loadChunks(t, chunkDir, manifest, join(work, "state-t6.json"), {
@@ -262,6 +266,7 @@ describe("refusals (first load only)", () => {
       localFactsMigrations: [...migrations, "9999_future.sql"],
       manifest,
       resuming: false,
+      keys: noKeys,
     });
     expect(r1.join("\n")).toMatch(/behind/);
     expect(r1.join("\n")).toMatch(/queue isn't paused/);
@@ -274,6 +279,7 @@ describe("refusals (first load only)", () => {
         localFactsMigrations: migrations,
         manifest,
         resuming: false,
+        keys: noKeys,
       }),
     ).toEqual([]);
     // Resuming its own load is the one non-empty case allowed.
@@ -284,9 +290,123 @@ describe("refusals (first load only)", () => {
         localFactsMigrations: migrations,
         manifest,
         resuming: true,
+        keys: noKeys,
       }),
     ).toEqual([]);
   }, 60_000);
+});
+
+describe("Companies House keys in production (the queue pause doesn't stop their jobs)", () => {
+  it("refuses at the start while CH_API_KEY or CH_STREAM_KEY is set, and when it can't check", async () => {
+    const empty = target((await mf.getD1Database("T5")) as unknown as D1Like, "prod");
+    const paused = await coreWithQueue(true);
+    const migrations = readdirSync(migrationsDirFor("facts")).filter((f) => f.endsWith(".sql"));
+    const refusals = (keys: () => Promise<string[]>) =>
+      firstLoadRefusals({
+        facts: empty,
+        core: paused,
+        localFactsMigrations: migrations,
+        manifest,
+        resuming: false,
+        keys,
+      });
+    expect((await refusals(async () => ["CH_API_KEY"])).join("\n")).toMatch(
+      /CH_API_KEY is set in production/,
+    );
+    expect((await refusals(async () => ["CH_STREAM_KEY", "CH_API_KEY"])).join("\n")).toMatch(
+      /CH_API_KEY and CH_STREAM_KEY are set/,
+    );
+    // Fails closed.
+    expect(
+      (
+        await refusals(async () => {
+          throw new Error("not logged in");
+        })
+      ).join("\n"),
+    ).toMatch(/couldn't check production's keys/);
+    // Resuming doesn't skip the check.
+    expect(
+      await firstLoadRefusals({
+        facts: empty,
+        core: paused,
+        localFactsMigrations: migrations,
+        manifest,
+        resuming: true,
+        keys: async () => ["CH_STREAM_KEY"],
+      }),
+    ).toHaveLength(1);
+    expect(await refusals(noKeys)).toEqual([]);
+  }, 60_000);
+
+  it("stops before the next chunk when a key appears mid-load, then resumes once it's removed", async () => {
+    const db = await freshTarget("T7");
+    const t = target(db, "prod");
+    const statePath = join(work, "state-t7.json");
+    let names: string[] = [];
+    let checks = 0;
+    const probe = async () => {
+      checks++;
+      return names;
+    };
+    // Someone adds CH_STREAM_KEY while chunk 2 is loading.
+    const add = (n: number) => async () => {
+      if (checks === n) names = ["CH_STREAM_KEY"];
+      return keysRefusal(probe);
+    };
+    await expect(
+      loadChunks(t, chunkDir, manifest, statePath, { wait: async () => {}, beforeChunk: add(2) }),
+    ).rejects.toThrow(/stopped before .*CH_STREAM_KEY is set in production/);
+    // Exactly the chunks before the key appeared went in; nothing after.
+    expect(t.applied).toHaveLength(2);
+    const state = JSON.parse(readFileSync(statePath, "utf8"));
+    expect(state.done).toHaveLength(2);
+    // Still set: the rerun stops at the same place, before applying anything.
+    const again = target(db, "prod");
+    await expect(
+      loadChunks(again, chunkDir, manifest, statePath, {
+        wait: async () => {},
+        beforeChunk: () => keysRefusal(probe),
+      }),
+    ).rejects.toThrow(FirstLoadError);
+    expect(again.applied).toHaveLength(0);
+    // Removed: the rerun resumes and finishes, every count exact, no chunk twice.
+    names = [];
+    const resumed = target(db, "prod");
+    await loadChunks(resumed, chunkDir, manifest, statePath, {
+      wait: async () => {},
+      beforeChunk: () => keysRefusal(probe),
+    });
+    expect(resumed.applied).toHaveLength(manifest.chunks.length - 2);
+    expect(await verifyLoad(resumed, manifest)).toEqual([]);
+  }, 120_000);
+
+  it("checks before every retry of a failed chunk too", async () => {
+    const db = await freshTarget("T8");
+    const t = target(db, "prod", { failNext: 1 });
+    let calls = 0;
+    await expect(
+      loadChunks(t, chunkDir, manifest, join(work, "state-t8.json"), {
+        wait: async () => {},
+        // Fine for the first attempt; the key appears before the retry.
+        beforeChunk: async () => (++calls >= 2 ? "CH_API_KEY is set in production" : null),
+      }),
+    ).rejects.toThrow(/CH_API_KEY/);
+    expect(t.applied).toHaveLength(0);
+  }, 60_000);
+
+  it("reads the Worker's secret names from wrangler (names only)", async () => {
+    const seen: string[][] = [];
+    const probe = wranglerSecretNames("agent-engine", {
+      cwd: ".",
+      run: (args) => {
+        seen.push(args);
+        return 'Proxy warning\n[{"name":"CH_API_KEY","type":"secret_text"},{"name":"X402_PAY_TO","type":"secret_text"}]';
+      },
+    });
+    expect(await probe()).toEqual(["CH_API_KEY", "X402_PAY_TO"]);
+    expect(seen[0]).toEqual(["secret", "list", "--name", "agent-engine", "--format", "json"]);
+    expect(await keysRefusal(probe)).toMatch(/CH_API_KEY is set/);
+  });
 });
 
 describe("read-only connections", () => {

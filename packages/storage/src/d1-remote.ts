@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import type { SqlValue } from "./driver.ts";
-import { assertReadOnly, type RemoteD1 } from "./first-load.ts";
+import { assertReadOnly, type KeyProbe, type RemoteD1 } from "./first-load.ts";
 
 /**
  * Remote D1 connections for the first load (Node only).
@@ -93,6 +93,19 @@ export function wranglerD1(name: string, o: WranglerOptions): WranglerD1 {
       }
     },
   };
+}
+
+/**
+ * The names of a Worker's secrets (`wrangler secret list`: names only, never values). Production's keys
+ * are Worker secrets: wrangler.jsonc binds no Secrets Store secrets (the load script also refuses if it
+ * ever names one of the keys).
+ */
+export function wranglerSecretNames(worker: string, o: WranglerOptions): KeyProbe {
+  const run = o.run ?? defaultRun(o.cwd);
+  return async () =>
+    parseJson<{ name: string }[]>(
+      run(["secret", "list", "--name", worker, "--format", "json"], {}),
+    ).map((s) => s.name);
 }
 
 /** Creates a D1 database (the throwaway rehearsal one). */

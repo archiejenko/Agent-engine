@@ -22,10 +22,19 @@ import { createInterface } from "node:readline/promises";
 import { parseArgs } from "node:util";
 import { loadInfraPricesConfig, loadUniverseConfig } from "@ae/config";
 import { SqlStorage } from "@ae/storage";
-import { type WranglerD1, wranglerCreate, wranglerD1, wranglerDelete } from "@ae/storage/d1-remote";
+import {
+  type WranglerD1,
+  wranglerCreate,
+  wranglerD1,
+  wranglerDelete,
+  wranglerSecretNames,
+} from "@ae/storage/d1-remote";
 import {
   firstLoadRefusals,
   inspectLocalImport,
+  KEYS_MUST_BE_UNSET,
+  type KeyProbe,
+  keysRefusal,
   type LoadManifest,
   loadChunks,
   readOnlyDriver,
@@ -61,6 +70,19 @@ const nameOf = (binding: string) => {
   if (!m?.[1]) throw new Error(`no D1 database for binding ${binding} in apps/api/wrangler.jsonc`);
   return m[1];
 };
+const workerName = (() => {
+  const m = wranglerConfig.match(/"name":\s*"([^"]+)"/);
+  if (!m?.[1]) throw new Error("no Worker name in apps/api/wrangler.jsonc");
+  return m[1];
+})();
+/**
+ * The production keys check: the Worker's secrets (names only), plus any of the keys named in
+ * wrangler.jsonc (a var or a Secrets Store binding would also reach the Worker).
+ */
+const productionKeys: KeyProbe = async () => [
+  ...(await wranglerSecretNames(workerName, wrangler)()),
+  ...KEYS_MUST_BE_UNSET.filter((k) => wranglerConfig.includes(`"${k}"`)),
+];
 const fmt = (n: number) => n.toLocaleString("en-GB");
 const mb = (b: number) => `${(b / 1e6).toFixed(1)} MB`;
 
@@ -279,6 +301,7 @@ if (MODE === "load") {
     localFactsMigrations: readdirSync(migrationsDirFor("facts")).filter((f) => f.endsWith(".sql")),
     manifest,
     resuming,
+    keys: productionKeys,
   });
   if (refusals.length) throw new Error(`not loading:\n- ${refusals.join("\n- ")}`);
   if (!resuming) {
@@ -288,7 +311,11 @@ if (MODE === "load") {
     if (answer.trim() !== facts.name) throw new Error("not confirmed; nothing was written");
   } else log("resuming the production load where it stopped");
   const t = ms();
-  const state = await loadChunks(facts, dir, manifest, statePath, { log });
+  const state = await loadChunks(facts, dir, manifest, statePath, {
+    log,
+    // A key added mid-load stops it before the next chunk (resumable once the key is removed).
+    beforeChunk: () => keysRefusal(productionKeys),
+  });
   const diff = await verifyLoad(facts, manifest, state.baseline);
   if (diff.length) throw new Error(`counts differ after the load: ${JSON.stringify(diff)}`);
   console.log(

@@ -7,6 +7,25 @@ refresh is a separate design. Plan: `brain/build-reports/v4-phase3-import-plan.m
 **Order:** local import → **rehearsal into a throwaway database** → you approve its report → the
 production load → I run the read-only comparison and stop.
 
+## Keeping production still: from deploying `main` until the load is verified
+
+**Pausing the queue is not a full stop.** It stops queued tasks and graph runs, but the Companies
+House polling, the change feed and company re-fetches keep running (fixing that is in
+`docs/backlog.md`). What actually keeps every writer away from the companies database is these three
+conditions, **plus** the pause:
+
+1. **No Companies House keys in production.** `CH_API_KEY` and `CH_STREAM_KEY` stay unset on the
+   Worker (Controls → Keys shows "unset"). Your import's key lives only in `.dev.vars` on your laptop.
+   The load checks this itself, at the start and again before every chunk, and stops if either
+   appears.
+2. **The kill switch stays on** (engine pill shows sending stopped). It blocks paid x402 checks,
+   which would re-fetch a company.
+3. **Don't press these four dashboard buttons:** resolve a quarantined match, resolve a conflict,
+   the golden set, and resume a paused source. Each writes to the companies database.
+4. **And pause the queue** (the load refuses to start without it).
+
+Add the Companies House keys to production only after I've reported the comparison numbers.
+
 Every long step below is **safe to stop and run again**. If the laptop sleeps or the Wi-Fi drops, run
 the same command again and it carries on where it stopped.
 
@@ -126,8 +145,10 @@ Then send me `docs/gates/first-load-rehearsal.md` (or commit it), and wait for m
 
 ## 4. The production load (after you approve the rehearsal report)
 
-1. **Pause the queue:** dashboard → tap the engine pill → **Pause queue** → confirm.
-2. **Load:**
+1. **Check the three conditions** at the top of this page: no Companies House keys in production,
+   kill switch on, and none of the four buttons pressed.
+2. **Pause the queue:** dashboard → tap the engine pill → **Pause queue** → confirm.
+3. **Load:**
 
    ```bash
    caffeinate -dimsu pnpm prod:first-load load
@@ -135,14 +156,17 @@ Then send me `docs/gates/first-load-rehearsal.md` (or commit it), and wait for m
 
    It refuses, changing nothing, if:
    - production is behind this checkout's migrations;
+   - `CH_API_KEY` or `CH_STREAM_KEY` is set in production (or it can't check);
    - the queue isn't paused;
    - any company table already has rows (only `runs` may, since the live Worker writes those).
 
    Then it asks you to **type `agent-engine-facts`** to confirm, loads chunk by chunk, and checks
-   every count. **If it stops part-way, run the same command again:** it resumes, never loads a chunk
-   twice, and doesn't ask again.
-3. **Resume the queue:** engine pill → **Resume**.
-4. **Tell me it's done.** I run the read-only comparison with M0 against production and stop with the
+   every count. Before every chunk it checks the keys again; if one has appeared, it stops before
+   loading anything more. **If it stops part-way, fix the cause and run the same command again:** it
+   resumes, never loads a chunk twice, and doesn't ask again.
+4. **Resume the queue:** engine pill → **Resume**. Keep the other three conditions until I've
+   reported the comparison.
+5. **Tell me it's done.** I run the read-only comparison with M0 against production and stop with the
    numbers:
 
    ```bash
@@ -163,4 +187,6 @@ Then send me `docs/gates/first-load-rehearsal.md` (or commit it), and wait for m
 | "wrote outside the companies database" | Website ingestion (or another step) ran first | Ask me; don't delete anything |
 | "counts match neither before nor after" | Something else wrote to the target mid-load | Stop. Leave it as it is and send me the output |
 | "belongs to another load" | The local import changed since the load started | Ask me before moving `data/first-load/` aside |
+| "CH_API_KEY … is set in production" | A Companies House key is on the Worker | Remove it (Controls → Keys, or `pnpm --filter @ae/api exec wrangler secret delete CH_API_KEY`), then run the same command again |
+| "couldn't check production's keys" | Wrangler isn't logged in, or the wrong account | `wrangler login` (and `CLOUDFLARE_ACCOUNT_ID`), then run again |
 | A chunk keeps failing after 5 retries | Network or Cloudflare trouble | Wait, then run the same command again |

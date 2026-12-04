@@ -1545,3 +1545,18 @@ Plan: `brain/build-reports/os-country-aware-plan.md`. Gate: `docs/gates/os-m0b.m
   estimates were updated.
 - **Website ingestion (cutover Stage 4b) comes after the first load.** It writes model costs to the
   core database, which a first load doesn't carry, so the loader would refuse.
+
+## 2026-12-04 — First load refuses while Companies House keys are set in production
+
+- **What:** `pnpm prod:first-load load` refuses to start while `CH_API_KEY` or `CH_STREAM_KEY` is set
+  on the production Worker, and checks again before every chunk. A key appearing mid-load stops it
+  before the next chunk; the rerun resumes once the key is removed. If it can't check, it refuses.
+- **Why:** pausing the queue doesn't stop `poll_fallback`, the change feed, `company_events` or
+  `reverify`, and with those keys they write company data into the database being loaded. The
+  runbook now lists the real safety conditions: no Companies House keys in production, kill switch on,
+  four dashboard buttons left alone, plus the pause.
+- **How it checks:** the Worker's secret names (`wrangler secret list`: names only, never values), plus
+  any of the two names appearing in `apps/api/wrangler.jsonc`.
+- **Follow-up:** backlog #2. The queue pause must stop every job that writes company data, or be renamed.
+  It's a precondition for the first live send (v4 Phase 4 gate), owned by the integrations session.
+- **Who:** Archie, 2026-12-04.

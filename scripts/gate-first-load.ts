@@ -14,7 +14,7 @@ const SUITES: { file: string; criterion: string }[] = [
   {
     file: "tests/first-load.test.ts",
     criterion:
-      "Fixtures: measure → one-line chunks under 100 KB → load into a local D1 → exact counts → M0 comparison read-only; resume after a stop (no chunk twice); retry after a failed chunk; stop on an unexplained partial load; refusals (queue running, target not empty, migrations behind); read-only connections refuse writes",
+      "Fixtures: measure → one-line chunks under 100 KB → load into a local D1 → exact counts → M0 comparison read-only; resume after a stop (no chunk twice); retry after a failed chunk; stop on an unexplained partial load; refusals (queue running, target not empty, migrations behind, a Companies House key set in production); a key appearing mid-load stops it before the next chunk and the rerun resumes; read-only connections refuse writes",
   },
   {
     file: "packages/storage/src/__tests__/placement.test.ts",

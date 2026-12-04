@@ -91,7 +91,11 @@ and estimated cost from `infra-prices.json`. It then asks for a typed confirmati
      claims and observations, facts and fact history, ingest progress, rejections). The one exception
      is `runs`: it's append-only with unique ids, and the live Worker may have written rows before the
      load, so counts are checked against the baseline taken when the load starts;
-   - **the queue is paused** (engine sheet → Pause queue), so no scheduled job reads half-loaded data.
+   - **the queue is paused** (engine sheet → Pause queue), so no scheduled job reads half-loaded data;
+   - **`CH_API_KEY` and `CH_STREAM_KEY` are unset in production** (Archie, 2026-12-04). The pause
+     doesn't stop the polling fallback, the change feed or re-fetches, and those write company data.
+     Checked from the Worker's secret names (never values) at the start and again before every
+     chunk; a key appearing mid-load stops it before the next chunk, resumably.
 
    It also lists any core or telemetry rows the import touched, and stops if there are any (none
    expected).

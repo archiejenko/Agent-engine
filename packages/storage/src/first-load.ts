@@ -382,6 +382,30 @@ function chunkStatus(
 export class FirstLoadError extends Error {}
 
 /**
+ * Keys that let the production Worker write company data on its own while the load runs: CH_API_KEY
+ * (poll_fallback, reverify and the x402 premium check re-fetch companies) and CH_STREAM_KEY (the change
+ * feed). Pausing the queue doesn't stop those jobs (docs/backlog.md), so the load refuses while either
+ * is set: at the start, and again before every chunk.
+ */
+export const KEYS_MUST_BE_UNSET = ["CH_API_KEY", "CH_STREAM_KEY"] as const;
+
+/** Names (never values) of the keys the production Worker can read. */
+export type KeyProbe = () => Promise<string[]>;
+
+/** Why the keys stop a load, or null. Fails closed: a probe that can't answer is a refusal. */
+export async function keysRefusal(probe: KeyProbe): Promise<string | null> {
+  let names: string[];
+  try {
+    names = await probe();
+  } catch (e) {
+    return `couldn't check production's keys (${(e as Error).message}); not loading without that check`;
+  }
+  const set = KEYS_MUST_BE_UNSET.filter((k) => names.includes(k));
+  if (!set.length) return null;
+  return `${set.join(" and ")} ${set.length > 1 ? "are" : "is"} set in production, so the Worker could write company data during the load: remove ${set.length > 1 ? "them" : "it"} until the load is verified`;
+}
+
+/**
  * Loads every chunk not yet done, recording progress in `statePath` after each one. Resumable: a
  * chunk that isn't marked done is checked against the target's counts first: not applied → apply;
  * applied (the process died after D1 finished) → mark done, never apply twice; anything else →
@@ -392,7 +416,13 @@ export async function loadChunks(
   dir: string,
   manifest: LoadManifest,
   statePath: string,
-  o: { retries?: number; log?: (m: string) => void; wait?: (ms: number) => Promise<void> } = {},
+  o: {
+    retries?: number;
+    log?: (m: string) => void;
+    wait?: (ms: number) => Promise<void>;
+    /** Asked before every chunk (and every retry): a reason stops the load, resumably. */
+    beforeChunk?: () => Promise<string | null>;
+  } = {},
 ): Promise<LoadState> {
   const log = o.log ?? (() => {});
   const wait = o.wait ?? ((ms: number) => new Promise((r) => setTimeout(r, ms)));
@@ -431,6 +461,11 @@ export async function loadChunks(
       log(`${chunk.file}: already in the target (the last run stopped after D1 finished it)`);
     } else {
       for (let attempt = 0; ; attempt++) {
+        const stop = o.beforeChunk ? await o.beforeChunk() : null;
+        if (stop)
+          throw new FirstLoadError(
+            `stopped before ${chunk.file} (${state.done.length}/${manifest.chunks.length} done): ${stop}. Run the same command again once that's fixed; it resumes here`,
+          );
         try {
           const r = await target.applyFile(join(dir, chunk.file));
           state.rows_written += r.rowsWritten ?? 0;
@@ -474,8 +509,8 @@ export async function verifyLoad(
 
 /**
  * Why a first load into this target must not start (empty = go). First load only: the target's
- * migrations must be current, the queue paused, and every table it fills empty (unless this is the
- * same load resuming).
+ * migrations must be current, the queue paused, CH_API_KEY and CH_STREAM_KEY unset in production, and
+ * every table it fills empty (unless this is the same load resuming).
  */
 export async function firstLoadRefusals(o: {
   facts: Pick<RemoteD1, "select">;
@@ -483,8 +518,11 @@ export async function firstLoadRefusals(o: {
   localFactsMigrations: string[];
   manifest: LoadManifest;
   resuming: boolean;
+  keys: KeyProbe;
 }): Promise<string[]> {
   const out: string[] = [];
+  const keys = await keysRefusal(o.keys);
+  if (keys) out.push(keys);
   const applied = new Set(
     (await o.facts.select<{ name: string }>("SELECT name FROM d1_migrations")).map((r) => r.name),
   );
