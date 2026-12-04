@@ -1,5 +1,6 @@
 import type { InfraConfig, ProductsConfig } from "@ae/config";
 import { legalDetailsArePlaceholders, tradingDisclosure } from "@ae/config";
+import { recordPayment, recordSale } from "@ae/opportunity";
 import type {
   EmailSender,
   ModelClient,
@@ -8,7 +9,7 @@ import type {
   SubscriptionEvent,
 } from "@ae/ports";
 import { InMemoryQueue } from "@ae/ports";
-import type { ClaimRow, Storage, StoredTask } from "@ae/storage";
+import type { ClaimRow, OfferLinkRow, Storage, StoredTask } from "@ae/storage";
 import { recordOutcome } from "./ledger.ts";
 import { renderPublicPage } from "./letters/render.ts";
 import type { LoadedPlaybook } from "./playbook.ts";
@@ -109,6 +110,111 @@ export async function startClaim(
   return { url: session.url, claim_id: id };
 }
 
+// ---- Offer links: a checkout for one opportunity touch (sales linked to opportunities, 2026-12-04)
+
+/** The offer link page: the touch's business, the price frozen on the link, and the claim terms. */
+export function renderOfferPage(
+  cfg: InfraConfig,
+  p: ProductsConfig,
+  link: OfferLinkRow,
+  company: string,
+) {
+  const c = p.claim_site;
+  const terms = c.terms.map((t) => `<li>${esc(t)}</li>`).join("");
+  return renderPublicPage(
+    `A website for ${company}`,
+    tradingDisclosure(cfg.sender),
+    `<p>£${link.setup_gbp.toFixed(2)} setup, then £${link.monthly_gbp.toFixed(2)} a month. Card payment through Stripe.</p>
+<ul style="font-size:15px;line-height:1.5">${terms}</ul>
+<form method="post" action="/public/claim/offer/${esc(link.token)}" style="display:grid;gap:8px;max-width:360px">
+<label>Your name <input name="name" required maxlength="120" autocomplete="name"></label>
+<label>Email <input name="email" type="email" required maxlength="200" autocomplete="email"></label>
+<label><input type="checkbox" name="accept" value="1" required> I agree to these terms (version ${esc(c.terms_version)}) and I'm buying for the business named above.</label>
+<button type="submit">Continue to payment</button>
+</form>`,
+  );
+}
+
+/** A live (unexpired) offer link, or null. */
+export async function liveOfferLink(storage: Storage, token: string, now: Date = new Date()) {
+  const link = await storage.offerLinks.get(token);
+  return link && Date.parse(link.expires_at) > now.getTime() ? link : null;
+}
+
+/**
+ * Starts a claim from an offer link: a subscription checkout at the link's frozen price, carrying the
+ * touch (and its opportunity, version and price arm) in the checkout's metadata, so the payment links
+ * to that touch directly. Fulfilment is the same workflow as any claim.
+ */
+export async function startOfferClaim(
+  storage: Storage,
+  cfg: InfraConfig,
+  products: ProductsConfig,
+  provider: PaymentProvider,
+  o: {
+    token: string;
+    name: string;
+    email: string;
+    accepted: boolean;
+    publicBaseUrl: string;
+    now?: Date;
+  },
+): Promise<{ url: string; claim_id: string } | { error: string }> {
+  if (!o.accepted) return { error: "terms_not_accepted" };
+  const link = await liveOfferLink(storage, o.token, o.now);
+  if (!link || !provider.createSubscriptionCheckout) return { error: "not_available" };
+  const entityId = link.business_id.replace(/^gb-ch:/, "");
+  const company = (await storage.entities.get(entityId))?.name ?? entityId;
+  const c = products.claim_site;
+  const id = crypto.randomUUID();
+  // The live site's address: not the token (which would let anyone open the checkout).
+  const slug = `site-${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
+  const base = `${o.publicBaseUrl}/claim/offer/${encodeURIComponent(o.token)}`;
+  const session = await provider.createSubscriptionCheckout({
+    product: "claim_site",
+    setup_fee_gbp: link.setup_gbp,
+    monthly_gbp: link.monthly_gbp,
+    description: `Website for ${company}`,
+    success_url: `${base}/thanks`,
+    cancel_url: base,
+    customer_email: o.email,
+    metadata: {
+      claim_id: id,
+      slug,
+      entity_id: entityId,
+      touch_id: link.touch_id,
+      opportunity_id: link.opportunity_id,
+      version: String(link.version),
+      price_arm: link.price_arm ?? "",
+    },
+  });
+  await storage.siteClaims.create({
+    id,
+    slug,
+    entity_id: entityId,
+    source_task_id: null,
+    email: o.email,
+    name: o.name,
+    status: "checkout_started",
+    session_id: session.id,
+    details_token: crypto.randomUUID().replace(/-/g, ""),
+    terms_version: c.terms_version,
+    setup_fee_gbp: link.setup_gbp,
+    monthly_gbp: link.monthly_gbp,
+    synthetic: link.synthetic,
+  });
+  await recordOutcome(storage, cfg, {
+    event: "checkout_started",
+    entity_id: entityId,
+    task: null,
+    source: "stripe",
+    dedupe_key: `checkout_started:${session.id}`,
+    value_gbp: link.setup_gbp + link.monthly_gbp,
+    dry_run: session.id.startsWith("cs_test_"),
+  });
+  return { url: session.url, claim_id: id };
+}
+
 const STOPPED: ClaimRow["status"][] = ["cancelled", "refunded"];
 
 /**
@@ -129,15 +235,26 @@ export async function handleClaimEvent(
     if (!claim) return { claim_id: null, action: "unknown claim" };
     const source = claim.source_task_id ? await storage.tasks.get(claim.source_task_id) : null;
     const testMode = ev.session_id.startsWith("cs_test_");
-    const first = await storage.ledger.record({
-      rail: "stripe",
-      reference: ev.session_id,
-      payer: ev.customer_email,
-      amount_gbp: ev.amount_gbp,
-      currency_amount: `${ev.amount_gbp.toFixed(2)} GBP`,
-      dry_run: testMode,
-      task_id: claim.source_task_id,
-    });
+    // The payment and its sale, linked to the opportunity touch the checkout carried (an offer link),
+    // else the paying task's touch, else the business's latest touch (sales-link.ts).
+    const first = await recordPayment(
+      storage,
+      {
+        rail: "stripe",
+        reference: ev.session_id,
+        payer: ev.customer_email,
+        amount_gbp: ev.amount_gbp,
+        currency_amount: `${ev.amount_gbp.toFixed(2)} GBP`,
+        dry_run: testMode,
+        task_id: claim.source_task_id,
+      },
+      {
+        entity_id: claim.entity_id,
+        touch_id: ev.metadata.touch_id ?? null,
+        synthetic: claim.synthetic,
+        at: new Date().toISOString(),
+      },
+    );
     await recordOutcome(storage, cfg, {
       event: "paid",
       entity_id: claim.entity_id,
@@ -187,15 +304,25 @@ export async function handleClaimEvent(
   if (ev.kind === "invoice_paid") {
     if (ev.first_invoice)
       return { claim_id: claim.id, action: "first invoice (counted at checkout)" };
-    const first = await storage.ledger.record({
-      rail: "stripe",
-      reference: ev.invoice_id,
-      payer: claim.email,
-      amount_gbp: ev.amount_gbp,
-      currency_amount: `${ev.amount_gbp.toFixed(2)} GBP`,
-      dry_run: ev.invoice_id.startsWith("in_test_"),
-      task_id: claim.source_task_id,
-    });
+    // A renewal belongs to the opportunity its first payment was linked to.
+    const first = await recordPayment(
+      storage,
+      {
+        rail: "stripe",
+        reference: ev.invoice_id,
+        payer: claim.email,
+        amount_gbp: ev.amount_gbp,
+        currency_amount: `${ev.amount_gbp.toFixed(2)} GBP`,
+        dry_run: ev.invoice_id.startsWith("in_test_"),
+        task_id: claim.source_task_id,
+      },
+      {
+        entity_id: claim.entity_id,
+        follows: claim.session_id ? { rail: "stripe", reference: claim.session_id } : null,
+        synthetic: claim.synthetic,
+        at: new Date().toISOString(),
+      },
+    );
     await recordOutcome(storage, cfg, {
       event: "paid",
       entity_id: claim.entity_id,
@@ -210,6 +337,21 @@ export async function handleClaimEvent(
   }
   // Cancelled or refunded: stop fulfilment at its next step and take the site down.
   const status = ev.kind === "charge_refunded" ? "refunded" : "cancelled";
+  // The refund (negative) or cancellation (0) goes to the same opportunity as the first payment.
+  await recordSale(storage, {
+    rail: "stripe",
+    reference: ev.kind === "charge_refunded" ? ev.charge_id : (ev.subscription_id ?? claim.id),
+    event: ev.kind === "charge_refunded" ? "refunded" : "churned",
+    amount_gbp: ev.kind === "charge_refunded" ? ev.amount_refunded_gbp : 0,
+    entity_id: claim.entity_id,
+    follows: claim.session_id ? { rail: "stripe", reference: claim.session_id } : null,
+    test_mode:
+      ev.kind === "charge_refunded"
+        ? ev.charge_id.startsWith("ch_test_")
+        : (claim.session_id ?? "").startsWith("cs_test_"),
+    synthetic: claim.synthetic,
+    at: new Date().toISOString(),
+  });
   await recordOutcome(storage, cfg, {
     event: ev.kind === "charge_refunded" ? "refunded" : "churned",
     entity_id: claim.entity_id,

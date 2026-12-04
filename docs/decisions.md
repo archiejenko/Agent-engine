@@ -1562,3 +1562,32 @@ Choices made while building:
   change; the rule's own version (2) and `effective_from` (2026-12-04) record the change.
 - **Tests:** `packages/nodes/src/__tests__/footer.test.ts`: the footer passes with "stop", 'stop',
   “stop” and ‘stop’; the rule still refuses an email with no opt-out wording.
+
+## 2026-12-04 — v4 Phase 4c built: sales linked to opportunities (gate in `docs/gates/v4-phase4c.md`)
+
+- **What:** every payment (Stripe claim checkout, renewal, refund, cancellation, products checkout,
+  x402 call) is written through one function (`recordPayment` / `recordSale`) to the payments ledger and
+  a new append-only sales ledger (`opportunity_sales`, migration 0037), attributed to an opportunity,
+  version and email (touch), or kept as unlinked. Archie makes a **checkout link** per email on the CRM
+  company page; it charges that opportunity's price for the email's price arm and carries the email to
+  Stripe. The lifecycle's `paid`, `revenue_gbp` and `margin_per_gbp` now come only from linked sales.
+  Report: `brain/build-reports/v4-phase4c.md`. **Stopped for Archie.**
+- **Choices:**
+  - Attribution order: the checkout link's email → the paying task's email → the business's most recent
+    sent email within 90 days (`sales-link.json`) → unlinked (kept, alert). Refunds, renewals and
+    cancellations follow the payment they undo. A live payment never links to a dry-run or simulated
+    email; a Stripe test payment may (that's how the wire test runs on dry-run sends).
+  - "Linked" (the `distribute` precondition) = the route has a sales path in `sales-link.json` AND a
+    Stripe **test** payment has come through that opportunity version's own checkout link (the wire
+    test), so the lock opens only on proof from the real deployment, not on a code flag. Each config
+    version needs its own.
+  - Test-mode, simulated and holdout sales never count as the opportunity's money; `paid` counts
+    businesses whose payments, net of refunds, are above zero.
+  - Products checkouts and x402 calls name no buyer business (the company in a report or check isn't
+    the buyer), so they stay unlinked unless the checkout carried an email or `sales-link.json` lists
+    the x402 endpoint for an opportunity (none yet). They raise no alert.
+  - One new public page, `/claim/offer/<link>`, next to the existing `/claim/<slug>` (the checkout
+    needs a page the buyer can open). Making a link is behind Access.
+  - The checkout link's price is frozen when it's made and lasts 30 days; it is refused while either
+    price is unset or assumed.
+

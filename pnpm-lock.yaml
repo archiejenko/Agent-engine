@@ -372,6 +372,9 @@ importers:
       '@ae/infra':
         specifier: workspace:*
         version: link:../infra
+      '@ae/opportunity':
+        specifier: workspace:*
+        version: link:../opportunity
       '@ae/ports':
         specifier: workspace:*
         version: link:../ports

@@ -259,6 +259,9 @@ describe("CODEOWNERS covers the safety layer (rule 14)", () => {
       "/packages/infra/src/opportunity-draft.ts",
       "/packages/nodes/src/opportunity-host.ts",
       "/packages/config/src/lifecycle.json",
+      // v4 Phase 4c: sales linked to opportunities
+      "/packages/config/src/sales-link.json",
+      "/packages/storage/src/v4sales.ts",
       "/packages/nodes/src/types.ts",
       "/packages/nodes/src/registry.ts",
       // v4 Phase 4: the one suppression function, the hostile-reply rules and the Postmaster card
@@ -321,5 +324,39 @@ describe("v4 Phase 4: one suppression function (Archie, 2026-12-02)", () => {
     expect(read("packages/nodes/src/email-provider.ts")).toMatch(/suppress: SuppressFn/);
     expect(read("apps/api/src/app.ts")).toMatch(/makeSuppressor\(/);
     expect(read("apps/api/src/app.ts")).toMatch(/app\.post\("\/api\/suppressions"/);
+  });
+});
+
+describe("v4 sales linked to opportunities (Archie's precondition for distribute)", () => {
+  /** Only the sales-link code writes a payment; storage defines the ledgers; tests may seed them. */
+  const ALLOWED = [
+    /^packages\/opportunity\/src\/sales-link\.ts$/,
+    /^packages\/storage\//,
+    /__tests__\//,
+    /\.test\.tsx?$/,
+  ];
+  const read = (f: string) => readFileSync(join(ROOT, f), "utf8");
+  it("no code writes a payment except through recordPayment / recordSale", () => {
+    const offenders = files
+      .filter((f) => !ALLOWED.some((a) => a.test(f)))
+      .filter((f) =>
+        /\.ledger\.record\(|\.sales\.add\(|INSERT[^"'`]*INTO\s+(payments_ledger|opportunity_sales)/i.test(
+          read(f),
+        ),
+      );
+    expect(offenders).toEqual([]);
+  });
+  it("every payment entry point records through it (claim checkout, renewal, refund, products, x402)", () => {
+    const claim = read("packages/infra/src/claim.ts");
+    expect(claim.match(/recordPayment\(/g)?.length).toBe(2);
+    expect(claim).toMatch(/recordSale\(/);
+    expect(read("packages/products/src/stripe-events.ts")).toMatch(/recordPayment\(/);
+    expect(read("apps/api/src/x402-route.ts")).toMatch(/recordPayment\(/);
+  });
+  it("the lifecycle's money comes from linked sales, never the opportunity row", () => {
+    const lc = read("packages/opportunity/src/lifecycle.ts");
+    expect(lc).toMatch(/paid: linked\.paid/);
+    expect(lc).toMatch(/revenue_gbp: linked\.revenue_gbp/);
+    expect(lc).not.toMatch(/revenue_gbp: row\.revenue_gbp/);
   });
 });

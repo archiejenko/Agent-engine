@@ -8,6 +8,7 @@ import { runV4Phase2Gate } from "../apps/api/src/gates/v4-phase2.ts";
 import { runV4Phase3Gate } from "../apps/api/src/gates/v4-phase3.ts";
 import { runV4Phase4Gate } from "../apps/api/src/gates/v4-phase4.ts";
 import { runV4Phase4bGate } from "../apps/api/src/gates/v4-phase4b.ts";
+import { runV4Phase4cGate } from "../apps/api/src/gates/v4-phase4c.ts";
 import { ROOT } from "./lib.ts";
 
 // v4 gates (PLAN.md §8): `pnpm gate:v4 --phase N` writes docs/gates/v4-phaseN.md.
@@ -21,6 +22,7 @@ const GATES: Record<
   "3": () => runV4Phase3Gate(ROOT),
   "4": () => runV4Phase4Gate(ROOT),
   "4b": () => runV4Phase4bGate(ROOT),
+  "4c": () => runV4Phase4cGate(ROOT),
 };
 const run = GATES[values.phase as string];
 if (!run) throw new Error(`no v4 gate for phase ${values.phase}`);
@@ -46,6 +48,12 @@ NOTES["4b"] = [
   "The hosted runs use the SAME `graph_run` workflow definition Cloudflare runs as GraphRunWorkflow, on the local persisted-step engine (the same step.do / step.sleep / step.waitForEvent contract). The Worker bundle check builds the real bundle with Wrangler and boots it in workerd.",
   'Footer wording: double quotes around "stop" instead of Archie\'s single quotes, because the unchanged UK pack\'s pattern is `reply "stop"`; a punctuation-only change.',
   "Sales linking itself isn't built (the phase after this one): until it is, nothing can enter `distribute`, by design.",
+  "`pnpm check` (typecheck + lint + every test, including every earlier gate's test) was green before the commit that carries this report.",
+];
+NOTES["4c"] = [
+  "Sandbox setup throughout: fake model behind the real Batch API queue, fake email, fake Stripe (signed webhooks, test-mode ids), a test clock. Nothing external happened; the kill switch stayed on (rule 9).",
+  "The end-to-end tests run the hosted graph (Phase 4b) to a sent touch, then the real API routes: Archie's checkout link, the public offer page, the Stripe webhook and the claim flow.",
+  "The wire test on Archie's deployment is the same flow with Stripe in test mode and the test card (docs/runbooks/sales-link.md). Until it has run, opportunity #1 can't enter distribute.",
   "`pnpm check` (typecheck + lint + every test, including every earlier gate's test) was green before the commit that carries this report.",
 ];
 const md = gateMarkdown(

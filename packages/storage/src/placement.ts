@@ -111,6 +111,9 @@ const CORE = [
   "webhook_events",
   "outreach_cohorts",
   "cohort_members",
+  // v4 sales linked to opportunities: the sales ledger and per-touch checkout links
+  "opportunity_sales",
+  "offer_links",
   // customers and outreach
   "customers",
   "watches",

@@ -13,6 +13,7 @@ import type { V2Storage } from "./v2.ts";
 import type { V3Storage } from "./v3.ts";
 import type { V4Storage } from "./v4.ts";
 import type { V4P3Storage } from "./v4p3.ts";
+import type { V4SalesStorage } from "./v4sales.ts";
 
 export type RunStatus = "running" | "succeeded" | "failed" | "rolled_back";
 
@@ -94,7 +95,8 @@ export interface Storage
     IdeasStorage,
     IdeaMatrixStorage,
     V4Storage,
-    V4P3Storage {
+    V4P3Storage,
+    V4SalesStorage {
   runs: {
     start(input: { kind: string; config_versions?: Record<string, string> }): Promise<Run>;
     finish(runId: string, status: Exclude<RunStatus, "running">): Promise<void>;

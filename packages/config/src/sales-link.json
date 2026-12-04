@@ -1,0 +1,13 @@
+{
+  "_note": "How payments are linked to opportunities (Archie's precondition for `distribute`, 2026-12-03). Each route says which rails it sells through and how a buyer reaches a checkout. A sale is attributed by: the checkout's own touch (an offer link), else the paying task's touch, else the business's most recent sent touch within the window. x402 endpoints map to an opportunity only if listed here (none yet).",
+  "attribution_window_days": 90,
+  "offer_link_ttl_days": 30,
+  "routes": {
+    "service_retainer": {
+      "rails": ["stripe"],
+      "checkout": "offer_link",
+      "product": "claim_site"
+    }
+  },
+  "x402_endpoints": {}
+}

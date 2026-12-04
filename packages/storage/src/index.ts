@@ -92,3 +92,10 @@ export type {
   TouchStatus,
   V4P3Storage,
 } from "./v4p3.ts";
+export type {
+  OfferLinkRow,
+  SaleEvent,
+  SaleMethod,
+  SaleRow,
+  V4SalesStorage,
+} from "./v4sales.ts";

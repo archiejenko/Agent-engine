@@ -1,136 +1,14 @@
-import { join } from "node:path";
-import { AgentService, loadPlaybooks } from "@ae/agent-runner";
-import {
-  type InfraConfig,
-  loadDecisionsConfig,
-  loadInfraConfig,
-  loadMarketPacksConfig,
-  rawOpportunity1,
-} from "@ae/config";
-import {
-  decide,
-  expireDecisions,
-  GRAPH_WORKFLOW,
-  KeyRing,
-  openContractCard,
-  setKillSwitch,
-  syncDecisions,
-} from "@ae/infra";
-import { NODE_FAKE_HANDLERS } from "@ae/nodes";
-import { seedCompany } from "@ae/nodes/evals";
-import { compileOpportunity } from "@ae/opportunity";
-import {
-  type BatchModelPort,
-  FakeBatchModel,
-  FakeEmailSender,
-  FakeKeyStore,
-  FakeModel,
-} from "@ae/ports";
+import { decide, expireDecisions, GRAPH_WORKFLOW, setKillSwitch, syncDecisions } from "@ae/infra";
+import type { BatchModelPort } from "@ae/ports";
 import type { DecisionRow, Storage, StoredTask } from "@ae/storage";
-import { openSqliteStorage } from "@ae/storage/sqlite";
 import { beforeEach, describe, expect, it } from "vitest";
+
+import { entity, type Harness, opportunityHarness } from "./gates/opportunity-harness.ts";
 
 /**
  * v4 Phase 4b: compiled opportunity graphs hosted on the `graph_run` workflow (the same definition
  * Cloudflare runs as GraphRunWorkflow), with the opportunity draft card on Needs you.
  */
-const root = join(import.meta.dirname, "../../..");
-const word = (i: number) => String.fromCharCode(65 + Math.floor(i / 26), 65 + (i % 26));
-const entity = (i: number) => String(41_000_000 + i);
-
-export interface Harness {
-  storage: Storage;
-  service: AgentService;
-  email: FakeEmailSender;
-  clock: { t: number };
-  /** Moves the clock past every sleep (batch waits) and wakes the workflows until nothing is due. */
-  drain(): Promise<void>;
-  /** Archie signs opportunity #1 on its card (the one recorded-approval path). */
-  sign(): Promise<void>;
-  seed(i: number, o?: { email?: string | null; year?: number }): Promise<void>;
-  card(taskId: string): Promise<DecisionRow | null>;
-  dd: Parameters<typeof decide>[0];
-}
-
-export async function opportunityHarness(o: { batch?: BatchModelPort } = {}): Promise<Harness> {
-  const storage = await openSqliteStorage(":memory:");
-  const infra: InfraConfig = structuredClone(loadInfraConfig());
-  infra.sender.from_email = "hello@sender.example";
-  infra.sender.legal.company_number = "12345678";
-  infra.sender.legal.registered_office = "1 Test Street, Manchester";
-  const clock = { t: Date.now() };
-  const now = () => new Date(clock.t);
-  const keys = new FakeKeyStore();
-  await keys.put("SMARTLEAD_API_KEY", "smartlead-test-key-0123456789");
-  const email = new FakeEmailSender();
-  const service = new AgentService({
-    storage,
-    infra,
-    playbooks: await loadPlaybooks(join(root, "playbooks")),
-    graphEngine: { enabled: true },
-    opportunityGraph: { enabled: true },
-    keys: new KeyRing(keys, storage),
-    // The v4 core nodes' batched calls (brief, write, verify) answered by their fakes.
-    batch: o.batch ?? new FakeBatchModel(new FakeModel(NODE_FAKE_HANDLERS)),
-    email,
-    now,
-    synthetic: true,
-  });
-  const dd = {
-    storage,
-    cfg: infra,
-    dcfg: loadDecisionsConfig(),
-    now,
-    decideTask: (
-      id: string,
-      x: "approve" | "edit" | "reject",
-      t: string | null,
-      o?: { defaulted?: boolean },
-    ) => service.decide(id, x, t, o),
-  };
-  const drain = async () => {
-    for (let i = 0; i < 200; i++) {
-      clock.t += 31 * 60_000;
-      await service.processGraphJobs();
-      if ((await service.workflows.tick()) === 0) break;
-    }
-  };
-  return {
-    storage,
-    service,
-    email,
-    clock,
-    drain,
-    dd,
-    async sign() {
-      const r = await compileOpportunity(rawOpportunity1(), {
-        library: await service.nodeLibrary(),
-        policy: service.graphDeps.policy,
-        infra,
-        packs: loadMarketPacksConfig(),
-        purpose: "dry_run",
-      });
-      const card = await openContractCard(storage, loadDecisionsConfig(), r, { synthetic: true });
-      await decide(dd, card.id, "sign", "archie");
-    },
-    async seed(i, o = {}) {
-      await seedCompany(storage, entity(i), `HOSTED ${word(i)} SERVICES LTD`, {
-        incorporation_date: "2012-03-01",
-        company_type: "ltd",
-        website_found: true,
-        website_url: `hosted${i}.example`, // the website ingest stores the bare domain
-        website_copyright_year: o.year ?? 2016,
-        website_mobile_ready: false,
-        ...(o.email === null ? {} : { contact_email: o.email ?? `info@hosted${i}.example` }),
-      });
-    },
-    async card(taskId) {
-      await syncDecisions(dd);
-      return storage.decisions.openFor("opportunity_draft", `task:${taskId}`);
-    },
-  };
-}
-
 const state = async (s: Storage, id: string) => (await s.tasks.get(id)) as StoredTask;
 
 describe("v4 Phase 4b: compiled opportunity graphs on the graph_run workflow", () => {

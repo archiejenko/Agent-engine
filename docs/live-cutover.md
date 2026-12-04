@@ -190,9 +190,10 @@ Keys and accounts
       again." The UK pack's opt-out rule (`uk.opt_out` v2) treats straight and curly, single and double
       quotes as the same (`packages/nodes/src/__tests__/footer.test.ts`). **Copy the new text into
       Smartlead's unsubscribe setting** if you set it up before this change.
-  12. **Sales linked to the opportunity** (Archie's hard precondition): no opportunity can enter
-      `distribute` until its payments are linked to it. Built in the phase after 4b; nothing for you to
-      do until then, and the smoke test isn't affected.
+  12. **Sales linked to the opportunity** (Archie's hard precondition, built in Phase 4c): no
+      opportunity can enter `distribute` until a Stripe **test** payment has come through its own
+      checkout link (the wire test). Do it once per config version, after Stage 6b and after setting the
+      prices: `docs/runbooks/sales-link.md`. The smoke test isn't affected.
   13. **Send the first 50 through the compiled graph** (v4 Phase 4b, your option a):
       - read `packages/config/src/offer-copy.json` (what the writer is told about the offer; marked
         assumed until you've read it) and change it if you want, then deploy;

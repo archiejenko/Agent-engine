@@ -29,6 +29,7 @@ import { v2Storage } from "./v2.ts";
 import { v3Storage } from "./v3.ts";
 import { v4Storage } from "./v4.ts";
 import { v4p3Storage } from "./v4p3.ts";
+import { v4SalesStorage } from "./v4sales.ts";
 
 type Row = Record<string, unknown>;
 
@@ -177,6 +178,7 @@ export class SqlStorage implements Storage {
       ideaMatrixStorage(db),
       v4Storage(db, bodies),
       v4p3Storage(db),
+      v4SalesStorage(db),
     );
   }
   declare signals: Storage["signals"];
@@ -237,6 +239,9 @@ export class SqlStorage implements Storage {
   declare modelJobs: Storage["modelJobs"];
   declare providerLeads: Storage["providerLeads"];
   declare webhookEvents: Storage["webhookEvents"];
+  declare sales: Storage["sales"];
+  declare offerLinks: Storage["offerLinks"];
+  declare touchesForBusiness: Storage["touchesForBusiness"];
   declare replies: Storage["replies"];
   declare inboxProviders: Storage["inboxProviders"];
   declare scoutSignals: Storage["scoutSignals"];

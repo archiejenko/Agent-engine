@@ -349,7 +349,11 @@ describe("lifecycle on storage", () => {
       blocked: {},
       problem_evidence: 0.5,
     });
-    expect(tr).toMatchObject({ kind: "blocked", to: "distribute", why: SALES_UNLINKED });
+    expect(tr).toMatchObject({
+      kind: "blocked",
+      to: "distribute",
+      why: expect.stringContaining("wire test"),
+    });
     expect((await storage.portfolio.opportunities.get(pc.opportunity_id, 1))?.stage).toBe(
       "build_minimum",
     );
@@ -365,7 +369,7 @@ describe("lifecycle on storage", () => {
           now: later,
           synthetic: true,
         }),
-      ).rejects.toThrow(/sales aren't linked/);
+      ).rejects.toThrow(/can't enter .*wire test/);
     expect((await storage.portfolio.opportunities.get(pc.opportunity_id, 1))?.stage).toBe(
       "build_minimum",
     );

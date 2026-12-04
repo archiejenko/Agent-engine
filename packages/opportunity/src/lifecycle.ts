@@ -5,7 +5,7 @@ import type { Storage } from "@ae/storage";
 import type { StageName } from "./compile-config.ts";
 import { ExprError, holds } from "./expr.ts";
 import type { Metrics } from "./metrics.ts";
-import { NEEDS_SALES_LINK, type SalesLink, salesLinkage } from "./sales-link.ts";
+import { linkedMoney, NEEDS_SALES_LINK, type SalesLink, salesLinkage } from "./sales-link.ts";
 
 /**
  * The opportunity lifecycle (v4 Phase 4, PLAN.md §5.4). Deterministic: no model, all maths in code.
@@ -196,7 +196,7 @@ function advance(
 
 const DAY = 86_400_000;
 
-/** Money the lifecycle can't count yet from its own rows (v4 payments aren't attributed until Phase 5). */
+/** Money for the metrics: paid and revenue come from the sales ledger; the rest from the opportunity row. */
 export interface MoneyInputs {
   paid: number;
   revenue_gbp: number;
@@ -241,9 +241,15 @@ export async function collectMetrics(
   const replied = touched(["positive", "question", "not_now", "opt_out", "complaint"]);
   const rate = (k: number) => (sends ? k / sends : 0);
   const inbox_ids = [...new Set(touches.map((t) => t.inbox_id).filter((x): x is string => !!x))];
+  // This opportunity's own money: its linked sales (the sales ledger), never a default.
+  const linked = await linkedMoney(storage, {
+    opportunity_id: o.opportunity_id,
+    countedTouchIds: new Set(touches.map((t) => t.touch_id)),
+    ...(o.includeSynthetic ? { includeSynthetic: true } : {}),
+  });
   const money: MoneyInputs = {
-    paid: 0,
-    revenue_gbp: row.revenue_gbp,
+    paid: linked.paid,
+    revenue_gbp: linked.revenue_gbp,
     cost_to_serve_gbp_per_month: row.observed_cost_to_serve_gbp ?? 0,
     first_year_value_gbp: 0,
     ...o.money,

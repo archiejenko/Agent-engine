@@ -111,10 +111,9 @@ describe("placement (data layer plan, step 2)", () => {
       ).map((r) => r.name);
     expect(await triggers(s.facts)).toEqual(["claims_no_delete", "claims_no_update"]);
     expect(await triggers(s.core)).toEqual(
-      ["cost_events", "idea_thread", "pool_events", "revenue_events"].flatMap((t) => [
-        `${t}_no_delete`,
-        `${t}_no_update`,
-      ]),
+      ["cost_events", "idea_thread", "opportunity_sales", "pool_events", "revenue_events"].flatMap(
+        (t) => [`${t}_no_delete`, `${t}_no_update`],
+      ),
     );
     // Word for word the triggers the single database had (their behaviour is tested in the storage
     // suite on SQLite and D1, now running on the split stores).
@@ -128,9 +127,10 @@ describe("placement (data layer plan, step 2)", () => {
         "SELECT name, sql FROM sqlite_master WHERE type = 'trigger' ORDER BY name",
       );
     expect(
-      [...(await sqlOf(s.core)), ...(await sqlOf(s.facts))].sort((a, b) =>
-        a.name.localeCompare(b.name),
-      ),
+      [...(await sqlOf(s.core)), ...(await sqlOf(s.facts))]
+        // Added after the split (0037): the sales ledger's own append-only triggers.
+        .filter((t) => !t.name.startsWith("opportunity_sales_"))
+        .sort((a, b) => a.name.localeCompare(b.name)),
     ).toEqual(await sqlOf(single));
   });
 
@@ -169,6 +169,7 @@ describe("data layer migrations run up, down and up again", () => {
     ["core", "0030_effect_args.sql"],
     ["core", "0035_effect_untrusted.sql"],
     ["core", "0036_v4_phase3.sql"],
+    ["core", "0037_v4_sales.sql"],
     ["facts", "0003_page_cuts.sql"],
     ["facts", "0002_indexes.sql"],
     ["telemetry", "0003_indexes.sql"],

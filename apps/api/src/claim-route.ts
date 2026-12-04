@@ -5,13 +5,17 @@ import {
   decideSource,
   externalActionsAllowed,
   handleClaimEvent,
+  liveOfferLink,
   loadBundledPlaybooks,
   renderClaimPage,
+  renderOfferPage,
   renderPublicPage,
   servableDemo,
   startClaim,
+  startOfferClaim,
   type WorkflowPort,
 } from "@ae/infra";
+import { businessIdFor, createOfferLink, salesLinkage } from "@ae/opportunity";
 import {
   type PaymentProvider,
   PaymentsPausedError,
@@ -53,6 +57,65 @@ export interface ClaimDeps {
 
 // biome-ignore lint/suspicious/noExplicitAny: the app's env type is generic across runtimes.
 export function mountClaims(app: Hono<any>, deps: ClaimDeps) {
+  // ---- Offer links: one touch's checkout, at its opportunity's price (sales linked, 2026-12-04).
+  app.get("/claim/offer/:token/thanks", (c) =>
+    c.html(
+      SIMPLE("Thank you. Check your email for a short form so we can build your site."),
+      200,
+      NOINDEX,
+    ),
+  );
+  app.get("/claim/offer/:token", async (c) => {
+    const s = deps.storage(c.env);
+    const link = await liveOfferLink(s, c.req.param("token"));
+    if (!link || !deps.payments)
+      return c.html(SIMPLE("This link isn't valid any more."), 404, NOINDEX);
+    const entityId = link.business_id.replace(/^gb-ch:/, "");
+    const company = (await s.entities.get(entityId))?.name ?? entityId;
+    return c.html(
+      renderOfferPage(loadInfraConfig(), loadProductsConfig(), link, company),
+      200,
+      NOINDEX,
+    );
+  });
+  app.post("/public/claim/offer/:token", async (c) => {
+    if (!deps.payments) return c.html(SIMPLE("This page isn't available."), 404, NOINDEX);
+    const b = z
+      .object({
+        name: z.string().trim().min(1).max(120),
+        email: z.string().trim().email().max(200),
+        accept: z.literal("1"),
+      })
+      .safeParse(await c.req.parseBody());
+    if (!b.success)
+      return c.html(
+        SIMPLE("Please fill in your name and email and accept the terms."),
+        400,
+        NOINDEX,
+      );
+    try {
+      const r = await startOfferClaim(
+        deps.storage(c.env),
+        loadInfraConfig(),
+        loadProductsConfig(),
+        deps.payments.provider,
+        {
+          token: c.req.param("token"),
+          name: b.data.name,
+          email: b.data.email,
+          accepted: true,
+          publicBaseUrl: deps.payments.publicBaseUrl,
+        },
+      );
+      if ("error" in r) return c.html(SIMPLE("This link isn't valid any more."), 404, NOINDEX);
+      return c.redirect(r.url, 303);
+    } catch (e) {
+      if (e instanceof PaymentsPausedError)
+        return c.html(SIMPLE("Sorry, we're not taking new sites right now."), 503, NOINDEX);
+      throw e;
+    }
+  });
+
   app.get("/claim/:slug", async (c) => {
     const s = deps.storage(c.env);
     const cfg = loadInfraConfig();
@@ -200,6 +263,65 @@ export function mountClaims(app: Hono<any>, deps: ClaimDeps) {
           ).toFixed(1),
         ),
       })),
+    });
+  });
+
+  // ---- Sales (behind Access): a company's touches with their checkout links, and making one.
+  app.get("/api/sales/business/:entity", async (c) => {
+    const s = deps.storage(c.env);
+    const business = businessIdFor(c.req.param("entity"));
+    const touches = (await s.touchesForBusiness(business)).filter(
+      (t) => c.req.query("synthetic") === "1" || !t.synthetic,
+    );
+    const base = deps.payments?.publicBaseUrl ?? loadProductsConfig().claim_site.base_url;
+    return c.json({
+      business_id: business,
+      // Holdout membership is never shown (rule 22).
+      touches: await Promise.all(
+        touches.map(async (t) => ({
+          touch_id: t.touch_id,
+          opportunity_id: t.opportunity_id,
+          version: t.version,
+          status: t.status,
+          sent_at: t.sent_at,
+          dry_run: t.dry_run,
+          price_arm: t.price_arm,
+          offer_links: (await s.offerLinks.forTouch(t.touch_id)).map((l) => ({
+            url: `${base}/claim/offer/${l.token}`,
+            setup_gbp: l.setup_gbp,
+            monthly_gbp: l.monthly_gbp,
+            expires_at: l.expires_at,
+          })),
+        })),
+      ),
+    });
+  });
+  app.post("/api/sales/offer-links", async (c) => {
+    const b = z
+      .object({ touch_id: z.string().min(1).max(64) })
+      .safeParse(await c.req.json().catch(() => null));
+    if (!b.success) return c.json({ error: "bad_request" }, 400);
+    const s = deps.storage(c.env);
+    const r = await createOfferLink(s, {
+      touch_id: b.data.touch_id,
+      created_by: c.req.header("cf-access-authenticated-user-email")
+        ? "archie"
+        : "archie (local dashboard)",
+      now: new Date(),
+    });
+    if ("refused" in r) return c.json({ error: r.refused }, 409);
+    const base = deps.payments?.publicBaseUrl ?? loadProductsConfig().claim_site.base_url;
+    return c.json({ url: `${base}/claim/offer/${r.token}`, ...r, token: undefined });
+  });
+  app.get("/api/sales/opportunity/:id/:version", async (c) => {
+    const s = deps.storage(c.env);
+    const id = c.req.param("id");
+    const v = Number(c.req.param("version"));
+    if (!Number.isInteger(v) || v < 1) return c.json({ error: "bad_request" }, 400);
+    return c.json({
+      linkage: await salesLinkage(s, id, v),
+      sales: await s.sales.forOpportunity(id, v),
+      unlinked: await s.sales.unlinked(20),
     });
   });
 

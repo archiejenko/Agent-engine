@@ -64,6 +64,9 @@
 /packages/infra/src/opportunity-draft.ts    @archiejenko
 /packages/nodes/src/opportunity-host.ts     @archiejenko
 /packages/config/src/lifecycle.json         @archiejenko
+# v4 Phase 4c: sales linked to opportunities (how payments are attributed; the distribute precondition)
+/packages/config/src/sales-link.json        @archiejenko
+/packages/storage/src/v4sales.ts            @archiejenko
 
 # Eval harness and its holdout cases
 /evals/                                     @archiejenko

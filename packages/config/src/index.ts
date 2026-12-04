@@ -34,6 +34,7 @@ import offerCopyJson from "./offer-copy.json" with { type: "json" };
 import opportunity1Json from "./opportunity-1.json" with { type: "json" };
 import portfolioJson from "./portfolio.json" with { type: "json" };
 import productsJson from "./products.json" with { type: "json" };
+import salesLinkJson from "./sales-link.json" with { type: "json" };
 import sicSectorsJson from "./sic-sectors.json" with { type: "json" };
 import smartleadJson from "./smartlead.json" with { type: "json" };
 import sourcesJson from "./sources.json" with { type: "json" };
@@ -1057,6 +1058,32 @@ export const OfferCopyConfig = z.strictObject({
 export type OfferCopyConfig = z.infer<typeof OfferCopyConfig>;
 export function loadOfferCopyConfig(raw: unknown = offerCopyJson): OfferCopyConfig {
   return OfferCopyConfig.parse(withoutNote(raw));
+}
+
+/**
+ * How payments link to opportunities (`sales-link.json`): each route's rails and checkout, the
+ * attribution window, and which x402 endpoints (if any) sell for an opportunity.
+ */
+export const SalesLinkConfig = z.strictObject({
+  attribution_window_days: z.number().int().min(1).max(365),
+  offer_link_ttl_days: z.number().int().min(1).max(90),
+  routes: z.record(
+    z.string().min(1),
+    z.strictObject({
+      rails: z.array(z.enum(["stripe", "x402"])).min(1),
+      /** How a buyer reaches checkout; a route is linked only after a test payment came through it. */
+      checkout: z.enum(["offer_link", "x402_endpoint"]),
+      product: z.string().min(1),
+    }),
+  ),
+  x402_endpoints: z.record(
+    z.string().min(1),
+    z.strictObject({ opportunity_id: z.string().min(1), version: z.number().int().min(1) }),
+  ),
+});
+export type SalesLinkConfig = z.infer<typeof SalesLinkConfig>;
+export function loadSalesLinkConfig(raw: unknown = salesLinkJson): SalesLinkConfig {
+  return SalesLinkConfig.parse(withoutNote(raw));
 }
 
 /**
