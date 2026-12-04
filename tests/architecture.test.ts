@@ -266,6 +266,13 @@ describe("CODEOWNERS covers the safety layer (rule 14)", () => {
       "/apps/api/src/public-host.ts",
       "/apps/api/src/access-check.ts",
       "/scripts/check-access.ts",
+      "/packages/config/src/allocator.json",
+      "/packages/opportunity/src/allocate.ts",
+      "/packages/opportunity/src/portfolio.ts",
+      "/packages/infra/src/ladder.ts",
+      "/packages/infra/src/allocation.ts",
+      "/packages/infra/src/ladder-job.ts",
+      "/packages/storage/src/v4p5.ts",
       "/packages/nodes/src/types.ts",
       "/packages/nodes/src/registry.ts",
       // v4 Phase 4: the one suppression function, the hostile-reply rules and the Postmaster card

@@ -71,6 +71,14 @@
 /apps/api/src/public-host.ts                @archiejenko
 /apps/api/src/access-check.ts               @archiejenko
 /scripts/check-access.ts                    @archiejenko
+# v4 Phase 5: allocators and the autonomy ladder (budgets, autonomy rules: rule 14)
+/packages/config/src/allocator.json         @archiejenko
+/packages/opportunity/src/allocate.ts       @archiejenko
+/packages/opportunity/src/portfolio.ts      @archiejenko
+/packages/infra/src/ladder.ts               @archiejenko
+/packages/infra/src/allocation.ts           @archiejenko
+/packages/infra/src/ladder-job.ts           @archiejenko
+/packages/storage/src/v4p5.ts               @archiejenko
 
 # Eval harness and its holdout cases
 /evals/                                     @archiejenko

@@ -5,6 +5,7 @@ import type { Storage } from "@ae/storage";
 import type { StageName } from "./compile-config.ts";
 import { ExprError, holds } from "./expr.ts";
 import type { Metrics } from "./metrics.ts";
+import { opportunityPnl, syncOpportunityMoney } from "./pnl.ts";
 import { linkedMoney, NEEDS_SALES_LINK, type SalesLink, salesLinkage } from "./sales-link.ts";
 
 /**
@@ -247,14 +248,20 @@ export async function collectMetrics(
     countedTouchIds: new Set(touches.map((t) => t.touch_id)),
     ...(o.includeSynthetic ? { includeSynthetic: true } : {}),
   });
+  // Spend and cost to serve come from the cost ledger (v4 Phase 5), with the same synthetic rule.
+  const pnl = await opportunityPnl(storage, {
+    opportunity_id: o.opportunity_id,
+    asOf: o.now.toISOString(),
+    ...(o.includeSynthetic ? { includeSynthetic: true } : {}),
+  });
   const money: MoneyInputs = {
     paid: linked.paid,
     revenue_gbp: linked.revenue_gbp,
-    cost_to_serve_gbp_per_month: row.observed_cost_to_serve_gbp ?? 0,
+    cost_to_serve_gbp_per_month: pnl.cost_to_serve_gbp_per_month ?? 0,
     first_year_value_gbp: 0,
     ...o.money,
   };
-  const spent = row.spend_gbp;
+  const spent = pnl.total_cost_gbp;
   const days = (from: string) => Math.floor((o.now.getTime() - Date.parse(from)) / DAY);
   const metrics: Metrics = {
     sends,
@@ -440,6 +447,12 @@ export async function lifecycleTick(
     (x) => x.stage === stage,
   );
   const open = visits.find((x) => !x.exited_at);
+  // The opportunity's money columns, from the ledgers (real money only), before anything reads them.
+  await syncOpportunityMoney(storage, {
+    opportunity_id: c.opportunity_id,
+    version: c.version,
+    now: o.now,
+  });
   const { metrics, not_now_or_price_share } = await collectMetrics(storage, {
     opportunity_id: c.opportunity_id,
     version: c.version,

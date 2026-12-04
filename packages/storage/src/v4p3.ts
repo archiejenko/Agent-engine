@@ -20,6 +20,8 @@ export interface TouchRow {
   region: string | null;
   arm_id: string | null;
   price_arm: string | null;
+  /** v4 Phase 5: how the price arm was chosen ('hash', 'bandit' or 'holdout'); null before Phase 5. */
+  arm_policy?: "hash" | "bandit" | "holdout" | null;
   holdout: boolean;
   basis: "corporate_b2b" | "consent" | "existing_customer";
   compliance_pack: string;
@@ -90,6 +92,7 @@ export function v4p3Storage(db: SqlDriver) {
     region: (r.region as string | null) ?? null,
     arm_id: (r.arm_id as string | null) ?? null,
     price_arm: (r.price_arm as string | null) ?? null,
+    arm_policy: (r.arm_policy as TouchRow["arm_policy"]) ?? null,
     holdout: b(r.holdout),
     basis: r.basis as TouchRow["basis"],
     compliance_pack: r.compliance_pack as string,
@@ -136,8 +139,8 @@ export function v4p3Storage(db: SqlDriver) {
         const r = await db.run(
           `INSERT INTO touches (touch_id, opportunity_id, version, node_run_id, business_id, contact_id,
              channel_id, inbox_id, market, region, arm_id, price_arm, holdout, basis, compliance_pack,
-             status, effect_key, dry_run, synthetic, sent_at, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)
+             status, effect_key, dry_run, synthetic, sent_at, created_at, arm_policy)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)
            ON CONFLICT (touch_id) DO NOTHING`,
           [
             t.touch_id,
@@ -160,6 +163,7 @@ export function v4p3Storage(db: SqlDriver) {
             t.dry_run ? 1 : 0,
             t.synthetic ? 1 : 0,
             now(),
+            t.arm_policy ?? null,
           ],
         );
         return r.changes > 0;
@@ -376,11 +380,16 @@ export function v4p3Storage(db: SqlDriver) {
       },
       forTouches: async (touchIds: string[]) => {
         if (!touchIds.length) return [];
-        const out: { touch_id: string; class: ReplyClass; synthetic: boolean }[] = [];
+        const out: {
+          touch_id: string;
+          class: ReplyClass;
+          synthetic: boolean;
+          received_at: string;
+        }[] = [];
         for (let i = 0; i < touchIds.length; i += 90) {
           const chunk = touchIds.slice(i, i + 90);
           const rows = await db.all(
-            `SELECT touch_id, class, synthetic FROM replies WHERE touch_id IN (${chunk.map(() => "?").join(", ")})`,
+            `SELECT touch_id, class, synthetic, received_at FROM replies WHERE touch_id IN (${chunk.map(() => "?").join(", ")})`,
             chunk,
           );
           for (const r of rows)
@@ -388,6 +397,7 @@ export function v4p3Storage(db: SqlDriver) {
               touch_id: r.touch_id as string,
               class: r.class as ReplyClass,
               synthetic: b(r.synthetic),
+              received_at: r.received_at as string,
             });
         }
         return out;

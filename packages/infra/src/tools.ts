@@ -1,5 +1,5 @@
 import type { InfraConfig } from "@ae/config";
-import { loadModelsConfig } from "@ae/config";
+import { loadModelsConfig, tagCost } from "@ae/config";
 import { type Role, ToolRegistration } from "@ae/contracts";
 import type { CostMeter } from "@ae/ports";
 import type { Storage, StoredTask } from "@ae/storage";
@@ -269,7 +269,7 @@ export class ToolRegistry {
         for (const fn of recorded) await fn(s);
         if (effectKey) await s.effects.finish(effectKey, "done", out.result, null, untrusted);
         if (price > 0) await s.tasks.addCost(ctx.task.task_id, price);
-        await s.costEvents.add(this.costEvent(ctx, name, price, dryRun));
+        await s.costEvents.add(tagCost(this.costEvent(ctx, name, price, dryRun)));
       });
       this.calls.push({ tool: name, args, result: out.result, blocked: false, error: null });
       return { result: out.result, untrusted, dry_run: dryRun };
@@ -312,7 +312,7 @@ export class ToolRegistry {
           await this.storage
             .unit(async (s) => {
               await s.tasks.addCost(ctx.task.task_id, spent);
-              await s.costEvents.add(this.costEvent(ctx, name, spent, false));
+              await s.costEvents.add(tagCost(this.costEvent(ctx, name, spent, false)));
             })
             .catch(() => undefined); // the original error matters more; budgets already hold it
       }

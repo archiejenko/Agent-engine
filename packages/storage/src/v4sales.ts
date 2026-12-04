@@ -230,6 +230,7 @@ export function v4SalesStorage(db: SqlDriver) {
         region: (r.region as string | null) ?? null,
         arm_id: (r.arm_id as string | null) ?? null,
         price_arm: (r.price_arm as string | null) ?? null,
+        arm_policy: (r.arm_policy as TouchRow["arm_policy"]) ?? null,
         holdout: b(r.holdout),
         basis: r.basis as TouchRow["basis"],
         compliance_pack: r.compliance_pack as string,

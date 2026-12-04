@@ -12,6 +12,7 @@ import {
   runModelBatches,
   type ToolRegistry,
 } from "@ae/infra";
+import { pickArm } from "@ae/opportunity";
 import type { BatchModelPort, CostMeter } from "@ae/ports";
 import type { Storage, StoredTask } from "@ae/storage";
 import { getVerifiedFacts, type VerificationContext } from "@ae/verification";
@@ -150,12 +151,25 @@ export async function touchStartFor(
     !(c.segment.filters.company_types as readonly string[]).includes(ct.company_type)
   )
     return { refused: `company type ${ct.company_type ?? "unknown"} isn't in the segment` };
-  const offerArm = c.arms.offer[0];
-  const copy = (o.copy ?? loadOfferCopyConfig()).offers[offerArm ?? ""];
-  if (!offerArm || !copy) return { refused: `no offer wording for ${offerArm ?? "(none)"}` };
+  const copies = (o.copy ?? loadOfferCopyConfig()).offers;
+  const offers = c.arms.offer.filter((x) => copies[x]);
+  if (offers.length === 0)
+    return { refused: `no offer wording for ${c.arms.offer.join(", ") || "(none)"}` };
   const touch_id = await touchIdFor(c, entityId);
-  const h = parseInt((await sha256Hex(`${c.opportunity_id}:${entityId}`)).slice(0, 8), 16);
-  const priceArm = c.arms.price[h % c.arms.price.length]?.arm ?? null;
+  // v4 Phase 5: the price (and offer) arm. The holdout keeps the stable hash of the company, outside
+  // the bandit; every other touch is chosen by Thompson sampling on this opportunity's own outcomes
+  // (real, non-holdout, recorded before now), seeded by the touch id.
+  const pick = await pickArm(d.storage, c, {
+    touch_id,
+    holdout: o.holdout,
+    asOf,
+    hashHex: await sha256Hex(`${c.opportunity_id}:${entityId}`),
+    offers,
+    region: c.segment.region ?? (c.arms.region[0] as string),
+  });
+  const offerArm = pick.arm.offer;
+  const copy = copies[offerArm] as NonNullable<(typeof copies)[string]>;
+  const priceArm = pick.arm.price;
   const business_id = `gb-ch:${entityId}`;
   const recipient: Recipient = {
     email: ct.email,
@@ -174,8 +188,9 @@ export async function touchStartFor(
     inbox_id: null,
     market: c.segment.market,
     region: c.segment.region,
-    arm_id: `${c.arms.signal[0] ?? "signal"}×${offerArm}`,
+    arm_id: `${pick.arm.signal}×${offerArm}`,
     price_arm: priceArm,
+    arm_policy: pick.policy,
     holdout: o.holdout,
   };
   return {
@@ -188,7 +203,7 @@ export async function touchStartFor(
       touch,
       offer: copy.offer,
       template: copy.template,
-      arm: priceArm ?? "P1",
+      arm: priceArm,
     },
   };
 }

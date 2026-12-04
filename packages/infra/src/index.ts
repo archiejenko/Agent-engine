@@ -1,5 +1,6 @@
 // Agent infrastructure layer: tasks, routing, tool registry, controls, playbook runner, playbooks.
 
+export * from "./allocation.ts";
 export * from "./analytics.ts";
 export * from "./autonomy.ts";
 export * from "./backfill.ts";
@@ -23,6 +24,8 @@ export * from "./idea-matrix.ts";
 export * from "./ideas.ts";
 export * from "./integrations.ts";
 export * from "./keys.ts";
+export * from "./ladder.ts";
+export * from "./ladder-job.ts";
 export * from "./ledger.ts";
 export * from "./letters/render.ts";
 export * from "./lift.ts";

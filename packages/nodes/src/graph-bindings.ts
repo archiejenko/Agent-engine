@@ -13,7 +13,7 @@ import {
 } from "@ae/infra";
 import type { BatchModelPort, CostMeter } from "@ae/ports";
 import type { Storage, StoredTask } from "@ae/storage";
-import type { VerificationContext } from "@ae/verification";
+import { opportunityOfTask, type VerificationContext } from "@ae/verification";
 import { briefNode } from "./brief.ts";
 import { complyNode } from "./comply.ts";
 import { detectSignal } from "./detect-signal.ts";
@@ -51,6 +51,8 @@ export interface TouchInput {
   region: string | null;
   arm_id: string | null;
   price_arm: string | null;
+  /** v4 Phase 5: how the price arm was chosen. */
+  arm_policy?: "hash" | "bandit" | "holdout" | null;
   holdout: boolean;
 }
 
@@ -124,14 +126,23 @@ export function complyInputFor(
 }
 
 export function opportunityBindings(d: OpportunityBindingDeps): Bindings {
-  const base = (runId: string): BatchEnv => ({
+  // Every model call a node makes is labelled with its task, opportunity and node, so the cost ledger
+  // can split P&L per opportunity and per cost kind (v4 Phase 5).
+  const base = (runId: string, nodeRef?: string): BatchEnv => ({
     storage: d.storage,
     ctx: d.ctx,
     now: d.now,
     synthetic: d.synthetic,
     lane: d.lane,
     run_id: runId,
-    ...(d.meter ? { meter: d.meter } : {}),
+    meter: {
+      task_id: d.task.task_id,
+      playbook: d.task.playbook,
+      revenue_path: d.task.revenue_path,
+      opportunity_id: opportunityOfTask(d.task),
+      ...(nodeRef ? { node_id: nodeRef } : {}),
+      ...(d.meter ?? {}),
+    },
   });
   const result = <O>(
     r: NodeResult<O>,
@@ -154,7 +165,7 @@ export function opportunityBindings(d: OpportunityBindingDeps): Bindings {
       const n = c.node;
       const i = c.inputs as Record<string, unknown>;
       const cfg = (n.config ?? {}) as Record<string, unknown>;
-      const env = base(c.runId);
+      const env = base(c.runId, n.ref);
       const draft = i.draft as EmailDraft | undefined;
       const recipient = i.recipient as Recipient | undefined;
       const touch = i.touch as TouchInput | undefined;

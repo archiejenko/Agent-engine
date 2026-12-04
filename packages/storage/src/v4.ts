@@ -575,6 +575,17 @@ export function v4Storage(db: SqlDriver, bodies: Bodies) {
             [status, now(), id, version],
           );
         },
+        /** The latest version of every opportunity, by id (v4 Phase 5: P&L and the allocators). */
+        latest: async (): Promise<OpportunityRow[]> =>
+          (
+            await db.all(
+              `SELECT o.* FROM opportunities o
+               JOIN (SELECT opportunity_id, MAX(version) AS v FROM opportunities GROUP BY opportunity_id) m
+                 ON m.opportunity_id = o.opportunity_id AND m.v = o.version
+               ORDER BY o.opportunity_id`,
+              [],
+            )
+          ).map(opportunityRow),
         get: async (id: string, version?: number): Promise<OpportunityRow | null> => {
           const [r] = version
             ? await db.all("SELECT * FROM opportunities WHERE opportunity_id = ? AND version = ?", [
@@ -596,6 +607,34 @@ export function v4Storage(db: SqlDriver, bodies: Bodies) {
             `UPDATE opportunities SET status = 'approved', approval_id = ?, updated_at = ?
              WHERE opportunity_id = ? AND version = ? AND status = 'proposed'`,
             [approvalId, now(), id, version],
+          );
+        },
+        /**
+         * v4 Phase 5: the money columns, recomputed in code from the cost and sales ledgers
+         * (`opportunityPnl`). Real money only: synthetic, test-mode and dry-run rows never reach these.
+         */
+        setMoney: async (
+          id: string,
+          version: number,
+          m: {
+            spend_gbp: number;
+            revenue_gbp: number;
+            observed_cac_gbp: number | null;
+            observed_cost_to_serve_gbp: number | null;
+          },
+        ): Promise<void> => {
+          await db.run(
+            `UPDATE opportunities SET spend_gbp = ?, revenue_gbp = ?, observed_cac_gbp = ?,
+             observed_cost_to_serve_gbp = ?, updated_at = ? WHERE opportunity_id = ? AND version = ?`,
+            [
+              m.spend_gbp,
+              m.revenue_gbp,
+              m.observed_cac_gbp,
+              m.observed_cost_to_serve_gbp,
+              now(),
+              id,
+              version,
+            ],
           );
         },
         /** The lifecycle's stage pointer (and status, e.g. killed). History lives in opportunity_stages. */

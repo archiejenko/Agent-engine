@@ -1,4 +1,4 @@
-import { configVersion, loadSourcesConfig, type SourcesConfig } from "@ae/config";
+import { configVersion, loadSourcesConfig, type SourcesConfig, tagCost } from "@ae/config";
 import type { SourceRow } from "@ae/contracts";
 import type { Storage } from "@ae/storage";
 import { canonicalJson } from "../ids.ts";
@@ -186,27 +186,29 @@ export class SourceRegistry {
       synthetic: this.d.synthetic ?? false,
     });
     if (cost > 0 && !ctx.metered_by_caller)
-      await this.d.storage.costEvents.add({
-        event_id: crypto.randomUUID(),
-        at,
-        run_id: ctx.run_id ?? null,
-        graph_id: null,
-        graph_version: null,
-        node_id: null,
-        task_id: null,
-        opportunity_id: ctx.opportunity_id ?? null,
-        revenue_path: null,
-        shape_fingerprint: null,
-        mode: "live",
-        category: "third_party",
-        unit: `source_call:${sourceId}`,
-        quantity: 1,
-        unit_price_gbp: cost,
-        amount_gbp: cost,
-        price_table_version: `sources@${s.config_hash}`,
-        synthetic: this.d.synthetic ?? false,
-        dry_run: false,
-      });
+      await this.d.storage.costEvents.add(
+        tagCost({
+          event_id: crypto.randomUUID(),
+          at,
+          run_id: ctx.run_id ?? null,
+          graph_id: null,
+          graph_version: null,
+          node_id: null,
+          task_id: null,
+          opportunity_id: ctx.opportunity_id ?? null,
+          revenue_path: null,
+          shape_fingerprint: null,
+          mode: "live",
+          category: "third_party",
+          unit: `source_call:${sourceId}`,
+          quantity: 1,
+          unit_price_gbp: cost,
+          amount_gbp: cost,
+          price_table_version: `sources@${s.config_hash}`,
+          synthetic: this.d.synthetic ?? false,
+          dry_run: false,
+        }),
+      );
     return {
       source_id: sourceId,
       body: res.body,

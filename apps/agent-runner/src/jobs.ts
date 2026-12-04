@@ -6,6 +6,7 @@ import {
 } from "@ae/config";
 import {
   askQuestion,
+  autonomyLadderTick,
   type CompanyEvent,
   chunkEvents,
   dailyDigest,
@@ -24,6 +25,7 @@ import {
   runModelBatches,
   syncDecisions,
   type WorkflowPort,
+  weeklyAllocation,
 } from "@ae/infra";
 import { providerSweep } from "@ae/nodes";
 import { explainOpportunity } from "@ae/opportunity";
@@ -182,6 +184,10 @@ export async function handleJob(rt: JobRuntime, job: Job): Promise<unknown> {
       await openBackfillDecision(storage, d.dcfg, now);
       // v4 Phase 4 (addition 3): one card per sending domain per week for its Postmaster spam rate.
       await openPostmasterCards(storage, d.dcfg, now);
+      // v4 Phase 5: the weekly portfolio split (once per week; advisory until real sales exist).
+      await weeklyAllocation(storage, { cfg: rt.service.infra, dcfg: d.dcfg, now });
+      // v4 Phase 5: the autonomy ladder, every tick (demotion is immediate).
+      await autonomyLadderTick(storage, { dcfg: d.dcfg, now });
       const backfill = await runApprovedBackfill(storage, () => now);
       if (backfill) await storage.runtimeStatus.beat("v4_backfill", backfill);
       const digest = await dailyDigest(storage, rt.service.infra, d.dcfg, now);

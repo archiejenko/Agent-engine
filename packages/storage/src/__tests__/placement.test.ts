@@ -171,6 +171,7 @@ describe("data layer migrations run up, down and up again", () => {
     ["core", "0036_v4_phase3.sql"],
     ["core", "0037_v4_sales.sql"],
     ["core", "0038_offer_link_use.sql"],
+    ["core", "0039_v4_phase5.sql"],
     ["facts", "0003_page_cuts.sql"],
     ["facts", "0002_indexes.sql"],
     ["telemetry", "0003_indexes.sql"],

@@ -1,4 +1,4 @@
-import { loadModelsConfig, type ModelsConfig } from "@ae/config";
+import { loadModelsConfig, type ModelsConfig, tagCost } from "@ae/config";
 import { type BatchModelPort, costGbp, type ModelRequest, type ModelResult } from "@ae/ports";
 import type { Storage } from "@ae/storage";
 import { canonicalJson } from "@ae/verification";
@@ -133,29 +133,31 @@ export async function runModelBatches(
         cost_gbp: cost,
       });
       const m = req.meter ?? {};
-      await storage.costEvents.add({
-        event_id: crypto.randomUUID(),
-        at: now().toISOString(),
-        run_id: m.run_id ?? j.run_id ?? null,
-        graph_id: m.graph_id ?? null,
-        graph_version: m.graph_version ?? null,
-        node_id: m.node_id ?? null,
-        task_id: m.task_id ?? null,
-        opportunity_id: m.opportunity_id ?? null,
-        revenue_path: m.revenue_path ?? null,
-        shape_fingerprint: m.shape ?? null,
-        mode: m.mode ?? "live",
-        category: "model",
-        unit: `batch:${j.node_ref}:${r.result.model}`,
-        quantity: 1,
-        unit_price_gbp: cost,
-        amount_gbp: cost,
-        price_table_version: models.price_table_version,
-        synthetic: j.synthetic,
-        dry_run: false,
-        playbook: m.playbook ?? null,
-        step_id: m.step_id ?? null,
-      });
+      await storage.costEvents.add(
+        tagCost({
+          event_id: crypto.randomUUID(),
+          at: now().toISOString(),
+          run_id: m.run_id ?? j.run_id ?? null,
+          graph_id: m.graph_id ?? null,
+          graph_version: m.graph_version ?? null,
+          node_id: m.node_id ?? null,
+          task_id: m.task_id ?? null,
+          opportunity_id: m.opportunity_id ?? null,
+          revenue_path: m.revenue_path ?? null,
+          shape_fingerprint: m.shape ?? null,
+          mode: m.mode ?? "live",
+          category: "model",
+          unit: `batch:${j.node_ref}:${r.result.model}`,
+          quantity: 1,
+          unit_price_gbp: cost,
+          amount_gbp: cost,
+          price_table_version: models.price_table_version,
+          synthetic: j.synthetic,
+          dry_run: false,
+          playbook: m.playbook ?? null,
+          step_id: m.step_id ?? null,
+        }),
+      );
       out.finished++;
     }
   }

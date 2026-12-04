@@ -29,6 +29,7 @@ import { v2Storage } from "./v2.ts";
 import { v3Storage } from "./v3.ts";
 import { v4Storage } from "./v4.ts";
 import { v4p3Storage } from "./v4p3.ts";
+import { v4P5Storage } from "./v4p5.ts";
 import { v4SalesStorage } from "./v4sales.ts";
 
 type Row = Record<string, unknown>;
@@ -179,6 +180,7 @@ export class SqlStorage implements Storage {
       v4Storage(db, bodies),
       v4p3Storage(db),
       v4SalesStorage(db),
+      v4P5Storage(db),
     );
   }
   declare signals: Storage["signals"];
@@ -241,6 +243,9 @@ export class SqlStorage implements Storage {
   declare webhookEvents: Storage["webhookEvents"];
   declare sales: Storage["sales"];
   declare offerLinks: Storage["offerLinks"];
+  declare allocations: Storage["allocations"];
+  declare nodeRungs: Storage["nodeRungs"];
+  declare assetByRef: Storage["assetByRef"];
   declare touchesForBusiness: Storage["touchesForBusiness"];
   declare replies: Storage["replies"];
   declare inboxProviders: Storage["inboxProviders"];

@@ -1645,3 +1645,27 @@ Choices made while building:
     opportunity's, or while prices are unset. An opt-out is suppressed by rules first and never reaches
     this.
   - Making links by hand on the CRM company page is unchanged.
+
+## 2026-12-04 — v4 Phase 5: costs per opportunity, price-arm learning, portfolio split, autonomy ladder
+
+- **What:** cost kinds (acquisition / serve / build / overhead, config rules in `allocator.json`) and the
+  opportunity id on every cost; a P&L per opportunity from the ledgers (`packages/opportunity/src/pnl.ts`,
+  Home panel "Opportunity P&L"); a Thompson-sampling bandit choosing each email's price/offer arm
+  (`allocate.ts`); an advisory weekly portfolio split (`portfolio.ts`, `infra/allocation.ts`); a
+  per-node autonomy ladder R0/D1/S2/V3 (`infra/ladder.ts`, `infra/ladder-job.ts`; kept out of the scoring package so the rule-12 static check still covers all of it). Migration 0039.
+- **Choices:**
+  - Bandit: Beta(1,1) prior; each arm keeps a 10% floor until 30 sends (floor mass capped at 100%);
+    success = positive reply until any arm has a sale, then checkout-link sales only (refunds net off).
+    Seeded by the touch id, so it's reproducible. Holdout, synthetic, dry-run and later rows never count;
+    holdout touches keep the hash so lift stays measurable.
+  - Portfolio: floors first (£5 each, assumed), then 70/20/10 exploit/adjacent/explore; empty buckets pass
+    on; 40% ceiling and stage caps; rank = margin per £ + reuse bonus capped at 0.5. Worked in pence.
+    The week's total = min(weekly_total, 7 × global daily cap, agent pool). **Advisory**: one
+    `budget_split` card a week (safe default: keep last week's), applied directly only after 3
+    opportunities each have a real sale. The split is recorded, not enforced on spend; caps still hold.
+  - Ladder: only `send` climbs, from D1. Demotion immediate on any breach; D1→S2 automatic; S2→V3 only by
+    Archie's `autonomy_promotion` card (rule 14); never above the ceiling; synthetic evidence counts only
+    inside a synthetic opportunity. **S2 doesn't skip review yet** (sample review not built).
+  - First-year value of a customer = setup + 12 × mean monthly price.
+- **Why:** PLAN.md Phase 5 (Archie's 4c approval, item 3). Advisory first because there's no real money
+  data; the gate proves the maths on hand-computed fixtures.

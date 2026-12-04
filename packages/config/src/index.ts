@@ -13,6 +13,7 @@ import {
   UniverseConfig,
 } from "@ae/contracts";
 import { z } from "zod";
+import allocatorJson from "./allocator.json" with { type: "json" };
 import chJson from "./companies_house.json" with { type: "json" };
 import confidenceJson from "./confidence.json" with { type: "json" };
 import decisionsJson from "./decisions.json" with { type: "json" };
@@ -1127,4 +1128,120 @@ export function loadMarketPacksConfig(raw: unknown = marketPacksJson): MarketPac
 }
 export function loadGuardrailsConfig(raw: unknown = guardrailsJson): GuardrailsConfig {
   return GuardrailsConfig.parse(withoutNote(raw));
+}
+
+// ---- v4 Phase 5: margin tracking, allocators and the autonomy ladder (PLAN.md §5).
+export const COST_KINDS = ["acquisition", "serve", "build", "overhead"] as const;
+export type CostKind = (typeof COST_KINDS)[number];
+const CostKindRule = z.strictObject({
+  when: z
+    .strictObject({
+      mode: z.array(z.string().min(1)).min(1).optional(),
+      playbook: z.array(z.string().min(1)).min(1).optional(),
+      node: z.array(z.string().min(1)).min(1).optional(),
+    })
+    .refine((w) => Object.keys(w).length > 0, "a rule must match on something"),
+  kind: z.enum(COST_KINDS),
+});
+export const AllocatorConfig = z.strictObject({
+  version: z.number().int().positive(),
+  cost_kinds: z.strictObject({
+    _why: z.string().min(1),
+    rules: z.array(CostKindRule).min(1),
+    default: z.enum(COST_KINDS),
+  }),
+  bandit: z.strictObject({
+    _why: z.string().min(1),
+    floor_share: z.number().min(0).max(1),
+    floor_until_sends: z.number().int().min(0),
+    prior: z.strictObject({
+      alpha: z.number().positive(),
+      beta: z.number().positive(),
+      assumed: z.boolean(),
+    }),
+  }),
+  ranking: z.strictObject({
+    _why: z.string().min(1),
+    reuse_bonus_cap: z.number().min(0),
+    prior: z.strictObject({
+      alpha: z.number().positive(),
+      beta: z.number().positive(),
+      assumed: z.boolean(),
+    }),
+    reuse_cost_gbp: z
+      .object({ assumed: z.boolean() })
+      .catchall(z.union([z.number().min(0), z.boolean()])),
+  }),
+  portfolio: z.strictObject({
+    _why: z.string().min(1),
+    bucket_shares: z
+      .strictObject({
+        exploit: z.number().min(0).max(1),
+        adjacent: z.number().min(0).max(1),
+        explore: z.number().min(0).max(1),
+      })
+      .refine((b) => Math.abs(b.exploit + b.adjacent + b.explore - 1) < 1e-9, "shares sum to 1"),
+    max_share: z.number().gt(0).max(1),
+    stage_floor_gbp: z.number().min(0),
+    weekly_total_gbp: z.number().min(0),
+    assumed: z.boolean(),
+    applied_after_paid_opportunities: z.number().int().min(1),
+  }),
+  autonomy: z.strictObject({
+    _why: z.string().min(1),
+    climbing_nodes: z.array(z.string().min(1)).min(1),
+    start_rung: z.enum(["R0", "D1"]),
+    promote_s2: z.strictObject({
+      min_drafts: z.number().int().min(1),
+      verifier_pass_min: z.number().min(0).max(1),
+      approve_without_edit_min: z.number().min(0).max(1),
+      max_draft_blocks: z.number().int().min(0),
+    }),
+    promote_v3: z.strictObject({
+      min_sends: z.number().int().min(1),
+      bounce_max: z.number().min(0).max(1),
+      complaint_max: z.number().min(0).max(1),
+      sample_approval_min: z.number().min(0).max(1),
+      positive_rate_min: z.number().min(0).max(1),
+      days_at_s2: z.number().int().min(0),
+    }),
+    demote: z.strictObject({
+      verifier_last_n: z.number().int().min(1),
+      verifier_pass_min: z.number().min(0).max(1),
+      sample_approval_min: z.number().min(0).max(1),
+      bounce_max: z.number().min(0).max(1),
+      complaint_max: z.number().min(0).max(1),
+      compliance_blocks_max: z.number().int().min(0),
+    }),
+  }),
+});
+export type AllocatorConfig = z.infer<typeof AllocatorConfig>;
+export function loadAllocatorConfig(raw: unknown = allocatorJson): AllocatorConfig {
+  return AllocatorConfig.parse(withoutNote(raw));
+}
+
+/**
+ * The cost kind of one cost event, from `allocator.json` (first matching rule wins). Deterministic: the
+ * same event always gets the same kind. A node id matches with or without its version (`send@1`).
+ */
+export function classifyCost(
+  e: { mode?: string | null; playbook?: string | null; node_id?: string | null },
+  cfg: AllocatorConfig = loadAllocatorConfig(),
+): CostKind {
+  const node = e.node_id ? e.node_id.replace(/@\d+$/, "") : null;
+  for (const r of cfg.cost_kinds.rules) {
+    const w = r.when;
+    if (w.mode && !(e.mode && w.mode.includes(e.mode))) continue;
+    if (w.playbook && !(e.playbook && w.playbook.includes(e.playbook))) continue;
+    if (w.node && !(node && w.node.includes(node))) continue;
+    return r.kind;
+  }
+  return cfg.cost_kinds.default;
+}
+
+/** A cost event with its kind filled in (a kind the writer already set is kept). */
+export function tagCost<
+  T extends { mode?: string | null; playbook?: string | null; node_id?: string | null },
+>(e: T & { cost_kind?: CostKind | null }, cfg?: AllocatorConfig): T & { cost_kind: CostKind } {
+  return { ...e, cost_kind: e.cost_kind ?? classifyCost(e, cfg) };
 }

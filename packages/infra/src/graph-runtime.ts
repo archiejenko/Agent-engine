@@ -3,6 +3,7 @@ import {
   type InfraConfig,
   loadInfraPricesConfig,
   type ModelsConfig,
+  tagCost,
 } from "@ae/config";
 import { type CompiledGraph, type GraphNode, graphEventType } from "@ae/contracts";
 import {
@@ -256,29 +257,31 @@ async function recordInfra(
   const step = rates.rates.workflow_step as { usd_per_unit: number };
   const qty = d.policy.limits.steps_per_node;
   const unit = step.usd_per_unit * d.models.usd_to_gbp;
-  await d.storage.costEvents.add({
-    event_id: crypto.randomUUID(),
-    at: new Date().toISOString(),
-    run_id: runId,
-    graph_id: compiled.spec.graphId,
-    graph_version: compiled.spec.version,
-    node_id: node.id,
-    task_id: task.task_id,
-    opportunity_id: null,
-    revenue_path: task.revenue_path,
-    shape_fingerprint: compiled.shapeFingerprint,
-    mode: d.mode ?? "live",
-    category: "infra",
-    unit: "workflow_step",
-    quantity: qty,
-    unit_price_gbp: unit,
-    amount_gbp: unit * qty,
-    price_table_version: rates.price_table_version,
-    synthetic: false,
-    dry_run: true,
-    playbook: task.playbook,
-    step_id: null,
-  });
+  await d.storage.costEvents.add(
+    tagCost({
+      event_id: crypto.randomUUID(),
+      at: new Date().toISOString(),
+      run_id: runId,
+      graph_id: compiled.spec.graphId,
+      graph_version: compiled.spec.version,
+      node_id: node.id,
+      task_id: task.task_id,
+      opportunity_id: null,
+      revenue_path: task.revenue_path,
+      shape_fingerprint: compiled.shapeFingerprint,
+      mode: d.mode ?? "live",
+      category: "infra",
+      unit: "workflow_step",
+      quantity: qty,
+      unit_price_gbp: unit,
+      amount_gbp: unit * qty,
+      price_table_version: rates.price_table_version,
+      synthetic: false,
+      dry_run: true,
+      playbook: task.playbook,
+      step_id: null,
+    }),
+  );
 }
 
 /**

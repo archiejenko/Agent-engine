@@ -114,6 +114,9 @@ const CORE = [
   // v4 sales linked to opportunities: the sales ledger and per-touch checkout links
   "opportunity_sales",
   "offer_links",
+  "allocation_runs",
+  "node_autonomy",
+  "node_autonomy_events",
   // customers and outreach
   "customers",
   "watches",

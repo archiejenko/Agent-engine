@@ -93,6 +93,13 @@ export type {
   V4P3Storage,
 } from "./v4p3.ts";
 export type {
+  AllocationRunRow,
+  NodeRungEventRow,
+  NodeRungRow,
+  Rung,
+  V4P5Storage,
+} from "./v4p5.ts";
+export type {
   OfferLinkRow,
   SaleEvent,
   SaleMethod,
