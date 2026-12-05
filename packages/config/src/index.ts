@@ -35,6 +35,7 @@ import modelsJson from "./models.json" with { type: "json" };
 import offerCopyJson from "./offer-copy.json" with { type: "json" };
 import offersJson from "./offers.json" with { type: "json" };
 import opportunity1Json from "./opportunity-1.json" with { type: "json" };
+import opportunity1SignalJson from "./opportunity-1-signal.json" with { type: "json" };
 import portfolioJson from "./portfolio.json" with { type: "json" };
 import productsJson from "./products.json" with { type: "json" };
 import salesLinkJson from "./sales-link.json" with { type: "json" };
@@ -1249,6 +1250,15 @@ export function rawOpportunity1(raw: unknown = opportunity1Json): Record<string,
 }
 export function loadOpportunity1(raw: unknown = opportunity1Json): OpportunityConfig {
   return OpportunityConfig.parse(withoutNote(raw));
+}
+/**
+ * Outbound Phase 5: opportunity #1 version 2, fed by the signal origin and selling web_build under uk@2.
+ * A new contract: Archie signs it on its own card; version 1 stays as signed.
+ */
+export function rawOpportunity1Signal(
+  raw: unknown = opportunity1SignalJson,
+): Record<string, unknown> {
+  return withoutNote(raw);
 }
 export function loadMarketPacksConfig(raw: unknown = marketPacksJson): MarketPacksConfig {
   return MarketPacksConfig.parse(withoutNote(raw));

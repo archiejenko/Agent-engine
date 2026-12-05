@@ -1,0 +1,16 @@
+{
+  "_note": "Outbound Phase 5 (PLAN-outbound.md §6, §8): the pull-based enrichment steps and the origin split. lia_ref names Archie's legitimate interests assessment for named-person emails (basis corporate_b2b); it is null until Archie writes it (setup list), and while it is null no named-person address is ever sendable (uk.named_person_verified blocks it), so only role addresses go. Shares are of approved send capacity; unused share rolls to the other origins. Costs and capacity are ASSUMED until Gate A measures them.",
+  "version": 1,
+  "lia_ref": null,
+  "contacts_find": {
+    "max_directors": 2,
+    "director_roles": ["director", "llp-designated-member", "llp-member"]
+  },
+  "verify_email": { "reuse_days": 30 },
+  "report": { "page_max_chars": 200000, "copyright_stale_years": 3 },
+  "queue": {
+    "horizon_days": 7,
+    "origin_split": { "icp": 0.4, "signal": 0.3, "local": 0.3 },
+    "bandit_after_sends_per_origin": 200
+  }
+}

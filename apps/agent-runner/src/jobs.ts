@@ -37,6 +37,7 @@ import {
   httpDownload,
   icpResearchNode,
   importRegistryCounts,
+  LEAD_ENRICH_PLAYBOOK,
   listBuildNode,
   localScrapeList,
   localSignalsForQueue,
@@ -44,7 +45,9 @@ import {
   MARKET_MAP_PLAYBOOK,
   planGenerate,
   providerSweep,
+  pullQueue,
   runMarketMap,
+  runQueue,
 } from "@ae/nodes";
 import { explainOpportunity } from "@ae/opportunity";
 import type { ModelClient, SmartleadApi, WebFetcher } from "@ae/ports";
@@ -77,6 +80,8 @@ export type Job =
    * signals for the send queue; free), then run research Archie approved (Gemini; skipped without it).
    */
   | { kind: "origins" }
+  /** Outbound Phase 5: size the next 7 days, then contacts → verify → comply pre-check → report. */
+  | { kind: "enrich_queue"; max?: number }
   /** v3 Phase 6: the planner answers Archie's question on an idea card. */
   | { kind: "idea_question"; card_id: string; text: string; by: string }
   /** Task graph runtime (graph plan G2): run one role node, then wake its graph_run. */
@@ -118,6 +123,7 @@ export function scheduledJobs(): Job[] {
     { kind: "map_cells" },
     { kind: "plan_outbound" },
     { kind: "origins" },
+    { kind: "enrich_queue" },
   ];
 }
 
@@ -263,6 +269,11 @@ export async function handleJob(rt: JobRuntime, job: Job): Promise<unknown> {
       await storage.runtimeStatus.beat("origins", out);
       return out;
     }
+    case "enrich_queue": {
+      const r = await enrichQueueJob(rt, now, job.max);
+      await storage.runtimeStatus.beat("enrich_queue", r);
+      return r;
+    }
     case "workflows_tick":
       return rt.workflows ? rt.workflows.tick() : 0;
     case "graph_node":
@@ -383,6 +394,39 @@ export class LocalJobQueue {
  * counts (once a day). Paid work only when the mapping playbook may act (kill switches off) and the
  * Maps source is connected (Archie, Phase 8); otherwise it says why and spends nothing.
  */
+/**
+ * Outbound Phase 5 (PLAN-outbound.md §8). Free steps always run: opportunity #1's signal version is
+ * offered for signing (one card, safe default "not now"), and the next 7 days are pulled into the queue.
+ * The paid steps (people finder, NeverBounce, report) run only while external actions are allowed for
+ * this playbook; otherwise queued businesses wait, untouched.
+ */
+async function enrichQueueJob(rt: JobRuntime, now: Date, max?: number) {
+  const storage = rt.service.storage;
+  const synthetic = rt.service.synthetic;
+  const card = await rt.service.proposeSignalVersion();
+  const pulled = await pullQueue(storage, { now, includeSynthetic: synthetic });
+  const out = {
+    signal_version_card: card,
+    capacity_per_day: pulled.capacity_per_day,
+    slots: pulled.slots,
+    queued: pulled.per_origin,
+  };
+  if (!(await externalActionsAllowed(storage, rt.service.infra, LEAD_ENRICH_PLAYBOOK)))
+    return { ...out, skipped: "kill switch on: no enrichment spend" };
+  const ran = await runQueue(
+    {
+      storage,
+      ctx: rt.service.ctx,
+      now: () => now,
+      lane: "paid_own_use",
+      tools: rt.service.tools,
+      ...(rt.web ? { web: rt.web } : {}),
+    },
+    { max: max ?? 20, includeSynthetic: synthetic },
+  );
+  return { ...out, ...ran };
+}
+
 async function mapCellsJob(rt: JobRuntime, now: Date, max?: number) {
   const storage = rt.service.storage;
   const cfg = loadMappingConfig();

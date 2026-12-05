@@ -98,6 +98,8 @@ export interface CostEventRow {
   /** The opportunity's lifecycle stage when the cost was incurred, where the writer knew it. */
   stage?: string | null;
   market?: string;
+  /** Outbound Phase 5: the business a per-business paid call was for. */
+  business_id?: string | null;
 }
 export interface DailyRollupRow {
   day: string;
@@ -557,6 +559,7 @@ export function graphStorage(db: SqlDriver) {
             ...e,
             playbook: e.playbook ?? null,
             step_id: e.step_id ?? null,
+            business_id: e.business_id ?? null,
             cost_kind: e.cost_kind ?? null,
             stage: e.stage ?? null,
             market: e.market ?? "UK",

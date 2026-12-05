@@ -1,5 +1,5 @@
 {
-  "_note": "v4 Phase 2 (PLAN.md \u00a76.2): market compliance packs. Each rule is a deterministic, registered check (packages/guardrails/src/comply.ts) with a pass and a fail test. Wording follows PLAN.md \u00a76.2 as Archie approved it; checked_against_source stays false until each rule is checked against its source page (the build session couldn't reach ftc.gov or ico.org.uk on 2026-11-28). The legal check is cutover Stage 0, before any real send. Sending domains are empty until bought (PLAN.md \u00a79). Agents read this file; they never write it (rule 14).",
+  "_note": "v4 Phase 2 (PLAN.md §6.2): market compliance packs. Each rule is a deterministic, registered check (packages/guardrails/src/comply.ts) with a pass and a fail test. Wording follows PLAN.md §6.2 as Archie approved it; checked_against_source stays false until each rule is checked against its source page (the build session couldn't reach ftc.gov or ico.org.uk on 2026-11-28). The legal check is cutover Stage 0, before any real send. Sending domains are empty until bought (PLAN.md §9). Agents read this file; they never write it (rule 14).",
   "version": 1,
   "rules": [
     {
@@ -356,6 +356,123 @@
       "checked_against_source": false,
       "checked_at": null,
       "effective_from": "2026-11-28"
+    },
+    {
+      "rule_id": "uk.free_mail",
+      "version": 1,
+      "market": "UK",
+      "region": null,
+      "channel_id": "cold_email",
+      "check_fn": "free_mail_blocked",
+      "params": {
+        "domains": [
+          "gmail.com",
+          "googlemail.com",
+          "hotmail.com",
+          "hotmail.co.uk",
+          "outlook.com",
+          "live.com",
+          "live.co.uk",
+          "msn.com",
+          "yahoo.com",
+          "yahoo.co.uk",
+          "ymail.com",
+          "aol.com",
+          "icloud.com",
+          "me.com",
+          "mac.com",
+          "btinternet.com",
+          "sky.com",
+          "virginmedia.com",
+          "talktalk.net",
+          "protonmail.com",
+          "proton.me",
+          "gmx.com",
+          "mail.com",
+          "zoho.com",
+          "comcast.net",
+          "att.net",
+          "verizon.net",
+          "bellsouth.net"
+        ]
+      },
+      "summary": "Personal mail services (gmail, hotmail, btinternet…) are never emailed: the address belongs to an individual, who needs prior consent.",
+      "source_url": "https://ico.org.uk/for-organisations/direct-marketing-and-privacy-and-electronic-communications/business-to-business-marketing/",
+      "checked_against_source": false,
+      "checked_at": null,
+      "effective_from": "2026-12-05"
+    },
+    {
+      "rule_id": "uk.named_email_corporate",
+      "version": 1,
+      "market": "UK",
+      "region": null,
+      "channel_id": "cold_email",
+      "check_fn": "named_email_corporate",
+      "params": {
+        "company_types": ["ltd", "plc", "llp", "private-limited-guarant-nsc", "private-unlimited"]
+      },
+      "summary": "A named person's work email only at a Companies House-matched corporate body (Ltd, PLC, LLP…), and only on the business's own domain.",
+      "source_url": "https://ico.org.uk/for-organisations/direct-marketing-and-privacy-and-electronic-communications/business-to-business-marketing/",
+      "checked_against_source": false,
+      "checked_at": null,
+      "effective_from": "2026-12-05"
+    },
+    {
+      "rule_id": "uk.named_person_verified",
+      "version": 1,
+      "market": "UK",
+      "region": null,
+      "channel_id": "cold_email",
+      "check_fn": "named_person_verified",
+      "params": {},
+      "summary": "Every named-person send has a verified-valid address, its provenance (source, tool, fetched at) and an LIA reference (basis corporate_b2b).",
+      "source_url": "https://ico.org.uk/for-organisations/direct-marketing-and-privacy-and-electronic-communications/business-to-business-marketing/",
+      "checked_against_source": false,
+      "checked_at": null,
+      "effective_from": "2026-12-05"
+    },
+    {
+      "rule_id": "uk.email_verified",
+      "version": 1,
+      "market": "UK",
+      "region": null,
+      "channel_id": "cold_email",
+      "check_fn": "email_verification_ok",
+      "params": {},
+      "summary": "An address verified as invalid, catch-all or unknown is never sent to (held and counted).",
+      "source_url": "https://ico.org.uk/for-organisations/direct-marketing-and-privacy-and-electronic-communications/business-to-business-marketing/",
+      "checked_against_source": false,
+      "checked_at": null,
+      "effective_from": "2026-12-05"
+    },
+    {
+      "rule_id": "us.named_person_verified",
+      "version": 1,
+      "market": "US",
+      "region": null,
+      "channel_id": "cold_email",
+      "check_fn": "named_person_verified",
+      "params": {},
+      "summary": "Every named-person send has a verified-valid address, its provenance (source, tool, fetched at) and an LIA reference; no harvested addresses.",
+      "source_url": "https://www.ftc.gov/business-guidance/resources/can-spam-act-compliance-guide-business",
+      "checked_against_source": false,
+      "checked_at": null,
+      "effective_from": "2026-12-05"
+    },
+    {
+      "rule_id": "us.email_verified",
+      "version": 1,
+      "market": "US",
+      "region": null,
+      "channel_id": "cold_email",
+      "check_fn": "email_verification_ok",
+      "params": {},
+      "summary": "An address verified as invalid, catch-all or unknown is never sent to (held and counted).",
+      "source_url": "https://www.ftc.gov/business-guidance/resources/can-spam-act-compliance-guide-business",
+      "checked_against_source": false,
+      "checked_at": null,
+      "effective_from": "2026-12-05"
     }
   ],
   "packs": [
@@ -417,6 +534,82 @@
         "us.header_accurate",
         "us.subject_honest",
         "us.ad_identified"
+      ],
+      "send_windows": {
+        "timezone": "America/New_York",
+        "days": [1, 2, 3, 4, 5],
+        "start": "09:00",
+        "end": "17:00"
+      },
+      "sending_domains": [],
+      "locale": "en-US",
+      "currency": "USD",
+      "status": "draft"
+    },
+    {
+      "pack_id": "uk",
+      "version": 2,
+      "market": "UK",
+      "region": null,
+      "sources": [
+        "companies_house",
+        "companies_house_bulk",
+        "companies_house_accounts",
+        "ons_postcode_directory",
+        "company_website",
+        "the_gazette",
+        "find_a_tender",
+        "contracts_finder",
+        "planning_data"
+      ],
+      "compliance_rule_ids": [
+        "uk.suppression",
+        "uk.lane",
+        "uk.channel",
+        "uk.contact_source",
+        "uk.truthful",
+        "uk.opt_out",
+        "uk.recipient_type_known",
+        "uk.corporate_only",
+        "uk.corporate_evidence",
+        "uk.sender_identified",
+        "uk.trading_disclosures",
+        "uk.cooldown",
+        "uk.free_mail",
+        "uk.named_email_corporate",
+        "uk.named_person_verified",
+        "uk.email_verified"
+      ],
+      "send_windows": {
+        "timezone": "Europe/London",
+        "days": [1, 2, 3, 4, 5],
+        "start": "09:00",
+        "end": "17:00"
+      },
+      "sending_domains": [],
+      "locale": "en-GB",
+      "currency": "GBP",
+      "status": "draft"
+    },
+    {
+      "pack_id": "us",
+      "version": 2,
+      "market": "US",
+      "region": null,
+      "sources": ["google_places_us"],
+      "compliance_rule_ids": [
+        "us.suppression",
+        "us.lane",
+        "us.channel",
+        "us.contact_source",
+        "us.truthful",
+        "us.opt_out",
+        "us.postal_address",
+        "us.header_accurate",
+        "us.subject_honest",
+        "us.ad_identified",
+        "us.named_person_verified",
+        "us.email_verified"
       ],
       "send_windows": {
         "timezone": "America/New_York",

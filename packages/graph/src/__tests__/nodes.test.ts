@@ -37,6 +37,7 @@ describe("v4 core node catalogue (Phase 3)", () => {
     expect(NODE_CATALOGUE.map((c) => `${c.node_id}@${c.version}`).sort()).toEqual([
       "brief@1",
       "comply@1",
+      "contacts_find@1",
       "detect_signal@1",
       "enrich@1",
       "handle_reply@1",
@@ -44,25 +45,32 @@ describe("v4 core node catalogue (Phase 3)", () => {
       "list_build@1",
       "map_cell@1",
       "measure@1",
+      "next_best_offer@1",
       "plan_generate@1",
+      "report@1",
       "resolve_adjudicate@1",
       "resolve_entity@1",
       "send@1",
       "verify@1",
+      "verify_email@1",
       "write_message@1",
     ]);
     for (const c of NODE_CATALOGUE) expect(c.eval_set.length).toBeGreaterThan(1);
   });
 
-  it("the deterministic nodes are exactly detect, resolve (outside adjudication), comply, send, measure, map_cell and plan_generate", () => {
+  it("the deterministic nodes are exactly detect, resolve (outside adjudication), comply, send, measure, map_cell, plan_generate and the Phase 5 send-rule nodes", () => {
     expect([...DETERMINISTIC_NODES].sort()).toEqual([
       "comply",
+      "contacts_find",
       "detect_signal",
       "map_cell",
       "measure",
+      "next_best_offer",
       "plan_generate",
+      "report",
       "resolve_entity",
       "send",
+      "verify_email",
     ]);
     expect(NODE_CATALOGUE.filter((c) => c.external).map((c) => c.node_id)).toEqual(["send"]);
   });

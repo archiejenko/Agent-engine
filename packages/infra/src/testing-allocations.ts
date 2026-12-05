@@ -22,6 +22,8 @@ export async function allocateForTest(
     synthetic?: boolean;
     /** Join an existing opportunity version (e.g. `opp_test`) instead of a new campaign. */
     target?: { opportunity_id: string; version: number };
+    /** Outbound Phase 5: the origin (a signal campaign has no cells and needs a target). */
+    origin?: "icp" | "signal" | "local";
   } = {},
 ): Promise<{ opportunity_id: string; version: number; approval_id: string }> {
   const ids = [...new Set(businesses.map(canonicalBusinessId))];
@@ -32,20 +34,23 @@ export async function allocateForTest(
     version: 1,
     market,
     offer_id: "web_build",
-    origin: "local",
+    origin: o.origin ?? "local",
     channel: "email",
-    cells: [
-      {
-        cell_id: `${market}:${market === "UK" ? "E08000003" : "12057"}:test_cell`,
-        region_name: "Test",
-        maps_category: "Test",
-        data_hash: "testhash00",
-        eligible: ids.length,
-        allocated: ids.length,
-        burn_share: 1,
-        margin_gbp: 0,
-      },
-    ],
+    cells:
+      o.origin === "signal"
+        ? []
+        : [
+            {
+              cell_id: `${market}:${market === "UK" ? "E08000003" : "12057"}:test_cell`,
+              region_name: "Test",
+              maps_category: "Test",
+              data_hash: "testhash00",
+              eligible: ids.length,
+              allocated: ids.length,
+              burn_share: 1,
+              margin_gbp: 0,
+            },
+          ],
     business_ids: ids,
     allocation: ids.length,
     letter_only: 0,

@@ -133,6 +133,7 @@ const CORE = [
   "allocation_events",
   "cross_sell_log",
   "candidate_icps",
+  "outbound_reports",
   // customers and outreach
   "customers",
   "watches",

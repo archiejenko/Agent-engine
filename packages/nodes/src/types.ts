@@ -44,6 +44,17 @@ export interface GroundedEnv extends NodeEnv {
   meter?: CostMeter;
 }
 
+/**
+ * Outbound Phase 5: contacts_find, verify_email and report hold the tool registry for their own tools only
+ * (each call names the business, so the allocation gate checks it) and, for report, a page fetcher for the
+ * business's own home page. No model: they're deterministic.
+ */
+export interface ToolsEnv extends NodeEnv {
+  tools: ToolRegistry;
+  task: StoredTask;
+  web?: WebFetcher;
+}
+
 export interface SendEnv extends NodeEnv {
   tools: ToolRegistry;
   task: StoredTask;

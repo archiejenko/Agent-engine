@@ -469,6 +469,141 @@ const GATES: Record<string, { files: string[]; checks: Check[]; notes: string[] 
       "ICPs are hypotheses (segments labelled `hypothesis`); nothing in this phase allocates, enriches or sends.",
     ],
   },
+  "5": {
+    files: [
+      "packages/nodes/src/__tests__/send-rules.test.ts",
+      "packages/nodes/src/__tests__/evals.test.ts",
+      "packages/guardrails/src/__tests__/guardrails.test.ts",
+      "packages/graph/src/__tests__/nodes.test.ts",
+      "packages/storage/src/__tests__/placement.test.ts",
+      "apps/api/src/app.test.ts",
+      "tests/outbound-queue-ui.test.ts",
+      "tests/architecture.test.ts",
+    ],
+    checks: [
+      {
+        criterion:
+          "uk@2 / us@2 send rules, one pass and one fail each: named person only at a Ltd/LLP, on its own domain, verified valid, with provenance and an LIA; never free mail; never an unmatched UK business; catch-all/unknown never sent",
+        tests: [
+          "passes: the newest pack applies (uk@2, us@2)",
+          "passes: a named, verified director at a Ltd on its own domain",
+          "fails: a named address at a sole trader",
+          "fails: a named address off the business's own domain",
+          "fails: a named address without an LIA reference, or not verified valid",
+          "fails: a free-mail address is never emailed (UK)",
+          "fails: an unmatched UK business is never emailed",
+          "fails: catch-all is never sendable, nor unknown or invalid (UK and US)",
+          "fails: a US follow-up without the postal address",
+          "pre-check: recipient rules only, and it blocks what comply blocks",
+        ],
+      },
+      {
+        criterion: "Routing is code, not comply: email, sme_letter or held",
+        tests: [
+          "passes: a matched Ltd at a business address is emailed",
+          "fails: a sole trader gets a letter when allowed, else is held",
+          "fails: unmatched and free-mail-only UK businesses are never emailed",
+          "US: email under CAN-SPAM, but a personal inbox is held",
+        ],
+      },
+      {
+        criterion:
+          "Hard gate: contacts, verify and report refuse an unallocated business before any call, with zero cost events",
+        tests: [
+          "fails: an unallocated business is refused before any call, with zero cost events",
+          "every node eval set passes in the sandbox setup",
+        ],
+      },
+      {
+        criterion:
+          "contacts_find and verify_email: own-domain named addresses only; valid is reused for 30 days; catch-all never sendable",
+        tests: [
+          "passes: finds the director's work address on the own domain",
+          "fails: an off-domain hit is never kept; a sole trader is never searched",
+          "verify: valid is sendable and reused; catch-all never is",
+          "a catch-all or unknown address is never sendable",
+          "every per-business paid tool is capped and needs an allocation",
+        ],
+      },
+      {
+        criterion: "Order rule: no report before verify valid and a passed comply pre-check",
+        tests: [
+          "fails: refuses before the address is verified valid",
+          "fails: refuses when the comply pre-check fails (suppressed), even after a valid check",
+          "fails: a non-ready offer, or one that needs rank, is refused",
+          "passes: after a valid check and a passed pre-check, it stores findings",
+          "report checks the gate, then verify, then the comply pre-check",
+        ],
+      },
+      {
+        criterion:
+          "E2E smoke on fakes: queued → contacts → verify → pre-check → report → enriched; held reasons counted; dry-run proves nothing",
+        tests: [
+          "passes: a valid role address ends enriched with a report",
+          "passes: with an LIA recorded, the named director's address is the one reported on",
+          "fails: without an LIA a named address never passes the pre-check",
+          "fails: catch-all is held and counted, never reported on or sent",
+          "fails: dry-run proves nothing: the business stays queued, nothing is recorded",
+          "never-contacted spend is reported, and drops once a touch is sent",
+        ],
+      },
+      {
+        criterion:
+          "Next best offer in code: only fulfilment-ready offers, one offer per contact window",
+        tests: [
+          "passes: scores every offer and picks the best ready one",
+          "fails: a non-ready offer is never picked, however well it fits",
+          "one offer per contact window",
+          "reads a business's listing and engine signals",
+        ],
+      },
+      {
+        criterion:
+          "Pull-based queue sized from inbox capacity, split 40/30/30 with unused share rolled over; arms cap 6 at approval; no signal campaign before Archie signs opportunity #1 v2",
+        tests: [
+          "passes: splits by share when every origin has demand",
+          "rolls unused share to the others",
+          "sizes from inbox capacity: nothing is pulled without an inbox",
+          "runQueue only touches queued businesses",
+          "fails: a 7th live arm is refused where allocations are made",
+          "no signal campaign until Archie signs opportunity #1's signal version",
+          "allocation state moves only in send@1, the plan path, the pull queue and the test helper",
+        ],
+      },
+      {
+        criterion:
+          "Deterministic: the send-rule nodes never call a model; only contacts_find, verify_email and report hold registry tools",
+        tests: [
+          "the send-rule nodes never call a model",
+          "only contacts_find, verify_email and report get the tools env",
+          "the deterministic nodes are exactly",
+        ],
+      },
+      {
+        criterion:
+          "Send queue page at 390 px (seeded, empty, error), no sideways scroll, a preview that moves nothing",
+        tests: [
+          "seeded: capacity, the 40/30/30 split",
+          "empty: no inbox, so nothing is looked up or paid for",
+          "error: the API fails, the page says so and offers a retry",
+        ],
+      },
+      {
+        criterion:
+          "Migration 0045 placed: outbound_reports in core, no cross-store foreign key; health counts 45 core migrations",
+        tests: [
+          "every table is in exactly one store",
+          "no foreign key crosses a store",
+          "reports ok with the migration count",
+        ],
+      },
+    ],
+    notes: [
+      "Fakes only: £0 external spend. Finder and verifier answers come from fixtures; costs on fakes are the configured per-call prices (contacts_find £0.0006 a run against a £0.005 estimate; verify_email £0.0047 against £0.0063).",
+      "Named-person sends stay blocked until Archie records a legitimate interests assessment (send-rules.json `lia_ref` is null).",
+      "Rank-based offers (marketing, reputation) are refused as not_available: the Local Falcon tool isn't registered until Phase 8.",
+    ],
+  },
 };
 
 const gate = GATES[values.phase as string];

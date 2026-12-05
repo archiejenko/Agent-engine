@@ -396,6 +396,8 @@ export class ToolRegistry {
       dry_run: dryRun,
       playbook: m.playbook ?? null,
       step_id: m.step_id ?? null,
+      // Outbound Phase 5: per-business spend (the "never contacted" panel).
+      business_id: ctx.allocation ? canonicalBusinessId(ctx.allocation.business_id) : null,
     };
   }
 

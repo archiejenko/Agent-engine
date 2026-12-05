@@ -245,6 +245,9 @@ export class SqlStorage implements Storage {
   declare campaignAllocations: Storage["campaignAllocations"];
   declare plans: Storage["plans"];
   declare offerResearch: Storage["offerResearch"];
+  declare businessSpend: Storage["businessSpend"];
+  declare outboundReports: Storage["outboundReports"];
+  declare touchHistory: Storage["touchHistory"];
   declare icps: Storage["icps"];
   declare candidateIcps: Storage["candidateIcps"];
   declare originSignals: Storage["originSignals"];

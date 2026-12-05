@@ -13,6 +13,7 @@ import { OutboundPlanPage } from "./OutboundPlan.tsx";
 import { engineOpen, legacyRoute, redirectOf, tabOf } from "./os/routes.ts";
 import { EmptyState, MorePage, PlaceholderPage, Shell } from "./os/Shell.tsx";
 import { Plan } from "./Plan.tsx";
+import { QueuePage } from "./Queue.tsx";
 import { ResearchPage } from "./Research.tsx";
 import { Vault } from "./Vault.tsx";
 
@@ -116,6 +117,8 @@ export function App() {
         <OutboundPlanPage />
       ) : page === "/map/research" ? (
         <ResearchPage />
+      ) : page === "/map/queue" ? (
+        <QueuePage />
       ) : page === "/map" || page.startsWith("/map?") ? (
         <MarketMap />
       ) : page === "/agents" ? (

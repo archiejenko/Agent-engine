@@ -2026,3 +2026,36 @@ Plan: `brain/build-reports/os-country-aware-plan.md`. Gate: `docs/gates/os-m0b.m
   With none, approved research waits (said on the job's status). Wiring it from the key ring is a Phase 8
   step, with `GEMINI_API_KEY`.
 - **Who:** Claude (implementing the approved plan), 2026-12-05.
+
+## 2026-12-05 — Outbound Phase 5: send rules, contacts, reports, next best offer, the pull queue
+
+- **Market packs uk@2 and us@2** (v1 kept, the newest applies to every send, rule 16). Six new rules:
+  UK free mail never emailed; a named UK address only at a Ltd/LLP on its own domain, verified valid, with
+  provenance (source, tool, fetched_at) and an LIA reference; US named addresses need the same proof;
+  only `valid` is sendable (catch-all, unknown, invalid, disposable never). `complyPrecheck` runs the
+  recipient rules alone, before any report is built.
+- **Routing is code, not comply** (`packages/guardrails/src/route.ts`): email, `sme_letter` or `held`. A
+  sole trader, unknown type, unmatched UK business or free-mail-only business is never emailed.
+- **`contacts_find@1`, `verify_email@1`, `report@1`** run on a new `tools` env (registry only, no model).
+  Each checks the allocation first. contacts_find searches at most 2 directors / LLP members and keeps a
+  hit only on the business's own non-free domain. verify_email reuses a result for 30 days; a dry-run check
+  records nothing and proves nothing. report runs only after verify = valid and a passed pre-check (read
+  from storage, not the caller), for a fulfilment-ready offer.
+- **`next_best_offer@1`** (deterministic, £0): weights in `offers.json` v2 (assumed), only ready offers,
+  one offer per 60-day contact window.
+- **Pull-based queue** (`send-rules.json`): the `enrich_queue` job sizes 7 days of inbox capacity,
+  splits it 40/30/30 (icp/signal/local), rolls unused share over, and moves only that many approved
+  allocations to `queued`. Only queued businesses are enriched; anything unsendable is `held` with its
+  reason, counted on the new Send queue page (`#/map/queue`). `queue.ts` is added to the short list of
+  files that may move allocation state (architecture test).
+- **Arms cap 6** is enforced when Archie's plan answer would make allocations.
+- **Opportunity #1, signal version** (`opportunity-1-signal.json`, v2, `origin: signal`, `uk@2`) is a
+  new contract Archie signs on the existing contract card. v1 is unchanged. No signal campaign is
+  planned until v2 is live with an approval.
+- **Cost events carry `business_id`** (migration core 0045), so spend on businesses never contacted is
+  reported. `outbound_reports` stores one report per business × campaign × offer.
+- **Deferred:** rank-based reports (Local Falcon isn't a registered tool; refused as `not_available`
+  until Phase 8); ads/social report calls; the bandit after 200 sends per origin (configured, built when
+  sends exist, Phase 6); letters for `sme_letter` routes (held for now).
+- **Who:** Claude (implementing the approved plan), 2026-12-05.
+

@@ -33,6 +33,7 @@ export type {
   CellRunStatus,
   IcpSegmentRow,
   OfferResearchRow,
+  OutboundReportRow,
   PlanRow,
   StoredCell,
 } from "./outbound.ts";

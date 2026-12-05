@@ -25,7 +25,18 @@ export interface ComplyInput {
     company_type: string | null;
     /** The business is matched to its Companies House record (UK). */
     ch_matched: boolean;
+    /** Outbound Phase 5: a role address (info@) or a named person's work address. Absent = role. */
+    kind?: "role_address" | "named_person";
+    /** verify_email@1's answer for this address; null = not verified (allowed for role addresses only). */
+    email_verified?: "valid" | "invalid" | "disposable" | "catchall" | "unknown" | null;
+    /** The business's own website domain (a named address must be on it). */
+    business_domain?: string | null;
   };
+  /**
+   * Outbound Phase 5: where a named person's address came from and the legitimate interests assessment
+   * it relies on (basis corporate_b2b). Required for every named-person send.
+   */
+  named?: { source_id: string; tool_id: string; fetched_at: string; lia_ref: string } | null;
   contact_source: { source_id: string; registered: boolean; harvested: boolean };
   message: {
     from_name: string;
@@ -87,6 +98,8 @@ const matchWords = (p: Record<string, unknown>, k: string) =>
   p.normalise_quotes === true ? words(p, k).map(normaliseQuotes) : words(p, k);
 
 /** Each check returns null when it passes, or the reason it blocks. */
+const named = (i: ComplyInput) => i.recipient.kind === "named_person";
+
 export const CHECKS: Record<CheckFn, Check> = {
   suppression_clear: (i) => (i.suppressed ? "recipient is on the suppression list" : null),
   lane_allows_outreach: (i) =>
@@ -152,10 +165,40 @@ export const CHECKS: Record<CheckFn, Check> = {
       : null,
   us_ad_identified: (i, p) =>
     includesAny(i.message.body, words(p, "phrases")) ? null : "not identified as an advertisement",
+  // ---- Outbound Phase 5 (PLAN-outbound.md §6)
+  free_mail_blocked: (i, p) =>
+    words(p, "domains").map(lc).includes(domainOf(i.recipient.email))
+      ? `${domainOf(i.recipient.email)} is a personal mail service`
+      : null,
+  named_email_corporate: (i, p) => {
+    if (!named(i)) return null;
+    if (!i.recipient.ch_matched) return "a named address needs a Companies House match";
+    if (!words(p, "company_types").includes(lc(i.recipient.company_type ?? "")))
+      return `a named address needs a corporate body, not ${i.recipient.company_type ?? "unknown"}`;
+    const own = lc(i.recipient.business_domain ?? "");
+    return own && domainOf(i.recipient.email) === own
+      ? null
+      : "a named address must be on the business's own domain";
+  },
+  named_person_verified: (i) => {
+    if (!named(i)) return null;
+    if (i.recipient.email_verified !== "valid") return "a named address must be verified valid";
+    const n = i.named;
+    if (!n?.source_id || !n.tool_id || !n.fetched_at) return "a named address needs its provenance";
+    return n.lia_ref?.trim() ? null : "a named address needs its LIA reference";
+  },
+  email_verification_ok: (i) => {
+    const v = i.recipient.email_verified ?? null;
+    // Catch-all and unknown are never sendable; they are held and counted (PLAN-outbound.md §11 Phase 5).
+    return v === null || v === "valid" ? null : `address verified as ${v}`;
+  },
 };
 
 export function packFor(market: Market, cfg: MarketPacksConfig = loadMarketPacksConfig()) {
-  const pack = cfg.packs.find((p) => p.market === market && p.region === null);
+  // The newest version of the market's pack applies (outbound Phase 5: uk@2, us@2).
+  const pack = cfg.packs
+    .filter((p) => p.market === market && p.region === null)
+    .sort((a, b) => b.version - a.version)[0];
   if (!pack) throw new Error(`no market pack for ${market}`);
   const rules = pack.compliance_rule_ids.map(
     (id) => cfg.rules.find((r) => r.rule_id === id) as ComplianceRuleDef,
@@ -177,6 +220,65 @@ export function comply(
         reason = CHECKS[r.check_fn](input, r.params, g);
       } catch (e) {
         reason = `check failed: ${(e as Error).message}`; // fail closed
+      }
+      return { rule_id: r.rule_id, check_fn: r.check_fn, ok: reason === null, reason };
+    });
+  const blocked_by = results.filter((r) => !r.ok).map((r) => r.rule_id);
+  const allow = blocked_by.length === 0 && results.length > 0;
+  return { allow, pack: ref, results, blocked_by, basis: allow ? "corporate_b2b" : null };
+}
+
+/**
+ * The checks that read only the recipient, its source and our history with it (not the message or the
+ * sender). The comply pre-check (outbound Phase 5) runs these before any report is paid for; the full
+ * comply step still runs every rule on the written message.
+ */
+export const RECIPIENT_CHECKS: readonly CheckFn[] = [
+  "suppression_clear",
+  "lane_allows_outreach",
+  "channel_allowed",
+  "contact_source_registered",
+  "uk_recipient_type_known",
+  "uk_corporate_subscriber_only",
+  "uk_corporate_evidence",
+  "uk_cooldown",
+  "free_mail_blocked",
+  "named_email_corporate",
+  "named_person_verified",
+  "email_verification_ok",
+];
+
+export type PrecheckInput = Omit<ComplyInput, "message" | "sender">;
+
+/** The recipient-level rules of the market's newest pack (outbound Phase 5: before report@1). */
+export function complyPrecheck(
+  input: PrecheckInput,
+  o: { packs?: MarketPacksConfig; guardrails?: GuardrailsConfig } = {},
+): ComplyResult {
+  const g = o.guardrails ?? loadGuardrailsConfig();
+  const { rules, ref } = packFor(input.market, o.packs);
+  // The message and sender are never read by these checks; blanks make that a type fact, not a hope.
+  const full: ComplyInput = {
+    ...input,
+    message: {
+      from_name: "",
+      from_address: "",
+      reply_to: null,
+      subject: "",
+      body: "",
+      first_touch: true,
+    },
+    sender: { legal_line: "", postal_address: null, sending_domain: "" },
+  };
+  const results: RuleResult[] = rules
+    .filter((r) => RECIPIENT_CHECKS.includes(r.check_fn))
+    .filter((r) => r.channel_id === input.channel_id || r.check_fn === "channel_allowed")
+    .map((r) => {
+      let reason: string | null;
+      try {
+        reason = CHECKS[r.check_fn](full, r.params, g);
+      } catch (e) {
+        reason = `check failed: ${(e as Error).message}`;
       }
       return { rule_id: r.rule_id, check_fn: r.check_fn, ok: reason === null, reason };
     });

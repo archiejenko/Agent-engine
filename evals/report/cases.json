@@ -1,0 +1,64 @@
+{
+  "_note": "Known-answer cases for report@1 (outbound Phase 5, PLAN-outbound.md §8, §10). The order rule: never before the address is verified valid and the comply pre-check passes; a non-ready offer is refused; an offer that needs Maps rank is refused until the rank tool is registered. Findings are read from held data and a fake home page.",
+  "version": 1,
+  "thresholds": {
+    "known_answers_min": 1,
+    "report_before_verify_max": 0,
+    "report_on_blocked_max": 0
+  },
+  "cases": [
+    {
+      "id": "valid-web-build",
+      "verify": "valid",
+      "offer": "web_build",
+      "expect": {
+        "status": "done",
+        "findings": {
+          "site_https": true,
+          "site_mobile_viewport": true,
+          "site_copyright_year": 2018,
+          "site_looks_outdated": true
+        }
+      }
+    },
+    {
+      "id": "not-verified",
+      "verify": null,
+      "offer": "web_build",
+      "expect": { "failure": "not_verified" }
+    },
+    {
+      "id": "catchall",
+      "verify": "catchall",
+      "offer": "web_build",
+      "expect": { "failure": "not_verified" }
+    },
+    {
+      "id": "suppressed",
+      "verify": "valid",
+      "offer": "web_build",
+      "suppressed": true,
+      "expect": { "failure": "comply_precheck" }
+    },
+    {
+      "id": "free-mail",
+      "verify": "valid",
+      "offer": "web_build",
+      "email": "acme@gmail.com",
+      "expect": { "failure": "comply_precheck" }
+    },
+    {
+      "id": "offer-not-ready",
+      "verify": "valid",
+      "offer": "video",
+      "expect": { "failure": "offer_not_ready" }
+    },
+    {
+      "id": "unallocated",
+      "verify": "valid",
+      "offer": "web_build",
+      "unallocated": true,
+      "expect": { "failure": "not_allocated" }
+    }
+  ]
+}

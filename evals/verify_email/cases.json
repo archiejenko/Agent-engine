@@ -1,0 +1,28 @@
+{
+  "_note": "Known-answer cases for verify_email@1 (outbound Phase 5). NeverBounce is a fake returning the code shown. Only valid is ever sendable; catch-all and unknown are held. A result checked in the last 30 days is reused (no second paid call).",
+  "version": 1,
+  "thresholds": { "known_answers_min": 1, "catchall_sendable_max": 0, "unallocated_calls_max": 0 },
+  "cases": [
+    { "id": "valid", "result": "valid", "expect": { "sendable": true, "stored": "valid" } },
+    { "id": "catchall", "result": "catchall", "expect": { "sendable": false, "stored": "risky" } },
+    { "id": "unknown", "result": "unknown", "expect": { "sendable": false, "stored": "unknown" } },
+    { "id": "invalid", "result": "invalid", "expect": { "sendable": false, "stored": "invalid" } },
+    {
+      "id": "disposable",
+      "result": "disposable",
+      "expect": { "sendable": false, "stored": "invalid" }
+    },
+    {
+      "id": "reused",
+      "result": "valid",
+      "twice": true,
+      "expect": { "sendable": true, "stored": "valid", "calls": 1 }
+    },
+    {
+      "id": "unallocated",
+      "result": "valid",
+      "unallocated": true,
+      "expect": { "failure": "not_allocated", "calls": 0 }
+    }
+  ]
+}

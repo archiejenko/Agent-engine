@@ -583,3 +583,19 @@ h3,
 .research-icp {
   margin: 8px 0;
 }
+
+/* Outbound Phase 5: the send queue (#/map/queue). */
+.queue-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+.queue-table th,
+.queue-table td {
+  text-align: left;
+  padding: 0.25rem 0.25rem;
+  overflow-wrap: anywhere;
+}
+.queue-page li {
+  overflow-wrap: anywhere;
+}

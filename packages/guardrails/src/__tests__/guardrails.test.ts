@@ -258,6 +258,6 @@ describe("checkSend: suppression read from the list, one audit entry per outcome
   });
   it("syncs packs and rules from config into their tables", async () => {
     const s = await openSqliteStorage(":memory:");
-    expect(await syncGuardrailConfig(s)).toEqual({ packs: 2, rules: 22 });
+    expect(await syncGuardrailConfig(s)).toEqual({ packs: 4, rules: 28 }); // uk@1, us@1, and outbound Phase 5's uk@2, us@2;
   });
 });

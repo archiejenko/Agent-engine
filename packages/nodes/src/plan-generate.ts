@@ -8,6 +8,7 @@ import {
   loadPlanConfig,
   type MappingConfig,
   type PlanConfig,
+  rawOpportunity1Signal,
 } from "@ae/config";
 import type {
   Market,
@@ -17,7 +18,9 @@ import type {
   PlanCampaign,
   PlanCampaignCell,
 } from "@ae/contracts";
+import { corporateTypes } from "@ae/guardrails";
 import type { CellMember, DecisionRow, Storage, StoredCell } from "@ae/storage";
+import { businessDomain } from "./contacts.ts";
 import { memberSignals } from "./market-map.ts";
 import { done, failed, type NodeEnv } from "./types.ts";
 
@@ -125,6 +128,11 @@ export interface PlanInputs {
   liveArms: number;
   /** cell_id|offer_id → data hashes rejected within the cooldown. */
   rejected: Map<string, Set<string>>;
+  /**
+   * Outbound Phase 5: the signal origin. Its businesses join opportunity #1's signed signal version
+   * (`target`); absent until Archie has signed it, so no signal campaign is proposed before then.
+   */
+  signal?: { target: { opportunity_id: string; version: number }; business_ids: string[] } | null;
 }
 
 /** Rank every mapped cell × ready offer (pure, deterministic). */
@@ -164,6 +172,8 @@ export async function buildCampaigns(arms: RankedArm[], i: PlanInputs): Promise<
     used++;
   }
   const out: PlanCampaign[] = [];
+  const signal = await signalCampaign(i, room - used);
+  if (signal) out.push(signal);
   for (const [key, group] of groups) {
     const [market, offerId] = key.split("|") as [Market, string];
     const offer = group[0]?.offer as OfferDefinition;
@@ -207,6 +217,40 @@ export async function buildCampaigns(arms: RankedArm[], i: PlanInputs): Promise<
   return out;
 }
 
+/**
+ * The signal-origin campaign (outbound Phase 5): businesses whose verified facts showed a trigger, joining
+ * opportunity #1's signed signal version, selling web_build. One arm (no cells), within the arms cap and
+ * the stage-1 size; only when its expected margin is positive.
+ */
+export async function signalCampaign(
+  i: PlanInputs,
+  armsLeft: number,
+): Promise<PlanCampaign | null> {
+  if (!i.signal || armsLeft <= 0) return null;
+  const offer = i.offers.offers.find((o) => o.offer_id === "web_build" && o.fulfilment_ready);
+  if (!offer) return null;
+  const ids = i.signal.business_ids
+    .filter((id) => !i.taken.has(id))
+    .slice(0, i.plan.stage_test_sends);
+  if (!ids.length) return null;
+  const value = priceGbp(offer, "UK", i.usdToGbp) - offer.cost_to_serve_gbp;
+  if (marginFor(ids.length, value, costPerLead(offer, i.plan), i.pPaid) <= i.plan.min_margin_gbp)
+    return null;
+  return campaignFigures(
+    {
+      campaign_id: `cmp_uk_${offer.offer_id}_signal_${(await hashOf(ids)).slice(0, 8)}`,
+      market: "UK",
+      offer,
+      cells: [],
+      business_ids: ids,
+      letter_only: 0,
+      origin: "signal",
+      target: i.signal.target,
+    },
+    i,
+  );
+}
+
 /** Every figure on a campaign card, from its businesses (also re-run after an edit). */
 export function campaignFigures(
   c: {
@@ -218,6 +262,8 @@ export function campaignFigures(
     letter_only: number;
     version?: number;
     edited?: PlanCampaign["edited"];
+    origin?: PlanCampaign["origin"];
+    target?: PlanCampaign["target"];
   },
   i: Pick<PlanInputs, "plan" | "usdToGbp" | "pPaid">,
 ): PlanCampaign {
@@ -236,7 +282,7 @@ export function campaignFigures(
     version: c.version ?? 1,
     market: c.market,
     offer_id: c.offer.offer_id,
-    origin: "local",
+    origin: c.origin ?? "local",
     channel: "email",
     cells: c.cells,
     business_ids: c.business_ids,
@@ -269,6 +315,7 @@ export function campaignFigures(
       kill: i.plan.stage_gate.kill,
     },
     assumed: true,
+    ...(c.target ? { target: c.target } : {}),
     edited: c.edited ?? null,
   };
 }
@@ -305,16 +352,48 @@ export async function planInputs(
     }
   }
   const arms = await storage.campaignAllocations.liveArms();
+  const taken = await storage.campaignAllocations.taken();
   return {
+    signal: await signalInputs(storage, taken, o.includeSynthetic ?? false),
     cells,
     offers,
     mapping: loadMappingConfig(),
     plan,
     usdToGbp: loadModelsConfig().usd_to_gbp,
     pPaid: pPaid(),
-    taken: await storage.campaignAllocations.taken(),
+    taken,
     liveArms: new Set(arms.map((a) => `${a.origin}|${a.cell_id}|${a.opportunity_id}`)).size,
     rejected,
+  };
+}
+
+const LIVE_OPP = new Set(["approved", "running", "scaled"]);
+
+/**
+ * The signal origin's candidates: UK companies with a `signal` origin row, a corporate company type and an
+ * own web domain, not yet in a campaign; and opportunity #1's signal version, only once it's signed.
+ */
+export async function signalInputs(
+  storage: Storage,
+  taken: Set<string>,
+  includeSynthetic: boolean,
+): Promise<PlanInputs["signal"]> {
+  const raw = rawOpportunity1Signal() as { opportunity_id: string; version: number };
+  const opp = await storage.portfolio.opportunities.get(raw.opportunity_id, raw.version);
+  if (!opp || !LIVE_OPP.has(opp.status) || !opp.approval_id) return null;
+  if (opp.synthetic && !includeSynthetic) return null;
+  const types = corporateTypes();
+  const ids: string[] = [];
+  for (const id of await storage.vault.origins.withOrigin("signal", { includeSynthetic })) {
+    if (!/^gb-ch:/.test(id) || taken.has(id)) continue;
+    const b = await storage.vault.businesses.get(id);
+    if (!b || !types.includes((b.company_type ?? "").toLowerCase())) continue;
+    if (!(await businessDomain(storage, id))) continue;
+    ids.push(id);
+  }
+  return {
+    target: { opportunity_id: raw.opportunity_id, version: raw.version },
+    business_ids: ids,
   };
 }
 

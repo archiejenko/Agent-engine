@@ -267,9 +267,141 @@ function chunks<T>(xs: T[], n = 90): T[][] {
   return out;
 }
 
+export interface OutboundReportRow {
+  report_id: string;
+  business_id: string;
+  opportunity_id: string;
+  offer_id: string;
+  contact_id: string;
+  /** Each finding: a key, its value, and where it came from (held data, or the home page's text). */
+  findings: {
+    key: string;
+    value: string | number | boolean | null;
+    source: string;
+    evidence?: string;
+  }[];
+  uses_rank: boolean;
+  cost_gbp: number;
+  run_id: string | null;
+  synthetic: boolean;
+  created_at: string;
+}
+
 export function outboundStorage(db: SqlDriver) {
   const now = () => new Date().toISOString();
   return {
+    /**
+     * Spend on businesses never contacted (outbound Phase 5, PLAN-outbound.md §8): real (not dry-run, not
+     * synthetic) per-business cost events whose business has no sent touch. Pull-based enrichment keeps
+     * this near zero; the cockpit shows it.
+     */
+    businessSpend: {
+      neverContacted: async (
+        o: { since?: string; limit?: number } = {},
+      ): Promise<{
+        businesses: number;
+        spent_gbp: number;
+        rows: { business_id: string; spent_gbp: number; calls: number; last_at: string }[];
+      }> => {
+        const where = [
+          "c.business_id IS NOT NULL",
+          "c.dry_run = 0",
+          "c.synthetic = 0",
+          "NOT EXISTS (SELECT 1 FROM touches t WHERE t.business_id = c.business_id AND t.sent_at IS NOT NULL)",
+        ];
+        const args: SqlValue[] = [];
+        if (o.since) {
+          where.push("c.at >= ?");
+          args.push(o.since);
+        }
+        const rows = await db.all<{
+          business_id: string;
+          spent_gbp: number;
+          calls: number;
+          last_at: string;
+        }>(
+          `SELECT c.business_id AS business_id, SUM(c.amount_gbp) AS spent_gbp, COUNT(*) AS calls, MAX(c.at) AS last_at
+           FROM cost_events c WHERE ${where.join(" AND ")}
+           GROUP BY c.business_id ORDER BY spent_gbp DESC, c.business_id`,
+          args,
+        );
+        const all = rows.map((r) => ({
+          business_id: r.business_id,
+          spent_gbp: Math.round(Number(r.spent_gbp) * 1e6) / 1e6,
+          calls: Number(r.calls),
+          last_at: r.last_at,
+        }));
+        return {
+          businesses: all.length,
+          spent_gbp: Math.round(all.reduce((t, r) => t + r.spent_gbp, 0) * 1e6) / 1e6,
+          rows: all.slice(0, o.limit ?? 50),
+        };
+      },
+    },
+    /** When we last sent anything to a business (the 90-day cooldown in the comply pre-check). */
+    touchHistory: {
+      /** The offer last sent to a business since `since` (one offer per contact window). */
+      lastOffer: async (businessId: string, since: string): Promise<string | null> => {
+        const [r] = await db.all<{ offer_id: string }>(
+          `SELECT offer_id FROM touches WHERE business_id = ? AND sent_at IS NOT NULL AND sent_at >= ?
+             AND offer_id IS NOT NULL ORDER BY sent_at DESC LIMIT 1`,
+          [businessId, since],
+        );
+        return r?.offer_id ?? null;
+      },
+      lastSentAt: async (businessId: string): Promise<string | null> => {
+        const [r] = await db.all<{ at: string | null }>(
+          "SELECT MAX(sent_at) AS at FROM touches WHERE business_id = ? AND sent_at IS NOT NULL",
+          [businessId],
+        );
+        return r?.at ?? null;
+      },
+    },
+    /** report@1's output (outbound Phase 5): one per business × campaign × offer. */
+    outboundReports: {
+      put: async (r: OutboundReportRow): Promise<void> => {
+        await db.run(
+          `INSERT INTO outbound_reports (report_id, business_id, opportunity_id, offer_id, contact_id, findings,
+             uses_rank, cost_gbp, run_id, synthetic, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT (business_id, opportunity_id, offer_id) DO UPDATE SET contact_id = excluded.contact_id,
+             findings = excluded.findings, uses_rank = excluded.uses_rank,
+             cost_gbp = outbound_reports.cost_gbp + excluded.cost_gbp, run_id = excluded.run_id,
+             created_at = excluded.created_at`,
+          [
+            r.report_id,
+            r.business_id,
+            r.opportunity_id,
+            r.offer_id,
+            r.contact_id,
+            JSON.stringify(r.findings),
+            b(r.uses_rank),
+            r.cost_gbp,
+            r.run_id,
+            b(r.synthetic),
+            r.created_at,
+          ],
+        );
+      },
+      forBusiness: async (businessId: string): Promise<OutboundReportRow[]> =>
+        (
+          await db.all<Record<string, unknown>>(
+            "SELECT * FROM outbound_reports WHERE business_id = ? ORDER BY created_at DESC, report_id",
+            [businessId],
+          )
+        ).map((r) => ({
+          report_id: r.report_id as string,
+          business_id: r.business_id as string,
+          opportunity_id: r.opportunity_id as string,
+          offer_id: r.offer_id as string,
+          contact_id: r.contact_id as string,
+          findings: JSON.parse(r.findings as string) as OutboundReportRow["findings"],
+          uses_rank: Number(r.uses_rank) === 1,
+          cost_gbp: Number(r.cost_gbp),
+          run_id: (r.run_id as string | null) ?? null,
+          synthetic: Number(r.synthetic) === 1,
+          created_at: r.created_at as string,
+        })),
+    },
     /** icp_research@1's records, one per URL researched (PLAN-outbound.md §4.2). */
     offerResearch: {
       create: async (r: {
@@ -440,6 +572,27 @@ export function outboundStorage(db: SqlDriver) {
     },
     /** Signal reads the origins need (facts store only). */
     originSignals: {
+      /** Each engine signal's newest value for a business (next_best_offer@1's inputs). */
+      valuesFor: async (
+        businessId: string,
+      ): Promise<{ definition_id: string; value: number | null; observed_at: string }[]> =>
+        (
+          await db.all<{ definition_id: string; value: string | null; observed_at: string }>(
+            `SELECT definition_id, value, observed_at FROM signals s
+             WHERE business_id = ? AND kind = 'engine' AND observed_at = (
+               SELECT MAX(observed_at) FROM signals x
+               WHERE x.business_id = s.business_id AND x.definition_id = s.definition_id AND x.kind = 'engine')
+             ORDER BY definition_id`,
+            [businessId],
+          )
+        ).map((r) => {
+          const n = r.value === null ? null : Number(r.value);
+          return {
+            definition_id: r.definition_id,
+            value: n === null || Number.isNaN(n) ? null : n,
+            observed_at: r.observed_at,
+          };
+        }),
       /** The newest signal for a business since `since` (signal priority, §4.4). */
       latestFor: async (
         businessId: string,
@@ -821,6 +974,35 @@ export function outboundStorage(db: SqlDriver) {
         ]);
         return true;
       },
+      /**
+       * Allocations Archie approved that are still waiting to be pulled into the next 7 days' queue
+       * (outbound Phase 5), oldest first, in live campaigns only (the gate re-checks each one).
+       */
+      waiting: async (): Promise<CampaignAllocation[]> =>
+        (
+          await db.all<Record<string, unknown>>(
+            `SELECT * FROM campaign_allocations WHERE state = 'approved'
+             ORDER BY approved_at, opportunity_id, business_id`,
+          )
+        ).map(allocationRow),
+      /** How many allocations sit in each state, by origin (the queue panel and the held counts). */
+      counts: async (): Promise<{ origin: string; state: string; n: number }[]> =>
+        (
+          await db.all<{ origin: string; state: string; n: number }>(
+            `SELECT origin, state, COUNT(*) AS n FROM campaign_allocations
+             WHERE synthetic = 0 GROUP BY origin, state ORDER BY origin, state`,
+          )
+        ).map((r) => ({ ...r, n: Number(r.n) })),
+      /** Why allocations were held (allocation_events reasons, e.g. "verify:catchall"), with counts. */
+      heldReasons: async (): Promise<{ reason: string; n: number }[]> =>
+        (
+          await db.all<{ reason: string; n: number }>(
+            `SELECT e.reason AS reason, COUNT(*) AS n FROM allocation_events e
+             JOIN campaign_allocations a ON a.opportunity_id = e.opportunity_id AND a.business_id = e.business_id
+             WHERE e.to_state = 'held' AND a.state = 'held' AND a.synthetic = 0
+             GROUP BY e.reason ORDER BY n DESC, reason`,
+          )
+        ).map((r) => ({ ...r, n: Number(r.n) })),
       /** Businesses already in a campaign (any state but released): never allocated twice. */
       taken: async (): Promise<Set<string>> =>
         new Set(
@@ -1044,6 +1226,32 @@ export function outboundStorage(db: SqlDriver) {
               "ON CONFLICT DO NOTHING",
             ),
           ),
+        );
+      },
+      /**
+       * Records verify_email@1's answer on a contact (outbound Phase 5). The raw NeverBounce code is kept;
+       * email_verified is its send-rule reading: only `valid` is valid, catch-all is risky.
+       */
+      setVerification: async (
+        contactId: string,
+        v: {
+          result: "valid" | "invalid" | "disposable" | "catchall" | "unknown";
+          at: string;
+          source_id: string;
+        },
+      ): Promise<void> => {
+        const reading =
+          v.result === "valid"
+            ? "valid"
+            : v.result === "catchall"
+              ? "risky"
+              : v.result === "unknown"
+                ? "unknown"
+                : "invalid";
+        await db.run(
+          `UPDATE contacts SET verify_result = ?, verified_at = ?, email_verified = ?, verifier_source_id = ?
+           WHERE contact_id = ?`,
+          [v.result, v.at, reading, v.source_id, contactId],
         );
       },
       /** Email addresses held for these businesses (for the suppression check). */

@@ -303,6 +303,98 @@ const RAW: unknown[] = [
     failure_modes: ["bad_input", "model_error"],
     eval_set: "list_build",
   },
+  {
+    // Outbound Phase 5 (PLAN-outbound.md §6, §8). Paid per business: the registry checks the allocation.
+    node_id: "contacts_find",
+    version: 1,
+    description:
+      "Finds who to write to: Companies House directors → treg's people finder on the business's own domain → the listed business email; routes UK non-corporate or unmatched businesses to a letter or held.",
+    inputs: [
+      f("business_id", "string", "an allocated business"),
+      f("opportunity_id", "string", "its campaign"),
+    ],
+    outputs: [
+      f("route", "string", "email | sme_letter | held"),
+      f("chosen", "json", "the address to verify, or null", true),
+    ],
+    uses_llm: false,
+    llm_reason: null,
+    urgency: "none",
+    external: false,
+    expected_cost_gbp: 0.005,
+    failure_modes: ["bad_input", "not_allocated"],
+    eval_set: "contacts_find",
+    tools: ["people_email_find"],
+  },
+  {
+    node_id: "verify_email",
+    version: 1,
+    description:
+      "Checks one address with NeverBounce. Only valid is sendable; catch-all and unknown are held and counted.",
+    inputs: [
+      f("business_id", "string", "an allocated business"),
+      f("opportunity_id", "string", "its campaign"),
+      f("contact_id", "string", "the address to check"),
+    ],
+    outputs: [
+      f("result", "string", "valid | invalid | disposable | catchall | unknown", true),
+      f("sendable", "boolean", "true only for valid"),
+    ],
+    uses_llm: false,
+    llm_reason: null,
+    urgency: "none",
+    external: false,
+    expected_cost_gbp: 0.0063,
+    failure_modes: ["bad_input", "not_allocated"],
+    eval_set: "verify_email",
+    tools: ["verify_email"],
+  },
+  {
+    // Runs only after verify + the comply pre-check (both re-read from storage inside the node).
+    node_id: "report",
+    version: 1,
+    description:
+      "What we found about one business for its offer, from held data and its own home page; refuses before a valid address and a passed comply pre-check.",
+    inputs: [
+      f("business_id", "string", "an allocated business"),
+      f("opportunity_id", "string", "its campaign"),
+      f("offer_id", "string", "a fulfilment-ready offer"),
+      f("contact_id", "string", "a verified-valid address"),
+    ],
+    outputs: [f("findings", "json", "keyed findings with their sources")],
+    uses_llm: false,
+    llm_reason: null,
+    urgency: "none",
+    external: false,
+    expected_cost_gbp: 0.012,
+    failure_modes: [
+      "bad_input",
+      "not_allocated",
+      "not_verified",
+      "comply_precheck",
+      "offer_not_ready",
+      "not_available",
+    ],
+    eval_set: "report",
+  },
+  {
+    node_id: "next_best_offer",
+    version: 1,
+    description:
+      "Scores every offer from a business's signals and picks the best fulfilment-ready one; one offer per contact window.",
+    inputs: [f("business_id", "string", "a business")],
+    outputs: [
+      f("scores", "json", "each offer's score, readiness and triggers"),
+      f("pick", "string", "the offer to send, or null", true),
+    ],
+    uses_llm: false,
+    llm_reason: null,
+    urgency: "none",
+    external: false,
+    expected_cost_gbp: 0,
+    failure_modes: ["bad_input"],
+    eval_set: "next_best_offer",
+  },
 ];
 
 export const NODE_CATALOGUE: NodeContract[] = RAW.map((r) => NodeContract.parse(r));

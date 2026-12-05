@@ -1,4 +1,4 @@
-import { loadPortfolioConfig } from "@ae/config";
+import { loadPlanConfig, loadPortfolioConfig } from "@ae/config";
 import { type CampaignAllocation, type PlanCampaign, PlanEdits } from "@ae/contracts";
 import type { DecisionRow, Storage } from "@ae/storage";
 
@@ -34,7 +34,8 @@ export function applyCampaignEdit(c: PlanCampaign, edits: PlanEdits | null): Pla
       throw new Error(`edit drops ${id}, which isn't in ${c.campaign_id}`);
   let cells = c.cells.filter((x) => !drop.has(x.cell_id));
   if (drop.size) changes.push(`dropped ${[...drop].join(", ")}`);
-  if (!cells.length) throw new Error(`edit leaves ${c.campaign_id} with no cells; leave it out`);
+  if (c.cells.length && !cells.length)
+    throw new Error(`edit leaves ${c.campaign_id} with no cells; leave it out`);
   // Businesses keep their proposed order (cell rank order), so a smaller allocation is a prefix.
   const kept = new Set(cells.map((x) => x.cell_id));
   const byCell = new Map<string, string[]>();
@@ -43,7 +44,10 @@ export function applyCampaignEdit(c: PlanCampaign, edits: PlanEdits | null): Pla
     byCell.set(x.cell_id, c.business_ids.slice(k, k + x.allocated));
     k += x.allocated;
   }
-  let ids = c.cells.filter((x) => kept.has(x.cell_id)).flatMap((x) => byCell.get(x.cell_id) ?? []);
+  // A signal campaign has no cells: its businesses are the list itself.
+  let ids = c.cells.length
+    ? c.cells.filter((x) => kept.has(x.cell_id)).flatMap((x) => byCell.get(x.cell_id) ?? [])
+    : [...c.business_ids];
   if (e.allocation !== undefined) {
     if (e.allocation > ids.length)
       throw new Error(
@@ -253,6 +257,22 @@ async function recordRejections(
       });
 }
 
+/** Live origin × cell × campaign arms once these campaigns are added (the allocator's arms-cap check). */
+export async function armsAfter(storage: Storage, add: PlanCampaign[]): Promise<number> {
+  const key = (origin: string, cell: string | null, opp: string) => `${origin}|${cell}|${opp}`;
+  const live = new Set(
+    (await storage.campaignAllocations.liveArms()).map((a) =>
+      key(a.origin, a.cell_id, a.opportunity_id),
+    ),
+  );
+  for (const c of add) {
+    const opp = c.target?.opportunity_id ?? opportunityIdFor(c);
+    const cells = c.cells.length ? c.cells.map((x) => x.cell_id) : [null];
+    for (const cell of cells) live.add(key(c.origin, cell, opp));
+  }
+  return live.size;
+}
+
 export async function applyPlanAnswer(
   storage: Storage,
   x: DecisionRow,
@@ -284,6 +304,12 @@ export async function applyPlanAnswer(
     .filter((c) => !exclude.has(c.campaign_id))
     .map((c) => applyCampaignEdit(c, edits));
   const left = campaigns.filter((c) => exclude.has(c.campaign_id));
+  // The arms cap (PLAN-outbound.md §8), checked again where allocations are made: live arms plus this
+  // plan's must stay within it, or nothing is allocated (fail closed).
+  const arms = await armsAfter(storage, kept);
+  const cap = loadPlanConfig().arms_cap;
+  if (arms > cap)
+    throw new Error(`arms cap: approving this would make ${arms} live arms (at most ${cap})`);
   let allocated = 0;
   for (const c of kept)
     allocated += await createCampaign(storage, c, {

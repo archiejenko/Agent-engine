@@ -83,6 +83,23 @@ export const BREAK: Record<CheckFn, (i: ComplyInput) => ComplyInput> = {
     ...i,
     message: { ...i.message, subject: "Re: your website" },
   }),
+  free_mail_blocked: (i) => ({
+    ...i,
+    recipient: { ...i.recipient, email: "sample.ltd@gmail.com" },
+  }),
+  // Breaks are applied to a named send (goodNamed) for these two; a role address never trips them.
+  named_email_corporate: (i) => ({
+    ...goodNamed(i.market),
+    recipient: { ...goodNamed(i.market).recipient, business_domain: "another.example" },
+  }),
+  named_person_verified: (i) => ({
+    ...goodNamed(i.market),
+    named: { ...(goodNamed(i.market).named as NonNullable<ComplyInput["named"]>), lia_ref: "" },
+  }),
+  email_verification_ok: (i) => ({
+    ...i,
+    recipient: { ...i.recipient, email_verified: "catchall" },
+  }),
   us_ad_identified: (i) => ({
     ...i,
     message: {
@@ -94,6 +111,27 @@ export const BREAK: Record<CheckFn, (i: ComplyInput) => ComplyInput> = {
     },
   }),
 };
+
+/** A named person's address that passes every named-person rule (outbound Phase 5). */
+export function goodNamed(market: Market): ComplyInput {
+  const g = good(market);
+  return {
+    ...g,
+    recipient: {
+      ...g.recipient,
+      email: "jane.smith@sample.example",
+      kind: "named_person",
+      email_verified: "valid",
+      business_domain: "sample.example",
+    },
+    named: {
+      source_id: "treg_people",
+      tool_id: "people_email_find",
+      fetched_at: NOW,
+      lia_ref: "LIA-2026-01",
+    },
+  };
+}
 
 export const ALSO_FAILS: Partial<Record<CheckFn, string[]>> = {
   uk_recipient_type_known: [".corporate_only"],

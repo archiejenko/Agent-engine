@@ -6,5 +6,6 @@ export * from "./bundle.ts";
 export * from "./caps.ts";
 export * from "./comply.ts";
 export * from "./deliverability.ts";
+export * from "./route.ts";
 export * from "./send-check.ts";
 export * from "./suppression.ts";

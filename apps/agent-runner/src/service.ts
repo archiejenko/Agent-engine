@@ -1,5 +1,6 @@
 import {
   type InfraConfig,
+  loadDecisionsConfig,
   loadGraphPolicy,
   loadInfraConfig,
   loadMarketPacksConfig,
@@ -8,6 +9,7 @@ import {
   loadUniverseConfig,
   type ModelsConfig,
   rawOpportunity1,
+  rawOpportunity1Signal,
 } from "@ae/config";
 import type { CompiledGraph } from "@ae/contracts";
 import { compile, exportNodeLibrary } from "@ae/graph";
@@ -42,6 +44,7 @@ import {
   LocalWorkflowEngine,
   localWorkflowPort,
   meteredModel,
+  openContractCard,
   outreachRoutes,
   type PlaybookImpl,
   PlaybookRunner,
@@ -281,7 +284,12 @@ export class AgentService {
   readonly workflows: LocalWorkflowEngine;
   readonly workflowPort: WorkflowPort;
   readonly graphEngine: { enabled: boolean; playbooks: string[] };
-  readonly opportunityGraph: { enabled: boolean; raw: Record<string, unknown> };
+  readonly opportunityGraph: {
+    enabled: boolean;
+    raw: Record<string, unknown>;
+    /** True when the caller chose the config; otherwise the running version of opportunity #1 is used. */
+    fixed: boolean;
+  };
   readonly graphDeps: GraphRuntimeDeps;
   readonly sandbox: boolean;
   /** graph_node jobs waiting to run locally (on Cloudflare they go to the queue). */
@@ -382,6 +390,7 @@ export class AgentService {
     this.opportunityGraph = {
       enabled: d.opportunityGraph?.enabled === true && this.graphEngine.enabled,
       raw: d.opportunityGraph?.raw ?? rawOpportunity1(),
+      fixed: !!d.opportunityGraph?.raw,
     };
     this.graphDeps = {
       opportunity: opportunityHost({
@@ -557,6 +566,40 @@ export class AgentService {
    * hash, the opportunity is running, its current stage compiles (prices and linked sales from
    * `distribute` on), and the company has a verified role address. Idempotent per company.
    */
+  /**
+   * Outbound Phase 5: offers opportunity #1's signal version (v2) for signing, once. Its card is the one
+   * contract path (rule 18); the safe default is "not now". Returns the card's status, or why there's none.
+   */
+  async proposeSignalVersion(): Promise<string> {
+    const raw = rawOpportunity1Signal();
+    const c = raw as { opportunity_id: string; version: number };
+    const row = await this.storage.portfolio.opportunities.get(c.opportunity_id, c.version);
+    if (row && row.status !== "proposed") return `v${c.version} is ${row.status}`;
+    const r = await compileOpportunity(raw, {
+      library: await this.nodeLibrary(),
+      policy: this.graphDeps.policy,
+      infra: this.infra,
+      packs: loadMarketPacksConfig(),
+      purpose: "dry_run",
+    });
+    if (!r.ok) return `v${c.version} doesn't compile: ${r.errors.map((e) => e.rule).join(", ")}`;
+    const card = await openContractCard(this.storage, loadDecisionsConfig(), r, {
+      synthetic: this.synthetic,
+    });
+    return `card ${card.id} (${card.status})`;
+  }
+
+  /**
+   * Opportunity #1's config to run (outbound Phase 5): its signal version (v2) once Archie has signed it
+   * and it runs; until then version 1, as signed. A caller-chosen config is always used as given.
+   */
+  async opportunityRaw(): Promise<Record<string, unknown>> {
+    if (this.opportunityGraph.fixed) return this.opportunityGraph.raw;
+    const v2 = rawOpportunity1Signal() as { opportunity_id: string; version: number };
+    const row = await this.storage.portfolio.opportunities.get(v2.opportunity_id, v2.version);
+    return row?.status === "running" ? (v2 as Record<string, unknown>) : this.opportunityGraph.raw;
+  }
+
   async startOpportunityTouch(
     entityId: string,
     o: { holdout: boolean; cohort?: { id: string; arm: "ranked" | "holdout" } },
@@ -569,7 +612,8 @@ export class AgentService {
       infra: this.infra,
       packs: loadMarketPacksConfig(),
     };
-    const pre = await compileOpportunity(this.opportunityGraph.raw, {
+    const raw = await this.opportunityRaw();
+    const pre = await compileOpportunity(raw, {
       ...common,
       purpose: "dry_run",
     });
@@ -580,7 +624,7 @@ export class AgentService {
       return refuse(`${c.opportunity_id}@${c.version} isn't running (${row?.status ?? "missing"})`);
     if (!(STAGES as readonly string[]).includes(row.stage ?? ""))
       return refuse(`${c.opportunity_id} is at ${row.stage}, which doesn't send`);
-    const r = await compileOpportunity(this.opportunityGraph.raw, {
+    const r = await compileOpportunity(raw, {
       ...common,
       purpose: "live",
       signature: await signatureFor(this.storage, c.opportunity_id, c.version),

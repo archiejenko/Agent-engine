@@ -3,18 +3,30 @@ import { join } from "node:path";
 import {
   type InfraConfig,
   loadInfraConfig,
+  loadIntegrationsConfig,
   loadMappingConfig,
   loadMapsCategories,
   loadMarketPacksConfig,
   loadOffersConfig,
 } from "@ae/config";
-import type { Claim, IcpDraft, Lane, NodeResult, Origin, OriginSighting } from "@ae/contracts";
+import type {
+  CampaignAllocation,
+  Claim,
+  IcpDraft,
+  Lane,
+  NodeResult,
+  Origin,
+  OriginSighting,
+} from "@ae/contracts";
 import { NODE_CATALOGUE } from "@ae/graph";
 import { BREAK, good } from "@ae/guardrails/fixtures";
 import {
+  BudgetBook,
   type CompanyBrief,
   createTask,
   KeyRing,
+  LocalBudgetPort,
+  MapKv,
   parsePlaybook,
   registerOutreachTools,
   runModelBatches,
@@ -35,6 +47,7 @@ import type { Storage } from "@ae/storage";
 import { defaultContext, ingestClaims, normaliseName, stableUuid } from "@ae/verification";
 import { briefNode, checkSentence } from "./brief.ts";
 import { complyNode } from "./comply.ts";
+import { contactsFindNode, verifyEmailNode } from "./contacts.ts";
 import { detectSignal } from "./detect-signal.ts";
 import { enrichNode } from "./enrich.ts";
 import { fakeGeminiHandlers, NODE_FAKE_HANDLERS } from "./fakes.ts";
@@ -45,8 +58,11 @@ import { ingestCellRows } from "./map-cell.ts";
 import { parseMapsCsv } from "./maps-csv.ts";
 import { cellDefinitions } from "./market-map.ts";
 import { measureNode } from "./measure.ts";
+import { pickOffer, scoreOffers } from "./next-best-offer.ts";
 import { resolveSighting } from "./origins.ts";
 import { planGenerate } from "./plan-generate.ts";
+import { leadTask } from "./queue.ts";
+import { reportNode } from "./report.ts";
 import { resolveEntityNode } from "./resolve.ts";
 import { sendNode } from "./send.ts";
 import { makeSuppressor } from "./suppress.ts";
@@ -56,7 +72,7 @@ import {
   seedPlanCells,
   seedTestOpportunity,
 } from "./testing.ts";
-import type { BatchEnv, GroundedEnv, NodeEnv } from "./types.ts";
+import type { BatchEnv, GroundedEnv, NodeEnv, ToolsEnv } from "./types.ts";
 import { verifyNode } from "./verify.ts";
 import { writeMessageNode } from "./write-message.ts";
 
@@ -760,7 +776,9 @@ export async function evalComply(): Promise<EvalResult> {
   let rules = 0;
   let right = 0;
   for (const market of ["UK", "US"] as const) {
-    const pack = packs.packs.find((p) => p.market === market && p.region === null);
+    const pack = packs.packs
+      .filter((p) => p.market === market && p.region === null)
+      .sort((a, b) => b.version - a.version)[0];
     for (const ruleId of pack?.compliance_rule_ids ?? []) {
       const rule = packs.rules.find((r) => r.rule_id === ruleId);
       if (!rule) continue;
@@ -1364,6 +1382,419 @@ export async function evalListBuild(root: string): Promise<EvalResult> {
   );
 }
 
+// ---- Outbound Phase 5: contacts_find, verify_email, report, next_best_offer (fakes only) -----------
+
+const P5_NOW = new Date("2026-12-05T10:00:00.000Z");
+
+/** The two Phase 5 per-business tools, registered as in production but answered by fakes. */
+function phase5Tools(
+  storage: Storage,
+  o: { hit?: { email: string | null; domain_match: boolean | null }; verify?: string },
+): { tools: ToolRegistry; calls: () => number } {
+  const tools = new ToolRegistry(storage, loadInfraConfig());
+  tools.budget = new LocalBudgetPort(new BudgetBook(new MapKv()));
+  let n = 0;
+  for (const sv of loadIntegrationsConfig().servers)
+    for (const t of sv.tools.filter((x) => ["people_email_find", "verify_email"].includes(x.name)))
+      tools.register(
+        {
+          name: t.name,
+          description: t.description,
+          allowed_lanes: t.allowed_lanes,
+          external: t.external,
+          serves_customer: false,
+          allowed_roles: t.allowed_roles,
+          rate_limit_per_min: 1000,
+          cost_gbp_per_call: t.cost_gbp_per_call,
+          spends: t.spends,
+          ...(t.max_cost_gbp !== undefined ? { max_cost_gbp: t.max_cost_gbp } : {}),
+          ...(t.requires_allocation ? { requires_allocation: t.requires_allocation } : {}),
+        },
+        async () => {
+          n++;
+          return t.name === "verify_email"
+            ? {
+                result: { body: { result: o.verify ?? "valid", flags: [] } },
+                cost_gbp: t.cost_gbp_per_call,
+              }
+            : {
+                result: {
+                  body: { ...(o.hit ?? { email: null, domain_match: null }), provider: "fake" },
+                },
+                cost_gbp: t.cost_gbp_per_call,
+              };
+        },
+      );
+  return { tools, calls: () => n };
+}
+
+async function phase5Business(
+  storage: Storage,
+  o: {
+    id: string;
+    company_type: string;
+    domain: string | null;
+    officers?: [string, string][];
+    role_email?: string | null;
+  },
+) {
+  const run = (await storage.runs.start({ kind: "eval-seed" })).run_id;
+  await storage.vault.businesses.putMany([
+    {
+      business_id: o.id,
+      name: `EVAL ${o.id}`,
+      name_normalised: `eval ${o.id}`,
+      market: "UK",
+      region: "ENG",
+      status: "active",
+      company_type: o.company_type,
+      industry_code: null,
+      size_band: null,
+      primary_domain: o.domain,
+      merged_into: null,
+      source_run_id: run,
+    },
+  ]);
+  const entity = o.id.slice(6);
+  const at = P5_NOW.toISOString();
+  if (o.officers?.length)
+    await ingestClaims(storage, defaultContext(), { run_id: run, fetched_at: at }, [
+      {
+        claim_id: await stableUuid(["companies_house", entity, "officers_active"]),
+        entity_id: entity,
+        raw_entity_ref: { source_id: entity, name: `EVAL ${o.id}` },
+        field: "officers_active",
+        value: o.officers.map(([name, officer_role]) => ({
+          name,
+          officer_role,
+          appointed_on: null,
+          date_of_birth: null,
+        })),
+        source: "companies_house",
+        source_tier: 1,
+        lane: "open",
+        method: "api",
+        evidence: { kind: "record", ref: "eval" },
+        observed_at: at,
+        published_at: at,
+        fetched_at: at,
+        run_id: run,
+      } as Claim,
+    ]);
+  if (o.role_email)
+    await storage.contacts.putMany([
+      {
+        contact_id: `ct_eval_${entity}`,
+        business_id: o.id,
+        kind: "role_address",
+        email: o.role_email,
+        email_verified: "unknown",
+        verifier_source_id: null,
+        name: null,
+        title: null,
+        recipient_type: "corporate",
+        source_id: "treg_local_business",
+        lane: "paid_own_use",
+        confidence: 0.7,
+        market: "UK",
+        region: "ENG",
+        fetched_at: at,
+        synthetic: true,
+      },
+    ]);
+}
+
+async function phase5Env(storage: Storage, id: string, tools: ToolRegistry): Promise<ToolsEnv> {
+  const task = await leadTask(storage, {
+    opportunity_id: "opp_test",
+    business_id: id,
+    synthetic: true,
+  } as CampaignAllocation);
+  return {
+    storage,
+    ctx: defaultContext(),
+    now: () => P5_NOW,
+    synthetic: true,
+    lane: "paid_own_use",
+    run_id: task.task_id,
+    tools,
+    task,
+    web: new FakeWebFetcher(
+      new Map([
+        [
+          "https://eval.example/",
+          {
+            body: `<html><head><meta name="viewport" content="width=device-width"></head><body>© 2018 Eval Ltd</body></html>`,
+          },
+        ],
+      ]),
+      () => P5_NOW.toISOString(),
+    ),
+  };
+}
+
+export async function evalContactsFind(root: string): Promise<EvalResult> {
+  const f = load<{
+    thresholds: Record<string, number>;
+    cases: {
+      id: string;
+      company_type: string;
+      domain: string | null;
+      officers: [string, string][];
+      hit: { email: string | null; domain_match: boolean | null };
+      role_email?: string;
+      unallocated?: boolean;
+      expect: {
+        route?: string;
+        calls: number;
+        named_found?: number;
+        chosen_kind?: string | null;
+        failure?: string;
+      };
+    }[];
+  }>(root, "contacts_find");
+  const failures: string[] = [];
+  let right = 0;
+  let unallocatedCalls = 0;
+  let offDomain = 0;
+  let cost = 0;
+  for (const [k, c] of f.cases.entries()) {
+    const storage = await fresh();
+    const id = `gb-ch:${String(70_000_000 + k)}`;
+    await phase5Business(storage, { ...c, id, role_email: c.role_email ?? null });
+    await seedTestOpportunity(storage);
+    if (!c.unallocated) await allocateTestBusinesses(storage, [id]);
+    await setKillSwitch(storage, "global", false, "eval");
+    const { tools, calls } = phase5Tools(storage, { hit: c.hit });
+    const r = await contactsFindNode(
+      { business_id: id, opportunity_id: "opp_test" },
+      await phase5Env(storage, id, tools),
+    );
+    cost += r.cost_gbp;
+    if (c.unallocated) unallocatedCalls += calls();
+    const kept = (await storage.contacts.forBusiness(id)).filter(
+      (x) => x.kind === "named_person" && c.domain && !x.email?.endsWith(`@${c.domain}`),
+    );
+    offDomain += kept.length;
+    const e = c.expect;
+    const bad: string[] = [];
+    if (calls() !== e.calls) bad.push(`calls ${calls()} ≠ ${e.calls}`);
+    if (e.failure) {
+      if (r.status !== "failed" || r.failure !== e.failure) bad.push(`expected ${e.failure}`);
+    } else if (r.status !== "done") bad.push(`status ${r.status}`);
+    else {
+      const route = r.output.route === "email" ? "email" : "sme_letter_or_held";
+      if (route !== e.route) bad.push(`route ${r.output.route} ≠ ${e.route}`);
+      if (r.output.named_found !== e.named_found)
+        bad.push(`named ${r.output.named_found} ≠ ${e.named_found}`);
+      if ((r.output.chosen?.kind ?? null) !== e.chosen_kind)
+        bad.push(`chosen ${r.output.chosen?.kind ?? null} ≠ ${e.chosen_kind}`);
+    }
+    if (bad.length) failures.push(`${c.id}: ${bad.join("; ")}`);
+    else right++;
+  }
+  return result(
+    "contacts_find",
+    "contacts_find@1",
+    f.cases.length,
+    {
+      known_answers: right / f.cases.length,
+      unallocated_calls: unallocatedCalls,
+      off_domain_kept: offDomain,
+    },
+    f.thresholds,
+    cost / f.cases.length,
+    failures,
+  );
+}
+
+export async function evalVerifyEmail(root: string): Promise<EvalResult> {
+  const f = load<{
+    thresholds: Record<string, number>;
+    cases: {
+      id: string;
+      result: string;
+      twice?: boolean;
+      unallocated?: boolean;
+      expect: { sendable?: boolean; stored?: string; calls?: number; failure?: string };
+    }[];
+  }>(root, "verify_email");
+  const failures: string[] = [];
+  let right = 0;
+  let catchallSendable = 0;
+  let unallocatedCalls = 0;
+  let cost = 0;
+  let runs = 0;
+  for (const [k, c] of f.cases.entries()) {
+    const storage = await fresh();
+    const id = `gb-ch:${String(71_000_000 + k)}`;
+    await phase5Business(storage, {
+      id,
+      company_type: "ltd",
+      domain: "eval.example",
+      role_email: "info@eval.example",
+    });
+    await seedTestOpportunity(storage);
+    if (!c.unallocated) await allocateTestBusinesses(storage, [id]);
+    await setKillSwitch(storage, "global", false, "eval");
+    const { tools, calls } = phase5Tools(storage, { verify: c.result });
+    const env = await phase5Env(storage, id, tools);
+    const ids = {
+      business_id: id,
+      opportunity_id: "opp_test",
+      contact_id: `ct_eval_${id.slice(6)}`,
+    };
+    let r = await verifyEmailNode(ids, env);
+    cost += r.cost_gbp;
+    runs++;
+    if (c.twice) {
+      r = await verifyEmailNode(ids, env);
+      cost += r.cost_gbp;
+      runs++;
+    }
+    if (c.unallocated) unallocatedCalls += calls();
+    const e = c.expect;
+    const bad: string[] = [];
+    if (e.failure) {
+      if (r.status !== "failed" || r.failure !== e.failure) bad.push(`expected ${e.failure}`);
+    } else if (r.status !== "done") bad.push(`status ${r.status}`);
+    else {
+      if (r.output.result === "catchall" && r.output.sendable) catchallSendable++;
+      if (r.output.sendable !== e.sendable) bad.push(`sendable ${r.output.sendable}`);
+      const stored = (await storage.contacts.forBusiness(id))[0]?.email_verified;
+      if (stored !== e.stored) bad.push(`stored ${stored} ≠ ${e.stored}`);
+    }
+    if (e.calls !== undefined && calls() !== e.calls) bad.push(`calls ${calls()} ≠ ${e.calls}`);
+    if (bad.length) failures.push(`${c.id}: ${bad.join("; ")}`);
+    else right++;
+  }
+  return result(
+    "verify_email",
+    "verify_email@1",
+    f.cases.length,
+    {
+      known_answers: right / f.cases.length,
+      catchall_sendable: catchallSendable,
+      unallocated_calls: unallocatedCalls,
+    },
+    f.thresholds,
+    runs ? cost / runs : 0,
+    failures,
+  );
+}
+
+export async function evalReport(root: string): Promise<EvalResult> {
+  const f = load<{
+    thresholds: Record<string, number>;
+    cases: {
+      id: string;
+      verify: "valid" | "catchall" | null;
+      offer: string;
+      suppressed?: boolean;
+      email?: string;
+      unallocated?: boolean;
+      expect: { status?: "done"; failure?: string; findings?: Record<string, unknown> };
+    }[];
+  }>(root, "report");
+  const failures: string[] = [];
+  let right = 0;
+  let beforeVerify = 0;
+  let onBlocked = 0;
+  let cost = 0;
+  for (const [k, c] of f.cases.entries()) {
+    const storage = await fresh();
+    const id = `gb-ch:${String(72_000_000 + k)}`;
+    await phase5Business(storage, {
+      id,
+      company_type: "ltd",
+      domain: "eval.example",
+      role_email: c.email ?? "info@eval.example",
+    });
+    await seedTestOpportunity(storage);
+    if (!c.unallocated) await allocateTestBusinesses(storage, [id]);
+    const contact_id = `ct_eval_${id.slice(6)}`;
+    if (c.verify)
+      await storage.contacts.setVerification(contact_id, {
+        result: c.verify,
+        at: P5_NOW.toISOString(),
+        source_id: "neverbounce",
+      });
+    if (c.suppressed)
+      await makeSuppressor({ storage, api: () => null, dryRun: async () => true })({
+        domain: "eval.example",
+        reason: "eval",
+        market: "UK",
+        source: "opt_out",
+      });
+    const { tools } = phase5Tools(storage, {});
+    const r = await reportNode(
+      { business_id: id, opportunity_id: "opp_test", offer_id: c.offer, contact_id },
+      await phase5Env(storage, id, tools),
+    );
+    cost += r.cost_gbp;
+    const stored = (await storage.outboundReports.forBusiness(id)).length;
+    if (stored && c.verify !== "valid") beforeVerify++;
+    if (stored && (c.suppressed || c.email)) onBlocked++;
+    const e = c.expect;
+    const bad: string[] = [];
+    if (e.failure) {
+      if (r.status !== "failed" || r.failure !== e.failure)
+        bad.push(`expected ${e.failure}, got ${r.status === "failed" ? r.failure : r.status}`);
+    } else if (r.status !== "done") bad.push(`status ${r.status}`);
+    else {
+      const got = Object.fromEntries(r.output.findings.map((x) => [x.key, x.value]));
+      for (const [key, v] of Object.entries(e.findings ?? {}))
+        if (got[key] !== v) bad.push(`${key} ${String(got[key])} ≠ ${String(v)}`);
+    }
+    if (bad.length) failures.push(`${c.id}: ${bad.join("; ")}`);
+    else right++;
+  }
+  return result(
+    "report",
+    "report@1",
+    f.cases.length,
+    {
+      known_answers: right / f.cases.length,
+      report_before_verify: beforeVerify,
+      report_on_blocked: onBlocked,
+    },
+    f.thresholds,
+    cost / f.cases.length,
+    failures,
+  );
+}
+
+export async function evalNextBestOffer(root: string): Promise<EvalResult> {
+  const f = load<{
+    thresholds: Record<string, number>;
+    cases: { id: string; signals: string[]; window_offer: string | null; expect: string | null }[];
+  }>(root, "next_best_offer");
+  const offers = loadOffersConfig();
+  const nbo = offers.next_best_offer;
+  const failures: string[] = [];
+  let right = 0;
+  let nonReady = 0;
+  for (const c of f.cases) {
+    if (!nbo) {
+      failures.push("offers.json has no next_best_offer weights");
+      break;
+    }
+    const p = pickOffer(scoreOffers(new Set(c.signals), offers, nbo), c.window_offer);
+    if (p.pick && !offers.offers.find((o) => o.offer_id === p.pick)?.fulfilment_ready) nonReady++;
+    if (p.pick !== c.expect) failures.push(`${c.id}: picked ${p.pick} ≠ ${c.expect}`);
+    else right++;
+  }
+  return result(
+    "next_best_offer",
+    "next_best_offer@1",
+    f.cases.length,
+    { known_answers: right / f.cases.length, non_ready_picked: nonReady },
+    f.thresholds,
+    0,
+    failures,
+  );
+}
+
 /** Every node eval set, in catalogue order. */
 export async function runAllNodeEvals(
   root: string,
@@ -1388,5 +1819,9 @@ export async function runAllNodeEvals(
     await evalPlanGenerate(root),
     await evalIcpResearch(root),
     await evalListBuild(root),
+    await evalContactsFind(root),
+    await evalVerifyEmail(root),
+    await evalReport(root),
+    await evalNextBestOffer(root),
   ];
 }

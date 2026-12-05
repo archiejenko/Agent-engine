@@ -1,0 +1,243 @@
+import { loadOffersConfig, loadSendRulesConfig, type SendRulesConfig } from "@ae/config";
+import type { CampaignAllocation, OffersConfig, Origin, PlanCampaign } from "@ae/contracts";
+import { checkAllocation } from "@ae/guardrails";
+import type { Storage, StoredTask } from "@ae/storage";
+import { contactsFindNode, precheckContact, verifyEmailNode } from "./contacts.ts";
+import { nextBestOfferNode } from "./next-best-offer.ts";
+import { reportNode } from "./report.ts";
+import type { ToolsEnv } from "./types.ts";
+
+/**
+ * Pull-based enrichment (outbound Phase 5, PLAN-outbound.md §8). Nothing is enriched because it was
+ * found or approved: a daily job sizes the next 7 days from inbox capacity, splits that 40/30/30 across
+ * the origins (unused share rolls to the others), and moves only that many approved allocations into
+ * `queued`. Only queued businesses go through contacts → verify → comply pre-check → report; anything that
+ * can't be sent is `held` with its reason (catch-all and unknown are counted there, never sent).
+ */
+
+export const ORIGINS: readonly Origin[] = ["icp", "signal", "local"];
+
+/**
+ * Split `total` slots across origins by share, capped by each origin's demand; whatever an origin can't
+ * use rolls to the others in proportion to their shares (pure, deterministic, integer).
+ */
+export function splitCapacity(
+  total: number,
+  demand: Record<Origin, number>,
+  shares: Record<Origin, number>,
+): Record<Origin, number> {
+  const out: Record<Origin, number> = { icp: 0, signal: 0, local: 0 };
+  let left = Math.max(0, Math.floor(total));
+  for (let round = 0; left > 0 && round < 20; round++) {
+    const open = ORIGINS.filter((o) => out[o] < demand[o]);
+    if (!open.length) break;
+    const w = open.reduce((s, o) => s + shares[o], 0);
+    let given = 0;
+    for (const o of open) {
+      const want = w > 0 ? Math.floor((left * shares[o]) / w) : 0;
+      const take = Math.min(want, demand[o] - out[o]);
+      out[o] += take;
+      given += take;
+    }
+    left -= given;
+    if (given === 0) {
+      // Rounding left a remainder: one at a time, biggest share first.
+      const o = [...open].sort(
+        (a, b) => shares[b] - shares[a] || ORIGINS.indexOf(a) - ORIGINS.indexOf(b),
+      )[0] as Origin;
+      out[o]++;
+      left--;
+    }
+  }
+  return out;
+}
+
+export interface QueuePlan {
+  capacity_per_day: number;
+  horizon_days: number;
+  in_pipeline: number;
+  slots: number;
+  waiting: Record<Origin, number>;
+  per_origin: Record<Origin, number>;
+  queued: { opportunity_id: string; business_id: string; origin: Origin }[];
+}
+
+/** Sizes the next `horizon_days` and moves that many approved allocations to `queued`. */
+export async function pullQueue(
+  storage: Storage,
+  o: { now: Date; cfg?: SendRulesConfig; includeSynthetic?: boolean; dryRun?: boolean },
+): Promise<QueuePlan> {
+  const cfg = (o.cfg ?? loadSendRulesConfig()).queue;
+  const inboxes = (await storage.guardrails.inboxes.list()).filter((i) => i.health !== "paused");
+  const perDay = inboxes.reduce((s, i) => s + i.daily_limit, 0);
+  const since = "1970-01-01T00:00:00.000Z";
+  const busy = (await storage.campaignAllocations.inStates(["queued", "enriched"], since)).filter(
+    (a) => o.includeSynthetic || !a.synthetic,
+  ).length;
+  const slots = Math.max(0, perDay * cfg.horizon_days - busy);
+  const waitingRows = (await storage.campaignAllocations.waiting()).filter(
+    (a) => o.includeSynthetic || !a.synthetic,
+  );
+  const byOrigin = new Map<Origin, CampaignAllocation[]>(ORIGINS.map((x) => [x, []]));
+  for (const a of waitingRows) byOrigin.get(a.origin as Origin)?.push(a);
+  const waiting = Object.fromEntries(
+    ORIGINS.map((x) => [x, byOrigin.get(x)?.length ?? 0]),
+  ) as Record<Origin, number>;
+  const per = splitCapacity(slots, waiting, cfg.origin_split);
+  const queued: QueuePlan["queued"] = [];
+  for (const origin of ORIGINS)
+    for (const a of (byOrigin.get(origin) ?? []).slice(0, per[origin])) {
+      // The gate again: an allocation whose campaign was paused or killed since is left alone.
+      const g = await checkAllocation(storage, {
+        business_id: a.business_id,
+        opportunity_id: a.opportunity_id,
+        action: "enrich",
+      });
+      if (!g.allowed) continue;
+      if (!o.dryRun)
+        await storage.campaignAllocations.setState(a.opportunity_id, a.business_id, "queued", {
+          reason: `pull: next ${cfg.horizon_days} days (${origin})`,
+          actor: "job:enrich_queue",
+          at: o.now.toISOString(),
+        });
+      queued.push({ opportunity_id: a.opportunity_id, business_id: a.business_id, origin });
+    }
+  return {
+    capacity_per_day: perDay,
+    horizon_days: cfg.horizon_days,
+    in_pipeline: busy,
+    slots,
+    waiting,
+    per_origin: per,
+    queued,
+  };
+}
+
+/** The campaign's offer, from the plan Archie approved (each campaign sells one offer). */
+export async function offerForAllocation(
+  storage: Storage,
+  a: CampaignAllocation,
+): Promise<string | null> {
+  if (!a.plan_id) return null;
+  const plan = await storage.plans.get(a.plan_id);
+  const c = (plan?.campaigns as PlanCampaign[] | undefined)?.find((x) =>
+    x.business_ids.includes(a.business_id),
+  );
+  return c?.offer_id ?? null;
+}
+
+const why = (r: { status: string; failure?: string }) => r.failure ?? r.status;
+
+export type LeadOutcome =
+  | { state: "enriched"; report_id: string; offer_id: string; contact_id: string }
+  | { state: "held"; reason: string }
+  | { state: "queued"; reason: string };
+
+/**
+ * One queued business through contacts → verify → comply pre-check → report. Every step re-checks the
+ * allocation; anything that can't be sent ends `held` with its reason (counted on the cockpit).
+ */
+export async function runQueuedLead(
+  env: ToolsEnv,
+  a: CampaignAllocation,
+  o: { cfg?: SendRulesConfig; offers?: OffersConfig } = {},
+): Promise<LeadOutcome> {
+  const s = env.storage;
+  const at = () => env.now().toISOString();
+  const hold = async (reason: string): Promise<LeadOutcome> => {
+    await s.campaignAllocations.setState(a.opportunity_id, a.business_id, "held", {
+      reason,
+      actor: "job:enrich_queue",
+      at: at(),
+    });
+    return { state: "held", reason };
+  };
+  const ids = { business_id: a.business_id, opportunity_id: a.opportunity_id };
+  const found = await contactsFindNode(ids, env, o.cfg ? { cfg: o.cfg } : {});
+  if (found.status !== "done") return hold(`contacts:${why(found)}`);
+  if (found.output.route !== "email") return hold(`route:${found.output.route}`);
+  if (!found.output.chosen) return hold("contacts:none");
+  const contact_id = found.output.chosen.contact_id;
+  const v = await verifyEmailNode({ ...ids, contact_id }, env, o.cfg ? { cfg: o.cfg } : {});
+  if (v.status !== "done") return hold(`verify:${why(v)}`);
+  // A simulated check proves nothing: the business stays queued until a real check runs.
+  if (v.output.dry_run) return { state: "queued", reason: "verify:dry_run" };
+  if (!v.output.sendable) return hold(`verify:${v.output.result}`);
+  const offers = o.offers ?? loadOffersConfig();
+  const campaignOffer = await offerForAllocation(s, a);
+  const nbo = await nextBestOfferNode({ business_id: a.business_id }, env, { offers });
+  const offer_id = campaignOffer ?? (nbo.status === "done" ? nbo.output.pick : null);
+  if (!offer_id) return hold("offer:none");
+  if (!offers.offers.find((x) => x.offer_id === offer_id)?.fulfilment_ready)
+    return hold(`offer:not_ready:${offer_id}`);
+  const contact = (await s.contacts.forBusiness(found.output.business_id)).find(
+    (c) => c.contact_id === contact_id,
+  );
+  if (!contact) return hold("contacts:none");
+  const pre = await precheckContact(s, {
+    business_id: a.business_id,
+    contact,
+    lane: env.lane,
+    now: env.now(),
+    ...(o.cfg ? { cfg: o.cfg } : {}),
+  });
+  if (!pre.allow) return hold(`comply:${pre.blocked_by.join(",")}`);
+  const r = await reportNode({ ...ids, offer_id, contact_id }, env, {
+    ...(o.cfg ? { cfg: o.cfg } : {}),
+    offers,
+  });
+  if (r.status !== "done") return hold(`report:${why(r)}`);
+  await s.campaignAllocations.setState(a.opportunity_id, a.business_id, "enriched", {
+    reason: `report ${r.output.report_id} (${offer_id})`,
+    actor: "job:enrich_queue",
+    at: at(),
+  });
+  return { state: "enriched", report_id: r.output.report_id, offer_id, contact_id };
+}
+
+export const LEAD_ENRICH_PLAYBOOK = "lead_enrich";
+
+/** The per-business enrichment task (one per campaign × business, the same one on every resume). */
+export async function leadTask(storage: Storage, a: CampaignAllocation): Promise<StoredTask> {
+  return storage.tasks.insertIdempotent({
+    task_id: crypto.randomUUID(),
+    idempotency_key: `lead_enrich:${a.opportunity_id}:${a.business_id}`,
+    playbook: LEAD_ENRICH_PLAYBOOK,
+    playbook_version: 1,
+    revenue_path: "sme_outreach",
+    source_ref: `allocation:${a.opportunity_id}:${a.business_id}`,
+    lane: "paid_own_use",
+    autonomy: "L0",
+    status: "running",
+    // contacts (≤ 2 finder calls at £0.04) + verify (£0.0063) + report (≤ £0.03): PLAN-outbound.md §10.
+    budget_gbp: 0.12,
+    revenue_gbp: 0,
+    cost_gbp: 0,
+    priority: "internal",
+    synthetic: a.synthetic,
+  });
+}
+
+/** Runs up to `max` queued businesses through the pipeline (the scheduled `enrich_queue` job). */
+export async function runQueue(
+  d: Omit<ToolsEnv, "task" | "run_id" | "synthetic">,
+  o: { max: number; includeSynthetic?: boolean; cfg?: SendRulesConfig; offers?: OffersConfig },
+): Promise<{ enriched: number; held: Record<string, number>; waiting: number }> {
+  const rows = (
+    await d.storage.campaignAllocations.inStates(["queued"], "1970-01-01T00:00:00.000Z")
+  ).filter((a) => o.includeSynthetic || !a.synthetic);
+  const held: Record<string, number> = {};
+  let enriched = 0;
+  let waiting = 0;
+  for (const a of rows.slice(0, o.max)) {
+    const task = await leadTask(d.storage, a);
+    const r = await runQueuedLead({ ...d, task, run_id: task.task_id, synthetic: a.synthetic }, a, {
+      ...(o.cfg ? { cfg: o.cfg } : {}),
+      ...(o.offers ? { offers: o.offers } : {}),
+    });
+    if (r.state === "enriched") enriched++;
+    else if (r.state === "held") held[r.reason] = (held[r.reason] ?? 0) + 1;
+    else waiting++;
+  }
+  return { enriched, held, waiting };
+}

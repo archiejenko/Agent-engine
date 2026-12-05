@@ -393,12 +393,14 @@ describe("outbound Phase 3: no lead is touched outside an approved campaign (PLA
     ).toEqual([]);
   });
 
-  it("allocation state moves only in send@1, the plan path and the test helper", () => {
+  it("allocation state moves only in send@1, the plan path, the pull queue and the test helper", () => {
     expect(
       outside(
         [
           /^packages\/storage\//,
           /^packages\/nodes\/src\/send\.ts$/,
+          // Outbound Phase 5: the pull queue moves approved → queued → enriched | held, after the gate.
+          /^packages\/nodes\/src\/queue\.ts$/,
           /^packages\/infra\/src\/outbound-plan\.ts$/,
           /^packages\/infra\/src\/testing-allocations\.ts$/,
           ...TESTS,
@@ -498,5 +500,61 @@ describe("outbound Phase 4: the three origins (PLAN-outbound.md §4)", () => {
         /origins\.addMany\(/,
       ),
     ).toEqual([]);
+  });
+});
+
+describe("outbound Phase 5: send rules, contacts and reports (PLAN-outbound.md §8–§10)", () => {
+  const read = (f: string) => readFileSync(join(ROOT, f), "utf8");
+  const PHASE5 = ["contacts", "report", "next-best-offer", "queue"].map(
+    (n) => `packages/nodes/src/${n}.ts`,
+  );
+
+  it("the send-rule nodes never call a model (deterministic, rule 4)", () => {
+    for (const f of PHASE5)
+      expect(read(f)).not.toMatch(/\.model\.|\.gemini\.|ModelClient|\bcomplete\(|batch\.submit/);
+  });
+
+  it("only contacts_find, verify_email and report get the tools env; the registry says so", () => {
+    const reg = read("packages/nodes/src/registry.ts");
+    const toolsNodes = [...reg.matchAll(/"([a-z_]+)@\d+":\s*\{[^}]*env:\s*"tools"/g)].map(
+      (m) => m[1],
+    );
+    expect(toolsNodes.sort()).toEqual(["contacts_find", "report", "verify_email"]);
+  });
+
+  it("report checks the gate, then verify, then the comply pre-check, before it reads a page", () => {
+    const r = read("packages/nodes/src/report.ts");
+    const at = (p: string) => r.indexOf(p);
+    expect(at("checkAllocation(")).toBeGreaterThan(-1);
+    expect(at("checkAllocation(")).toBeLessThan(at('verify_result !== "valid"'));
+    expect(at('verify_result !== "valid"')).toBeLessThan(at("precheckContact("));
+    expect(at("precheckContact(")).toBeLessThan(at("web.fetch("));
+  });
+
+  it("every per-business paid tool is capped and needs an allocation", () => {
+    const cfg = JSON.parse(read("packages/config/src/integrations.json")) as {
+      servers: {
+        tools: {
+          name: string;
+          spends?: boolean;
+          max_cost_gbp?: number;
+          requires_allocation?: string;
+        }[];
+      }[];
+    };
+    const tools = cfg.servers.flatMap((s) => s.tools);
+    for (const name of ["people_email_find", "verify_email"]) {
+      const t = tools.find((x) => x.name === name);
+      expect(t?.max_cost_gbp, name).toBeGreaterThan(0);
+      expect(t?.requires_allocation, name).toBeTruthy();
+    }
+  });
+
+  it("a catch-all or unknown address is never sendable (code, not config)", () => {
+    const sets = [...read("packages/nodes/src/contacts.ts").matchAll(/\bsendable:\s*([^,\n]+)/g)]
+      .map((m) => (m[1] as string).trim())
+      .filter((v) => v !== "boolean;");
+    expect(sets.length).toBeGreaterThan(0);
+    for (const v of sets) expect(v).toMatch(/^false$|=== "valid"$/);
   });
 });

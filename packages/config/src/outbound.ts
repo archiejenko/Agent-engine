@@ -5,6 +5,7 @@ import categoriesJson from "./maps-categories.json" with { type: "json" };
 import originsJson from "./origins.json" with { type: "json" };
 import { loadChSicCodes, loadNaics2022, loadPlacesConfig, loadUsPlaces } from "./os.ts";
 import planJson from "./plan.json" with { type: "json" };
+import sendRulesJson from "./send-rules.json" with { type: "json" };
 import usRegistryJson from "./us-registry-counts.json" with { type: "json" };
 
 /**
@@ -252,4 +253,42 @@ export type OriginsConfig = z.infer<typeof OriginsConfig>;
 export function loadOriginsConfig(raw: unknown = originsJson): OriginsConfig {
   const top = withoutNote(raw) as Record<string, unknown>;
   return OriginsConfig.parse({ ...top, campaign: withoutNote(top.campaign) });
+}
+
+/** Outbound Phase 5 (PLAN-outbound.md §6, §8): enrichment steps, the queue and the origin split. */
+export const SendRulesConfig = z
+  .strictObject({
+    version: z.number().int().positive(),
+    /** Archie's legitimate interests assessment reference; null = no named-person sends at all. */
+    lia_ref: z.string().min(3).nullable(),
+    contacts_find: z.strictObject({
+      max_directors: z.number().int().min(0).max(5),
+      director_roles: z.array(z.string().min(1)).min(1),
+    }),
+    verify_email: z.strictObject({ reuse_days: z.number().int().positive() }),
+    report: z.strictObject({
+      page_max_chars: z.number().int().positive(),
+      copyright_stale_years: z.number().int().positive(),
+    }),
+    queue: z.strictObject({
+      horizon_days: z.number().int().positive().max(14),
+      origin_split: z.strictObject({
+        icp: z.number().min(0).max(1),
+        signal: z.number().min(0).max(1),
+        local: z.number().min(0).max(1),
+      }),
+      bandit_after_sends_per_origin: z.number().int().positive(),
+    }),
+  })
+  .refine(
+    (c) =>
+      Math.abs(
+        c.queue.origin_split.icp + c.queue.origin_split.signal + c.queue.origin_split.local - 1,
+      ) < 1e-9,
+    { message: "the origin split must add up to 1", path: ["queue", "origin_split"] },
+  );
+export type SendRulesConfig = z.infer<typeof SendRulesConfig>;
+
+export function loadSendRulesConfig(raw: unknown = sendRulesJson): SendRulesConfig {
+  return SendRulesConfig.parse(withoutNote(raw));
 }

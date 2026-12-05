@@ -50,11 +50,31 @@ export const OfferDefinition = z
   });
 export type OfferDefinition = z.infer<typeof OfferDefinition>;
 
+/** next_best_offer@1's weights (outbound Phase 5, PLAN-outbound.md §8). Deterministic, ASSUMED. */
+export const NextBestOfferConfig = z.strictObject({
+  _note: z.string().optional(),
+  version: z.number().int().positive(),
+  assumed: z.boolean(),
+  /** A business offered something within this many days keeps that offer (one offer per window). */
+  contact_window_days: z.number().int().positive(),
+  weights: z.record(z.string().regex(/^[a-z][a-z0-9_]{1,63}$/), z.number().min(0)),
+  /** Engine signals (verified facts) that count as an offer trigger above a threshold. */
+  engine_signals: z.array(
+    z.strictObject({
+      definition_id: z.string().regex(/^[a-z][a-z0-9_]*$/),
+      signal: z.string().regex(/^[a-z][a-z0-9_]{1,63}$/),
+      min_value: z.number(),
+    }),
+  ),
+});
+export type NextBestOfferConfig = z.infer<typeof NextBestOfferConfig>;
+
 export const OffersConfig = z
   .strictObject({
     _note: z.string().optional(),
     version: z.number().int().positive(),
     offers: z.array(OfferDefinition).min(1),
+    next_best_offer: NextBestOfferConfig.optional(),
   })
   .superRefine((c, ctx) => {
     const ids = c.offers.map((o) => o.offer_id);
@@ -220,55 +240,67 @@ const Range = z.strictObject({ low: z.number(), mid: z.number(), high: z.number(
  * A proposed campaign (PLAN-outbound.md §9): one offer × origin × market over a few cells, sized as a
  * stage-1 test. Every figure is computed in code; the rates behind them are ASSUMED (rule 23).
  */
-export const PlanCampaign = z.strictObject({
-  campaign_id: z.string().regex(/^cmp_[a-z0-9_]{4,60}$/),
-  /** 1 as proposed; an edit by Archie makes the next version. */
-  version: z.number().int().positive(),
-  market: Market,
-  offer_id: OfferId,
-  origin: Origin,
-  channel: z.enum(["email"]),
-  cells: z.array(PlanCampaignCell).min(1),
-  business_ids: z.array(BusinessId),
-  allocation: z.number().int().nonnegative(),
-  /** UK businesses with no matched company or only a free-mail address: letters, never cold email. */
-  letter_only: z.number().int().nonnegative(),
-  cost: z.strictObject({
-    per_lead_gbp: z.number().min(0),
-    enrichment_gbp: z.number().min(0),
-    send_gbp: z.number().min(0),
-    total_gbp: z.number().min(0),
-  }),
-  expected: z.strictObject({
-    p_paid: z.number().min(0).max(1),
-    replies: Range,
-    sales: Range,
-    margin_gbp: z.number(),
-    payback: z.string(),
-  }),
-  capacity: z.strictObject({
-    sends_per_day: z.number().int().nonnegative(),
-    inboxes_needed: z.number().int().nonnegative(),
-  }),
-  stage_gate: z.strictObject({
-    sends: z.number().int().positive(),
-    spend_cap_gbp: z.number().min(0),
-    pass: z.string(),
-    kill: z.string(),
-  }),
-  assumed: z.boolean(),
-  /**
-   * An existing, already signed opportunity version the businesses join (e.g. opportunity #1 once it
-   * runs on allocations), instead of a new campaign opportunity. Absent: a new `opp_<campaign>`.
-   */
-  target: z
-    .strictObject({ opportunity_id: z.string().min(1), version: z.number().int().positive() })
-    .nullable()
-    .optional(),
-  edited: z
-    .strictObject({ from_version: z.number().int().positive(), changes: z.array(z.string()) })
-    .nullable(),
-});
+export const PlanCampaign = z
+  .strictObject({
+    campaign_id: z.string().regex(/^cmp_[a-z0-9_]{4,60}$/),
+    /** 1 as proposed; an edit by Archie makes the next version. */
+    version: z.number().int().positive(),
+    market: Market,
+    offer_id: OfferId,
+    origin: Origin,
+    channel: z.enum(["email"]),
+    /** The Market Map cells (local origin: at least one). A signal campaign has none (checked below). */
+    cells: z.array(PlanCampaignCell),
+    business_ids: z.array(BusinessId),
+    allocation: z.number().int().nonnegative(),
+    /** UK businesses with no matched company or only a free-mail address: letters, never cold email. */
+    letter_only: z.number().int().nonnegative(),
+    cost: z.strictObject({
+      per_lead_gbp: z.number().min(0),
+      enrichment_gbp: z.number().min(0),
+      send_gbp: z.number().min(0),
+      total_gbp: z.number().min(0),
+    }),
+    expected: z.strictObject({
+      p_paid: z.number().min(0).max(1),
+      replies: Range,
+      sales: Range,
+      margin_gbp: z.number(),
+      payback: z.string(),
+    }),
+    capacity: z.strictObject({
+      sends_per_day: z.number().int().nonnegative(),
+      inboxes_needed: z.number().int().nonnegative(),
+    }),
+    stage_gate: z.strictObject({
+      sends: z.number().int().positive(),
+      spend_cap_gbp: z.number().min(0),
+      pass: z.string(),
+      kill: z.string(),
+    }),
+    assumed: z.boolean(),
+    /**
+     * An existing, already signed opportunity version the businesses join (e.g. opportunity #1 once it
+     * runs on allocations), instead of a new campaign opportunity. Absent: a new `opp_<campaign>`.
+     */
+    target: z
+      .strictObject({ opportunity_id: z.string().min(1), version: z.number().int().positive() })
+      .nullable()
+      .optional(),
+    edited: z
+      .strictObject({ from_version: z.number().int().positive(), changes: z.array(z.string()) })
+      .nullable(),
+  })
+  .superRefine((c, ctx) => {
+    if (c.origin === "local" && !c.cells.length)
+      ctx.addIssue({ code: "custom", path: ["cells"], message: "a local campaign needs a cell" });
+    if (c.origin === "signal" && !c.target)
+      ctx.addIssue({
+        code: "custom",
+        path: ["target"],
+        message: "a signal campaign joins a signed opportunity version",
+      });
+  });
 export type PlanCampaign = z.infer<typeof PlanCampaign>;
 
 /** Archie's edit of one campaign: it may only narrow it (fewer businesses, fewer cells). */

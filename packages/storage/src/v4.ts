@@ -166,6 +166,18 @@ export function v4Storage(db: SqlDriver, bodies: Bodies) {
             ),
           );
         },
+        /** Businesses one origin found (outbound Phase 5: the signal campaign's candidates). */
+        withOrigin: async (
+          origin: BusinessOrigin["origin"],
+          o: { includeSynthetic?: boolean; limit?: number } = {},
+        ): Promise<string[]> =>
+          (
+            await db.all<{ business_id: string }>(
+              `SELECT business_id FROM business_origins WHERE origin = ?${o.includeSynthetic ? "" : " AND synthetic = 0"}
+               ORDER BY first_seen_at, business_id LIMIT ?`,
+              [origin, o.limit ?? 5000],
+            )
+          ).map((r) => r.business_id),
         forBusiness: async (id: string): Promise<BusinessOrigin[]> =>
           (
             await db.all("SELECT * FROM business_origins WHERE business_id = ? ORDER BY origin", [

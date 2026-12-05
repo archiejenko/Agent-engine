@@ -105,6 +105,12 @@ export const OpportunityConfig = z
         "brief",
       ]),
     ),
+    /**
+     * Outbound overhaul (PLAN-outbound.md §5): which origin feeds it (icp | signal | local; never `lane`)
+     * and which offer it sells. Absent on configs signed before the overhaul.
+     */
+    origin: z.enum(["icp", "signal", "local"]).optional(),
+    offer_id: z.enum(["web_build", "marketing", "video", "reputation", "sales_systems"]).optional(),
     /** Tools the opportunity's graph may use beyond its templates (e.g. an Exa search). Empty for #1. */
     extra_tools: z.array(z.string().regex(/^[a-z][a-z0-9_]*$/)).default([]),
   })
