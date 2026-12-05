@@ -27,6 +27,7 @@ export interface Decision {
 const TYPE: Record<string, string> = {
   lead: "Lead",
   draft: "Draft",
+  opportunity_draft: "Email draft",
   print_batch: "Print batch",
   claim_publish: "Publish site",
   uncertain_effect: "Check an action",
@@ -82,6 +83,35 @@ function DraftBody({
   );
 }
 
+/** v4 Phase 4b: what an opportunity draft will send, exactly (footer included), and what passed it. */
+function OpportunityEmail({ d }: { d: Decision }) {
+  const c = d.context as {
+    email?: { from: string; to: string | null; subject: string; body: string } | null;
+    comply?: { allow: boolean; pack: string } | null;
+    fact_check?: string | null;
+    opportunity?: { opportunity_id: string; version: number } | null;
+  } | null;
+  if (!c?.email) return null;
+  return (
+    <div className="muted" style={{ margin: "0.4rem 0" }}>
+      <div>
+        To <b>{c.email.to ?? "unknown"}</b> · from {c.email.from}
+      </div>
+      <div>
+        {c.comply?.allow ? `Compliance ${c.comply.pack}: passed` : "Compliance: BLOCKED"} · fact
+        check: {c.fact_check ?? "not run"}
+        {c.opportunity ? ` · ${c.opportunity.opportunity_id} v${c.opportunity.version}` : ""}
+      </div>
+      <details>
+        <summary>The whole email as it will be sent (with the footer)</summary>
+        <pre style={{ whiteSpace: "pre-wrap", font: "inherit" }}>{c.email.body}</pre>
+      </details>
+    </div>
+  );
+}
+
+const isDraft = (d: Decision) => d.type === "draft" || d.type === "opportunity_draft";
+
 function draftText(d: Decision): string {
   const awaiting = d.context?.awaiting as { kind: string; item: unknown } | null;
   const item = (
@@ -91,13 +121,13 @@ function draftText(d: Decision): string {
 }
 
 function Card({ d, onDone }: { d: Decision; onDone: (msg: string) => void }) {
-  const original = d.type === "draft" ? draftText(d) : "";
+  const original = isDraft(d) ? draftText(d) : "";
   const [text, setText] = useState(original);
   const [busy, setBusy] = useState(false);
   const choose = async (option: string) => {
     setBusy(true);
     recordReview(
-      d.type === "draft"
+      isDraft(d)
         ? "draft"
         : d.type === "lead"
           ? "opportunity"
@@ -110,7 +140,7 @@ function Card({ d, onDone }: { d: Decision; onDone: (msg: string) => void }) {
                 : "conflict",
       d.id,
     );
-    const edited = d.type === "draft" && option === "approve" && text !== original ? text : null;
+    const edited = isDraft(d) && option === "approve" && text !== original ? text : null;
     const r = await fetch(`/api/decisions/${d.id}/decide`, {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -134,7 +164,8 @@ function Card({ d, onDone }: { d: Decision; onDone: (msg: string) => void }) {
         )}
         {due(d.deadline)} · if you don't decide: <i>{safe?.label}</i> ({safe?.effect})
       </p>
-      {d.type === "draft" && <DraftBody d={d} text={text} setText={setText} />}
+      {d.type === "opportunity_draft" && <OpportunityEmail d={d} />}
+      {isDraft(d) && <DraftBody d={d} text={text} setText={setText} />}
       {d.type === "graph_plan" && d.context?.graph_id ? (
         <p>
           <a href={`#/plans/${d.context.graph_id as string}`}>
@@ -172,7 +203,7 @@ function Card({ d, onDone }: { d: Decision; onDone: (msg: string) => void }) {
             title={o.effect}
             onClick={() => choose(o.key)}
           >
-            {d.type === "draft" && o.key === "approve" && text !== original
+            {isDraft(d) && o.key === "approve" && text !== original
               ? "Save edit & approve"
               : o.label}
           </button>

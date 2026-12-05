@@ -25,6 +25,16 @@ export interface ModelRequest {
   json_schema?: Record<string, unknown>;
   max_tokens: number;
   /**
+   * v4 Phase 3: `batch` work goes through the Batch API (50% off, results within 24 hours) via the
+   * model-jobs queue; `realtime` (the default) is a direct call. Only urgent work (replies) is realtime.
+   */
+  urgency?: "batch" | "realtime";
+  /**
+   * Prompt caching: the system prompt (stable instructions + template) is marked cacheable with this TTL.
+   * Batches use 1h (a batch can take up to an hour to run). Never cache untrusted content.
+   */
+  cache?: "5m" | "1h" | null;
+  /**
    * Who this call's cost belongs to (data layer plan, commit 0). Read only by the metering wrapper,
    * which writes one cost event per call; never sent to the model.
    */
@@ -50,13 +60,60 @@ export interface CostMeter {
 export interface ModelResult {
   text: string;
   model: string;
-  usage: { input_tokens: number; output_tokens: number };
+  usage: {
+    input_tokens: number;
+    output_tokens: number;
+    /** Prompt caching: tokens read from / written to the cache (billed at their own rates). */
+    cache_read_input_tokens?: number;
+    cache_creation_input_tokens?: number;
+  };
   stop_reason: "end_turn" | "max_tokens" | "refusal" | "other";
 }
 
 export interface ModelClient {
   readonly name: string;
   complete(req: ModelRequest): Promise<ModelResult>;
+}
+
+/**
+ * The Batch API port (v4 Phase 3). Non-urgent model work is queued as model jobs; a scheduled job submits
+ * them as one batch, polls it, and reads the results back by custom id (results come in any order).
+ */
+export type BatchItemResult =
+  | { ok: true; result: ModelResult }
+  | { ok: false; error: string; retryable: boolean };
+
+export interface BatchModelPort {
+  readonly name: string;
+  submit(items: { custom_id: string; request: ModelRequest }[]): Promise<string>;
+  status(batchId: string): Promise<"in_progress" | "ended">;
+  results(batchId: string): Promise<Map<string, BatchItemResult>>;
+}
+
+/** Fake batches over a fake model: each batch ends at once. Records what was submitted. */
+export class FakeBatchModel implements BatchModelPort {
+  readonly name = "fake-batch";
+  batches = new Map<string, { custom_id: string; request: ModelRequest }[]>();
+  constructor(private readonly model: ModelClient) {}
+  async submit(items: { custom_id: string; request: ModelRequest }[]) {
+    const id = `fake-batch-${this.batches.size + 1}`;
+    this.batches.set(id, items);
+    return id;
+  }
+  async status() {
+    return "ended" as const;
+  }
+  async results(batchId: string) {
+    const out = new Map<string, BatchItemResult>();
+    for (const it of this.batches.get(batchId) ?? []) {
+      try {
+        out.set(it.custom_id, { ok: true, result: await this.model.complete(it.request) });
+      } catch (e) {
+        out.set(it.custom_id, { ok: false, error: (e as Error).message, retryable: false });
+      }
+    }
+    return out;
+  }
 }
 
 type Handler = (req: ModelRequest) => string;
@@ -104,12 +161,32 @@ async function sha1(s: string): Promise<string> {
 export interface ModelPrice {
   input_usd_per_mtok: number;
   output_usd_per_mtok: number;
+  cache_read_usd_per_mtok?: number;
+  cache_write_5m_usd_per_mtok?: number;
+  cache_write_1h_usd_per_mtok?: number;
 }
 
-export function costGbp(usage: ModelResult["usage"], price: ModelPrice, usdToGbp: number): number {
+/**
+ * Cost of one call in GBP. Cache reads and writes are billed at their own rates (when the price lists
+ * them; otherwise as input). A batched call is 50% of everything (Anthropic's Batch API discount, which
+ * combines with caching: pricing page read 2026-11-27).
+ */
+export function costGbp(
+  usage: ModelResult["usage"],
+  price: ModelPrice,
+  usdToGbp: number,
+  o: { batch?: boolean; cacheTtl?: "5m" | "1h" | null } = {},
+): number {
+  const write =
+    o.cacheTtl === "1h"
+      ? (price.cache_write_1h_usd_per_mtok ?? price.input_usd_per_mtok)
+      : (price.cache_write_5m_usd_per_mtok ?? price.input_usd_per_mtok);
   const usd =
     (usage.input_tokens * price.input_usd_per_mtok +
-      usage.output_tokens * price.output_usd_per_mtok) /
+      usage.output_tokens * price.output_usd_per_mtok +
+      (usage.cache_read_input_tokens ?? 0) *
+        (price.cache_read_usd_per_mtok ?? price.input_usd_per_mtok) +
+      (usage.cache_creation_input_tokens ?? 0) * write) /
     1_000_000;
-  return usd * usdToGbp;
+  return usd * usdToGbp * (o.batch ? 0.5 : 1);
 }

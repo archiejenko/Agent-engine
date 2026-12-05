@@ -1,4 +1,4 @@
-import { configVersion, loadSourcesConfig, type SourcesConfig } from "@ae/config";
+import { configVersion, loadSourcesConfig, type SourcesConfig, tagCost } from "@ae/config";
 import type { SourceRow } from "@ae/contracts";
 import type { Storage } from "@ae/storage";
 import { canonicalJson } from "../ids.ts";
@@ -117,7 +117,17 @@ export class SourceRegistry {
   async fetch(
     sourceId: string,
     request: Record<string, unknown>,
-    ctx: { opportunity_id?: string | null; run_id?: string | null } = {},
+    ctx: {
+      opportunity_id?: string | null;
+      run_id?: string | null;
+      /**
+       * The caller (the tool registry) writes the cost event for this fetch itself, so this registry
+       * doesn't write a second one (integrations I1). The cost is still returned and cached.
+       */
+      metered_by_caller?: boolean;
+    } = {},
+    /** This call's adapter, when the caller holds it (integration tools); else the registered one. */
+    fetcherOverride?: Fetcher,
   ): Promise<Fetched> {
     const s = await this.registered(sourceId);
     if (!s.connected)
@@ -128,7 +138,7 @@ export class SourceRegistry {
       );
     if (s.health === "paused" || s.health === "schema_drift")
       throw new SourceRefused(sourceId, s.health, `source ${sourceId} is ${s.health}`);
-    const fetcher = this.d.fetchers[sourceId];
+    const fetcher = fetcherOverride ?? this.d.fetchers[sourceId];
     if (!fetcher) throw new Error(`no adapter for source ${sourceId}`);
 
     const key = await fetchKey(sourceId, request);
@@ -175,28 +185,30 @@ export class SourceRegistry {
       schema_hash: hash,
       synthetic: this.d.synthetic ?? false,
     });
-    if (cost > 0)
-      await this.d.storage.costEvents.add({
-        event_id: crypto.randomUUID(),
-        at,
-        run_id: ctx.run_id ?? null,
-        graph_id: null,
-        graph_version: null,
-        node_id: null,
-        task_id: null,
-        opportunity_id: ctx.opportunity_id ?? null,
-        revenue_path: null,
-        shape_fingerprint: null,
-        mode: "live",
-        category: "third_party",
-        unit: `source_call:${sourceId}`,
-        quantity: 1,
-        unit_price_gbp: cost,
-        amount_gbp: cost,
-        price_table_version: `sources@${s.config_hash}`,
-        synthetic: this.d.synthetic ?? false,
-        dry_run: false,
-      });
+    if (cost > 0 && !ctx.metered_by_caller)
+      await this.d.storage.costEvents.add(
+        tagCost({
+          event_id: crypto.randomUUID(),
+          at,
+          run_id: ctx.run_id ?? null,
+          graph_id: null,
+          graph_version: null,
+          node_id: null,
+          task_id: null,
+          opportunity_id: ctx.opportunity_id ?? null,
+          revenue_path: null,
+          shape_fingerprint: null,
+          mode: "live",
+          category: "third_party",
+          unit: `source_call:${sourceId}`,
+          quantity: 1,
+          unit_price_gbp: cost,
+          amount_gbp: cost,
+          price_table_version: `sources@${s.config_hash}`,
+          synthetic: this.d.synthetic ?? false,
+          dry_run: false,
+        }),
+      );
     return {
       source_id: sourceId,
       body: res.body,

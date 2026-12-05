@@ -6,21 +6,31 @@ import {
 } from "@ae/config";
 import {
   askQuestion,
+  autonomyLadderTick,
   type CompanyEvent,
   chunkEvents,
   dailyDigest,
   expireDecisions,
+  externalActionsAllowed,
   feedIsStale,
   type GraphNodeJob,
   type LocalWorkflowEngine,
   loadTriggerScope,
+  openBackfillDecision,
+  openPostmasterCards,
+  openSpotChecks,
   pollFallback,
   processEvents,
+  runApprovedBackfill,
   runGraphNodeJob,
+  runModelBatches,
   syncDecisions,
   type WorkflowPort,
+  weeklyAllocation,
 } from "@ae/infra";
+import { providerSweep } from "@ae/nodes";
 import { explainOpportunity } from "@ae/opportunity";
+import type { SmartleadApi } from "@ae/ports";
 import type { Storage } from "@ae/storage";
 import type { AgentService } from "./service.ts";
 
@@ -37,6 +47,10 @@ export type Job =
   | { kind: "reverify"; entity_id: string; reason: string }
   | { kind: "workflows_tick" }
   | { kind: "decisions" }
+  /** v4 Phase 3: submit pending batched model calls and collect ended batches. */
+  | { kind: "model_batches" }
+  /** v4 Phase 3: pull any lead queued at Smartlead that the suppression list now covers. */
+  | { kind: "provider_sweep" }
   /** v3 Phase 6: the planner answers Archie's question on an idea card. */
   | { kind: "idea_question"; card_id: string; text: string; by: string }
   /** Task graph runtime (graph plan G2): run one role node, then wake its graph_run. */
@@ -53,6 +67,8 @@ export interface JobRuntime {
   workflowPort?: WorkflowPort;
   triggers?: TriggersConfig;
   now?: () => Date;
+  /** v4 Phase 3: the email provider's client (null without a key: the sweep then only marks locally). */
+  provider?: () => { api: SmartleadApi | null };
 }
 
 /** What the scheduled trigger enqueues on each run. */
@@ -62,6 +78,8 @@ export function scheduledJobs(): Job[] {
     { kind: "poll_fallback" },
     { kind: "workflows_tick" },
     { kind: "decisions" },
+    { kind: "model_batches" },
+    { kind: "provider_sweep" },
   ];
 }
 
@@ -112,6 +130,25 @@ export async function handleJob(rt: JobRuntime, job: Job): Promise<unknown> {
     }
     case "reverify":
       return rt.refresh(job.entity_id);
+    case "model_batches": {
+      const r = await runModelBatches(storage, rt.service.batch, { now: () => now });
+      await storage.runtimeStatus.beat("model_batches", r);
+      return r;
+    }
+    case "provider_sweep": {
+      const dryRun = !(await externalActionsAllowed(storage, rt.service.infra, "sme_outreach"));
+      const r = await providerSweep(
+        {
+          storage,
+          api: rt.provider?.().api ?? null,
+          now: () => now,
+          synthetic: rt.service.synthetic,
+        },
+        { dryRun },
+      );
+      await storage.runtimeStatus.beat("provider_sweep", r);
+      return r;
+    }
     case "workflows_tick":
       return rt.workflows ? rt.workflows.tick() : 0;
     case "graph_node":
@@ -134,12 +171,28 @@ export async function handleJob(rt: JobRuntime, job: Job): Promise<unknown> {
         storage,
         cfg: rt.service.infra,
         dcfg: loadDecisionsConfig(),
-        decideTask: (id: string, x: "approve" | "edit" | "reject", t: string | null) =>
-          rt.service.decide(id, x, t),
+        decideTask: (
+          id: string,
+          x: "approve" | "edit" | "reject",
+          t: string | null,
+          o?: { defaulted?: boolean },
+        ) => rt.service.decide(id, x, t, o),
         ...(rt.workflowPort ? { workflows: rt.workflowPort } : {}),
       };
       const opened = await syncDecisions(d);
       const defaulted = await expireDecisions(d);
+      // v4 Phase 3: the production backfill. A card first; it runs only after Archie's approval, once.
+      await openBackfillDecision(storage, d.dcfg, now);
+      // v4 Phase 4 (addition 3): one card per sending domain per week for its Postmaster spam rate.
+      await openPostmasterCards(storage, d.dcfg, now);
+      // v4 Phase 5: the weekly portfolio split (once per week; advisory until real sales exist).
+      await weeklyAllocation(storage, { cfg: rt.service.infra, dcfg: d.dcfg, now });
+      // v4 Phase 5: the autonomy ladder, every tick (demotion is immediate).
+      await autonomyLadderTick(storage, { dcfg: d.dcfg, now });
+      // Archie's 20% post-send spot-check: Sample review cards for sends that skipped the draft card.
+      await openSpotChecks(storage, { cfg: rt.service.infra, dcfg: d.dcfg, now });
+      const backfill = await runApprovedBackfill(storage, () => now);
+      if (backfill) await storage.runtimeStatus.beat("v4_backfill", backfill);
       const digest = await dailyDigest(storage, rt.service.infra, d.dcfg, now);
       await storage.runtimeStatus.beat("decisions", {
         opened,

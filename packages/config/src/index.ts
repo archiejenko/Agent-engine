@@ -6,11 +6,14 @@ import {
   IndustriesConfig,
   Lane,
   MarketPacksConfig,
+  OpportunityConfig,
   PortfolioConfig,
+  Role,
   SourceDefinition,
   UniverseConfig,
 } from "@ae/contracts";
 import { z } from "zod";
+import allocatorJson from "./allocator.json" with { type: "json" };
 import chJson from "./companies_house.json" with { type: "json" };
 import confidenceJson from "./confidence.json" with { type: "json" };
 import decisionsJson from "./decisions.json" with { type: "json" };
@@ -23,12 +26,18 @@ import ideasJson from "./ideas.json" with { type: "json" };
 import industriesJson from "./industries.json" with { type: "json" };
 import infraJson from "./infra.json" with { type: "json" };
 import infraPricesJson from "./infra-prices.json" with { type: "json" };
+import integrationsJson from "./integrations.json" with { type: "json" };
 import keysJson from "./keys.json" with { type: "json" };
+import lifecycleJson from "./lifecycle.json" with { type: "json" };
 import marketPacksJson from "./market-packs.json" with { type: "json" };
 import modelsJson from "./models.json" with { type: "json" };
+import offerCopyJson from "./offer-copy.json" with { type: "json" };
+import opportunity1Json from "./opportunity-1.json" with { type: "json" };
 import portfolioJson from "./portfolio.json" with { type: "json" };
 import productsJson from "./products.json" with { type: "json" };
+import salesLinkJson from "./sales-link.json" with { type: "json" };
 import sicSectorsJson from "./sic-sectors.json" with { type: "json" };
+import smartleadJson from "./smartlead.json" with { type: "json" };
 import sourcesJson from "./sources.json" with { type: "json" };
 import triggersJson from "./triggers.json" with { type: "json" };
 import universeJson from "./universe.lead_gen.json" with { type: "json" };
@@ -420,6 +429,8 @@ export const ProductsConfig = z.object({
     human_minutes_target: z.number().positive(),
     base_url: z.string().url(),
     terms_version: z.string().min(1),
+    /** The one line describing the offer on a checkout link's page (Archie, 2026-12-04). */
+    offer_line: z.string().min(10).max(200),
     terms: z.array(z.string().min(1)).min(3),
   }),
   blind_verifier: z.object({
@@ -452,6 +463,7 @@ export const rawConfig = {
   infra_prices: infraPricesJson,
   graph_policy: graphPolicyJson,
   ideas: ideasJson,
+  integrations: integrationsJson,
 };
 
 /** The company number used until Archie sets the real one (real sends refuse to run with it). */
@@ -634,6 +646,12 @@ export const GraphPolicy = z.object({
     approval_timeout_days: z.number().int().min(1).max(365),
     role_node_timeout_margin_s: z.number().int().min(0),
     role_node_timeout_max_s: z.number().int().min(60).max(1800),
+    /** A core node waiting for its model batch sleeps this long between checks (v4 Phase 4b). */
+    batch_wait_s: z.number().int().min(60).max(86_400),
+    /** ...and gives up (the run fails, nothing sent) after this many checks. */
+    batch_wait_max_rounds: z.number().int().min(1).max(200),
+    /** A send refused by a tool's per-minute limit waits a minute and retries, at most this many times. */
+    rate_limit_wait_max_rounds: z.number().int().min(1).max(1440),
     state_value_max_bytes: z.number().int().positive().max(1_048_576),
     budget_alert_thresholds: z.array(z.number().gt(0).max(1)).min(1),
   }),
@@ -743,6 +761,250 @@ export function loadSourcesConfig(raw: unknown = sourcesJson): SourcesConfig {
   return SourcesConfig.parse(raw);
 }
 
+// ---- Integrations I1 (brain/build-reports/integrations-plan.md §3.2): the only outside tools agents reach.
+
+const LANE_ORDER = { open: 0, paid_own_use: 1, licensed: 2 } as const;
+const KEY_NAME = z.string().regex(/^[A-Z][A-Z0-9_]{2,63}$/);
+const SHA256 = z.string().regex(/^[0-9a-f]{64}$/);
+
+/**
+ * One argument a caller may pass to an integration tool (integrations I2). Anything not declared is
+ * refused, so a caller can't raise the cost of a call (more results, more pages) or ask for personal
+ * data (a refused pattern), whatever the server itself would accept.
+ */
+const RegexSource = z.string().refine((r) => {
+  try {
+    new RegExp(r, "i");
+    return true;
+  } catch {
+    return false;
+  }
+}, "not a valid regular expression");
+export const IntegrationArg = z.discriminatedUnion("type", [
+  z.strictObject({
+    type: z.literal("string"),
+    required: z.boolean(),
+    max_length: z.number().int().positive(),
+    /** Case-insensitive patterns that refuse the call (e.g. a people search). */
+    refuse_patterns: z.array(RegexSource).default([]),
+  }),
+  z.strictObject({
+    type: z.literal("integer"),
+    required: z.boolean(),
+    min: z.number().int(),
+    max: z.number().int(),
+  }),
+  z.strictObject({
+    type: z.literal("string_array"),
+    required: z.boolean(),
+    max_items: z.number().int().positive(),
+    item_max_length: z.number().int().positive(),
+    /** Every item must match (case-insensitive), e.g. https only. */
+    item_pattern: RegexSource.optional(),
+    refuse_patterns: z.array(RegexSource).default([]),
+  }),
+  z.strictObject({
+    type: z.literal("object"),
+    required: z.boolean(),
+    max_keys: z.number().int().positive(),
+  }),
+]);
+export type IntegrationArg = z.infer<typeof IntegrationArg>;
+
+export const IntegrationTool = z
+  .strictObject({
+    /** The tool's name on the server. */
+    remote_tool: z.string().regex(/^[A-Za-z0-9_./-]{1,100}$/),
+    /** OUR registry name (what playbooks, graphs and the planner see). */
+    name: z.string().regex(/^[a-z][a-z0-9_]{2,63}$/),
+    /** OUR description; the server's own description is never shown to anyone. */
+    description: z.string().min(10).max(400),
+    allowed_lanes: z.array(Lane).min(1),
+    allowed_roles: z.array(Role).min(1),
+    external: z.boolean(),
+    spends: z.boolean(),
+    rate_limit_per_min: z.number().int().positive(),
+    cost_gbp_per_call: z.number().min(0),
+    max_cost_gbp: z.number().positive().optional(),
+    /** Fixed arguments set by our code, never by the caller (e.g. which Apify Actor runs). */
+    fixed_args: z.record(z.string(), z.json()).optional(),
+    /**
+     * For a variable-cost tool: the argument (dot path) that carries the provider's OWN per-run cap, e.g.
+     * Apify's `callOptions.maxTotalChargeUsd`. Our code fills it from `max_cost_gbp`, converted to USD and
+     * rounded down to the cent, so the provider enforces the cap too. The caller can never set it.
+     */
+    max_charge_arg: z
+      .string()
+      .regex(/^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$/)
+      .optional(),
+    /** SHA-256 of the tool's input schema (canonical JSON). Null: not pinned yet, so dry runs only. */
+    schema_sha256: SHA256.nullable(),
+    /** The arguments a caller may pass (anything else is refused). */
+    args: z.record(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/), IntegrationArg),
+    /**
+     * How the server's response is read: `json` as it comes, or a named parser in
+     * packages/infra/src/integration-parsers.ts (which also drops personal fields). A response the
+     * parser can't read pauses the source (format drift).
+     */
+    response: z.enum(["json", "exa_search_text", "exa_fetch_text"]),
+    _cost_note: z.string().optional(),
+    _args_note: z.string().optional(),
+  })
+  .refine((t) => !t.spends || t.cost_gbp_per_call > 0 || t.max_cost_gbp !== undefined, {
+    message: "a tool that spends money needs a price (cost_gbp_per_call or max_cost_gbp)",
+    path: ["cost_gbp_per_call"],
+  });
+export type IntegrationTool = z.infer<typeof IntegrationTool>;
+
+export const IntegrationServer = z.strictObject({
+  server: z.string().regex(/^[a-z][a-z0-9_]{1,31}$/),
+  transport: z.enum(["mcp", "rest"]),
+  url: z.url().refine((u) => u.startsWith("https://"), "integration URLs must be https"),
+  /** How the key is sent. `prefix` goes before the value ("Bearer " or ""). */
+  auth: z.strictObject({
+    header: z.string().regex(/^[A-Za-z][A-Za-z0-9-]{1,63}$/),
+    key: KEY_NAME,
+    prefix: z.string().max(20),
+  }),
+  /** How the server is told which tools to offer (built from OUR list, belt and braces). */
+  tool_selection: z.discriminatedUnion("kind", [
+    z.strictObject({ kind: z.literal("query"), param: z.string().min(1) }),
+    z.strictObject({ kind: z.literal("header"), name: z.string().min(1) }),
+    z.strictObject({ kind: z.literal("none") }),
+  ]),
+  extra_headers: z.record(z.string(), z.string()),
+  /** The registered source every call is cached and drift-checked under (null: no tools yet). */
+  source_id: z.string().nullable(),
+  docs_url: z.url(),
+  docs_checked_at: z.iso.date(),
+  /** Remote tools that must never be allowed, whatever the list below says. */
+  never_allow: z.array(z.string()),
+  _never_allow_note: z.string().optional(),
+  tools: z.array(IntegrationTool),
+});
+export type IntegrationServer = z.infer<typeof IntegrationServer>;
+
+export const IntegrationsConfig = z.strictObject({
+  _note: z.string().optional(),
+  version: z.number().int().positive(),
+  defaults: z.strictObject({
+    timeout_ms: z.number().int().min(1000).max(120_000),
+    max_bytes: z
+      .number()
+      .int()
+      .min(1024)
+      .max(10 * 1024 * 1024),
+    schema_cache_minutes: z.number().int().min(0).max(60),
+  }),
+  servers: z.array(IntegrationServer),
+});
+export type IntegrationsConfig = z.infer<typeof IntegrationsConfig>;
+
+/**
+ * Loads and cross-checks the integrations config. Refuses (throws) when:
+ * - a registry name repeats, or a server name repeats;
+ * - a tool is on its server's `never_allow` list;
+ * - a key isn't in the key catalogue (`keys.json`), or a source isn't in `sources.json`;
+ * - a server with tools has no source, or a tool allows a lane LESS restrictive than its source's lane
+ *   (paid data can't flow into an open-lane task);
+ * - an external or customer tool allows a lane the contract forbids (checked again at registration).
+ */
+export function loadIntegrationsConfig(
+  raw: unknown = integrationsJson,
+  keys: KeysConfig = loadKeysConfig(),
+  sources: SourcesConfig = loadSourcesConfig(),
+): IntegrationsConfig {
+  const c = IntegrationsConfig.parse(raw);
+  const problems: string[] = [];
+  const names = new Set<string>();
+  const servers = new Set<string>();
+  const keyNames = new Set(keys.keys.map((k) => k.name));
+  const srcs = new Map(sources.sources.map((s) => [s.source_id, s]));
+  for (const sv of c.servers) {
+    if (servers.has(sv.server)) problems.push(`server ${sv.server} is listed twice`);
+    servers.add(sv.server);
+    if (!keyNames.has(sv.auth.key))
+      problems.push(`${sv.server}: key ${sv.auth.key} isn't in keys.json`);
+    if (sv.tools.length && !sv.source_id) problems.push(`${sv.server}: tools need a source_id`);
+    const src = sv.source_id ? srcs.get(sv.source_id) : undefined;
+    if (sv.source_id && !src)
+      problems.push(`${sv.server}: source ${sv.source_id} isn't in sources.json`);
+    for (const t of sv.tools) {
+      if (names.has(t.name)) problems.push(`tool name ${t.name} is used twice`);
+      names.add(t.name);
+      if (sv.never_allow.includes(t.remote_tool))
+        problems.push(`${sv.server}.${t.remote_tool} is on the never-allow list`);
+      if (src)
+        for (const l of t.allowed_lanes)
+          if (LANE_ORDER[l] < LANE_ORDER[src.lane])
+            problems.push(
+              `${t.name}: lane ${l} is less restrictive than source ${src.source_id} (${src.lane})`,
+            );
+      if (t.external && t.allowed_roles.some((r) => r !== "operator"))
+        problems.push(`${t.name}: only the operator role may call an external tool`);
+      if (t.max_cost_gbp !== undefined && !t.max_charge_arg)
+        problems.push(
+          `${t.name}: a variable-cost tool must pass its cap to the provider too (max_charge_arg)`,
+        );
+      if (t.max_charge_arg && t.max_cost_gbp === undefined)
+        problems.push(`${t.name}: max_charge_arg needs a max_cost_gbp to convert`);
+      for (const k of Object.keys(t.fixed_args ?? {}))
+        if (k in t.args) problems.push(`${t.name}: ${k} is both fixed and open to the caller`);
+      if (t.max_charge_arg && (t.max_charge_arg.split(".")[0] ?? "") in t.args)
+        problems.push(`${t.name}: the caller could reach ${t.max_charge_arg}`);
+    }
+  }
+  if (problems.length) throw new Error(`integrations.json refused: ${problems.join("; ")}`);
+  return c;
+}
+
+// ---- v4 Phase 3: Smartlead (the email provider). Tracking off and one step only, checked on load.
+
+export const SmartleadConfig = z
+  .strictObject({
+    _note: z.string().optional(),
+    base_url: z.url().refine((u) => u.startsWith("https://"), "https only"),
+    timeout_ms: z.number().int().min(1000).max(120_000),
+    campaign_template: z.strictObject({
+      sequence_steps: z.number().int(),
+      subject_field: z.string().regex(/^[a-z_]{1,40}$/),
+      body_field: z.string().regex(/^[a-z_]{1,40}$/),
+      track_settings: z.array(z.string()),
+      stop_lead_settings: z.literal("REPLY_TO_AN_EMAIL"),
+      send_as_plain_text: z.literal(true),
+      unsubscribe_text: z.string().min(10),
+    }),
+    webhook: z.strictObject({
+      events: z
+        .array(z.enum(["EMAIL_SENT", "EMAIL_REPLY", "EMAIL_BOUNCE", "LEAD_UNSUBSCRIBED"]))
+        .min(1),
+      tolerance_seconds: z.number().int().min(30).max(900),
+    }),
+    bounce_breaker_window_hours: z.number().int().positive(),
+  })
+  .superRefine((c, ctx) => {
+    if (c.campaign_template.sequence_steps !== 1)
+      ctx.addIssue({
+        code: "custom",
+        path: ["campaign_template", "sequence_steps"],
+        message:
+          "one step only: a sequence would send follow-ups that skip suppression, cooldown and breakers",
+      });
+    for (const flag of SMARTLEAD_TRACKING_OFF)
+      if (!c.campaign_template.track_settings.includes(flag))
+        ctx.addIssue({
+          code: "custom",
+          path: ["campaign_template", "track_settings"],
+          message: `${flag} is required: open and click tracking stay off (PECR)`,
+        });
+  });
+export type SmartleadConfig = z.infer<typeof SmartleadConfig>;
+/** The two settings that turn Smartlead's open and click tracking off (Archie, 2026-12-01). */
+export const SMARTLEAD_TRACKING_OFF = ["DONT_TRACK_EMAIL_OPEN", "DONT_TRACK_LINK_CLICK"] as const;
+export function loadSmartleadConfig(raw: unknown = smartleadJson): SmartleadConfig {
+  return SmartleadConfig.parse(raw);
+}
+
 export function loadIndustriesConfig(raw: unknown = industriesJson): IndustriesConfig {
   const { _note, ...rest } = raw as Record<string, unknown>;
   return IndustriesConfig.parse(rest);
@@ -758,9 +1020,236 @@ const withoutNote = (raw: unknown) => {
   const { _note, ...rest } = raw as Record<string, unknown>;
   return rest;
 };
+/** v4 Phase 4: the stage-exit diagnosis thresholds (PLAN.md §5.4). */
+export const LifecycleConfig = z.strictObject({
+  insufficient_data: z.strictObject({
+    min_delivered: z.number().int().positive(),
+    extend_cap_share: z.number().min(0).max(1),
+  }),
+  wrong_channel: z.strictObject({
+    evidence_min: z.number().min(0).max(1),
+    below_benchmark_share: z.number().min(0).max(1),
+  }),
+  weak_offer: z.strictObject({
+    positive_to_paid_max: z.number().min(0).max(1),
+    not_now_or_price_share_min: z.number().min(0).max(1),
+  }),
+  cost_to_serve: z.strictObject({ max_share_of_revenue: z.number().min(0).max(1) }),
+  channel_benchmarks: z.record(
+    z.string(),
+    z.strictObject({ reply_rate: z.number().min(0).max(1), assumed: z.boolean() }),
+  ),
+  next_channel: z.record(z.string(), z.string()),
+});
+export type LifecycleConfig = z.infer<typeof LifecycleConfig>;
+export function loadLifecycleConfig(raw: unknown = lifecycleJson): LifecycleConfig {
+  return LifecycleConfig.parse(withoutNote(raw));
+}
+
+/** v4 Phase 4b: the offer wording write_message gets for each offer arm (Archie's copy). */
+export const OfferCopyConfig = z.strictObject({
+  offers: z.record(
+    z.string().min(1),
+    z.strictObject({
+      offer: z.string().min(10).max(500),
+      template: z.string().min(10).max(500),
+      /** True until Archie has reviewed the wording (rule 23: assumed stays assumed). */
+      assumed: z.boolean(),
+    }),
+  ),
+  /**
+   * The reply to an interested answer, per offer (Archie, 2026-12-04). `{checkout_link}` is replaced by
+   * the checkout link, which is made only when Archie approves the card.
+   */
+  replies: z.record(
+    z.string().min(1),
+    z.strictObject({
+      body: z
+        .string()
+        .min(10)
+        .max(1000)
+        .refine(
+          (b) => b.split("{checkout_link}").length === 2,
+          "needs {checkout_link} exactly once",
+        ),
+      assumed: z.boolean(),
+    }),
+  ),
+});
+export type OfferCopyConfig = z.infer<typeof OfferCopyConfig>;
+export function loadOfferCopyConfig(raw: unknown = offerCopyJson): OfferCopyConfig {
+  return OfferCopyConfig.parse(withoutNote(raw));
+}
+
+/**
+ * How payments link to opportunities (`sales-link.json`): each route's rails and checkout, the
+ * attribution window, and which x402 endpoints (if any) sell for an opportunity.
+ */
+export const SalesLinkConfig = z.strictObject({
+  attribution_window_days: z.number().int().min(1).max(365),
+  offer_link_ttl_days: z.number().int().min(1).max(90),
+  /** Requests per visitor IP on the public checkout pages (Workers Rate Limiting: period 10 or 60). */
+  public_rate_limit: z.strictObject({
+    _why: z.string().optional(),
+    limit: z.number().int().min(1).max(1000),
+    period_s: z.union([z.literal(10), z.literal(60)]),
+  }),
+  routes: z.record(
+    z.string().min(1),
+    z.strictObject({
+      rails: z.array(z.enum(["stripe", "x402"])).min(1),
+      /** How a buyer reaches checkout; a route is linked only after a test payment came through it. */
+      checkout: z.enum(["offer_link", "x402_endpoint"]),
+      product: z.string().min(1),
+    }),
+  ),
+  x402_endpoints: z.record(
+    z.string().min(1),
+    z.strictObject({ opportunity_id: z.string().min(1), version: z.number().int().min(1) }),
+  ),
+});
+export type SalesLinkConfig = z.infer<typeof SalesLinkConfig>;
+export function loadSalesLinkConfig(raw: unknown = salesLinkJson): SalesLinkConfig {
+  return SalesLinkConfig.parse(withoutNote(raw));
+}
+
+/**
+ * v4 Phase 4: opportunity #1's config (PLAN.md §4). Parsed by the contract; the opportunity compiler does
+ * the cross-field checks. The raw object (without its note) is what gets hashed and signed.
+ */
+export function rawOpportunity1(raw: unknown = opportunity1Json): Record<string, unknown> {
+  return withoutNote(raw);
+}
+export function loadOpportunity1(raw: unknown = opportunity1Json): OpportunityConfig {
+  return OpportunityConfig.parse(withoutNote(raw));
+}
 export function loadMarketPacksConfig(raw: unknown = marketPacksJson): MarketPacksConfig {
   return MarketPacksConfig.parse(withoutNote(raw));
 }
 export function loadGuardrailsConfig(raw: unknown = guardrailsJson): GuardrailsConfig {
   return GuardrailsConfig.parse(withoutNote(raw));
+}
+
+// ---- v4 Phase 5: margin tracking, allocators and the autonomy ladder (PLAN.md §5).
+export const COST_KINDS = ["acquisition", "serve", "build", "overhead"] as const;
+export type CostKind = (typeof COST_KINDS)[number];
+const CostKindRule = z.strictObject({
+  when: z
+    .strictObject({
+      mode: z.array(z.string().min(1)).min(1).optional(),
+      playbook: z.array(z.string().min(1)).min(1).optional(),
+      node: z.array(z.string().min(1)).min(1).optional(),
+    })
+    .refine((w) => Object.keys(w).length > 0, "a rule must match on something"),
+  kind: z.enum(COST_KINDS),
+});
+export const AllocatorConfig = z.strictObject({
+  version: z.number().int().positive(),
+  cost_kinds: z.strictObject({
+    _why: z.string().min(1),
+    rules: z.array(CostKindRule).min(1),
+    default: z.enum(COST_KINDS),
+  }),
+  bandit: z.strictObject({
+    _why: z.string().min(1),
+    floor_share: z.number().min(0).max(1),
+    floor_until_sends: z.number().int().min(0),
+    prior: z.strictObject({
+      alpha: z.number().positive(),
+      beta: z.number().positive(),
+      assumed: z.boolean(),
+    }),
+  }),
+  ranking: z.strictObject({
+    _why: z.string().min(1),
+    reuse_bonus_cap: z.number().min(0),
+    prior: z.strictObject({
+      alpha: z.number().positive(),
+      beta: z.number().positive(),
+      assumed: z.boolean(),
+    }),
+    reuse_cost_gbp: z
+      .object({ assumed: z.boolean() })
+      .catchall(z.union([z.number().min(0), z.boolean()])),
+  }),
+  portfolio: z.strictObject({
+    _why: z.string().min(1),
+    bucket_shares: z
+      .strictObject({
+        exploit: z.number().min(0).max(1),
+        adjacent: z.number().min(0).max(1),
+        explore: z.number().min(0).max(1),
+      })
+      .refine((b) => Math.abs(b.exploit + b.adjacent + b.explore - 1) < 1e-9, "shares sum to 1"),
+    _moot: z.string().min(1).optional(),
+    max_share: z.number().gt(0).max(1),
+    stage_floor_gbp: z.number().min(0),
+    weekly_total_gbp: z.number().min(0),
+    assumed: z.boolean(),
+    /** Archie (2026-12-04): advice only until at least two real opportunities have real revenue. */
+    applied_after_revenue_opportunities: z.number().int().min(2),
+  }),
+  autonomy: z.strictObject({
+    _why: z.string().min(1),
+    climbing_nodes: z.array(z.string().min(1)).min(1),
+    start_rung: z.enum(["R0", "D1"]),
+    // Archie's lock on the middle rung (2026-12-04), enforced here so the config can only tighten it:
+    // ≥ 50 real sends, ≤ 10% of his approvals edited, and zero comply, verify or complaint breaches.
+    promote_s2: z.strictObject({
+      min_real_sends: z.number().int().min(50),
+      edit_rate_max: z.number().min(0).max(0.1),
+      approve_without_edit_min: z.number().min(0).max(1),
+      max_comply_blocks: z.literal(0),
+      max_verify_failures: z.literal(0),
+      max_complaints: z.literal(0),
+    }),
+    /** After-the-fact review at S2: this share of sends (seeded by touch) goes on a sample card. */
+    spot_check: z.strictObject({ share: z.number().min(0.2).max(1) }),
+    promote_v3: z.strictObject({
+      min_sends: z.number().int().min(1),
+      bounce_max: z.number().min(0).max(1),
+      complaint_max: z.number().min(0).max(1),
+      sample_approval_min: z.number().min(0).max(1),
+      positive_rate_min: z.number().min(0).max(1),
+      days_at_s2: z.number().int().min(0),
+    }),
+    demote: z.strictObject({
+      verifier_last_n: z.number().int().min(1),
+      verifier_pass_min: z.number().min(0).max(1),
+      sample_approval_min: z.number().min(0).max(1),
+      bounce_max: z.number().min(0).max(1),
+      complaint_max: z.number().min(0).max(1),
+      compliance_blocks_max: z.number().int().min(0),
+    }),
+  }),
+});
+export type AllocatorConfig = z.infer<typeof AllocatorConfig>;
+export function loadAllocatorConfig(raw: unknown = allocatorJson): AllocatorConfig {
+  return AllocatorConfig.parse(withoutNote(raw));
+}
+
+/**
+ * The cost kind of one cost event, from `allocator.json` (first matching rule wins). Deterministic: the
+ * same event always gets the same kind. A node id matches with or without its version (`send@1`).
+ */
+export function classifyCost(
+  e: { mode?: string | null; playbook?: string | null; node_id?: string | null },
+  cfg: AllocatorConfig = loadAllocatorConfig(),
+): CostKind {
+  const node = e.node_id ? e.node_id.replace(/@\d+$/, "") : null;
+  for (const r of cfg.cost_kinds.rules) {
+    const w = r.when;
+    if (w.mode && !(e.mode && w.mode.includes(e.mode))) continue;
+    if (w.playbook && !(e.playbook && w.playbook.includes(e.playbook))) continue;
+    if (w.node && !(node && w.node.includes(node))) continue;
+    return r.kind;
+  }
+  return cfg.cost_kinds.default;
+}
+
+/** A cost event with its kind filled in (a kind the writer already set is kept). */
+export function tagCost<
+  T extends { mode?: string | null; playbook?: string | null; node_id?: string | null },
+>(e: T & { cost_kind?: CostKind | null }, cfg?: AllocatorConfig): T & { cost_kind: CostKind } {
+  return { ...e, cost_kind: e.cost_kind ?? classifyCost(e, cfg) };
 }

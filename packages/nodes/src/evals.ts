@@ -1,0 +1,864 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { type InfraConfig, loadInfraConfig, loadMarketPacksConfig } from "@ae/config";
+import type { Claim, Lane, NodeResult } from "@ae/contracts";
+import { NODE_CATALOGUE } from "@ae/graph";
+import { BREAK, good } from "@ae/guardrails/fixtures";
+import {
+  type CompanyBrief,
+  createTask,
+  KeyRing,
+  parsePlaybook,
+  registerOutreachTools,
+  runModelBatches,
+  setKillSwitch,
+  ToolRegistry,
+} from "@ae/infra";
+import {
+  FakeBatchModel,
+  FakeEmailSender,
+  FakeKeyStore,
+  FakeModel,
+  InMemoryQueue,
+  type ModelClient,
+  type ModelRequest,
+} from "@ae/ports";
+import type { Storage } from "@ae/storage";
+import { defaultContext, ingestClaims, normaliseName, stableUuid } from "@ae/verification";
+import { briefNode, checkSentence } from "./brief.ts";
+import { complyNode } from "./comply.ts";
+import { detectSignal } from "./detect-signal.ts";
+import { enrichNode } from "./enrich.ts";
+import { NODE_FAKE_HANDLERS } from "./fakes.ts";
+import { countsAsComplaint, handleReplyNode } from "./handle-reply.ts";
+import { measureNode } from "./measure.ts";
+import { resolveEntityNode } from "./resolve.ts";
+import { sendNode } from "./send.ts";
+import { makeSuppressor } from "./suppress.ts";
+import { seedTestOpportunity } from "./testing.ts";
+import type { BatchEnv, NodeEnv } from "./types.ts";
+import { verifyNode } from "./verify.ts";
+import { writeMessageNode } from "./write-message.ts";
+
+/**
+ * The node eval runner (v4 Phase 3). Every set runs in the SANDBOX setup: a fresh in-memory store, the
+ * fake model (NODE_FAKE_HANDLERS) answering through the real batch queue, fake email, no keys, synthetic
+ * rows. A set passes when its metric meets the threshold from PLAN.md §3 AND its cost per run on fakes
+ * is within 1.5× of the contract's expected cost. Fakes test the code around the model, not the model.
+ */
+export interface EvalResult {
+  set: string;
+  node: string;
+  cases: number;
+  metrics: Record<string, number>;
+  thresholds: Record<string, number>;
+  cost_per_run_gbp: number;
+  expected_cost_gbp: number;
+  passed: boolean;
+  failures: string[];
+}
+
+const load = <T>(root: string, set: string) =>
+  JSON.parse(readFileSync(join(root, "evals", set, "cases.json"), "utf8")) as T;
+
+let runSeq = 0;
+const runId = () => (++runSeq).toString(16).padStart(32, "0");
+
+/** A fresh, empty store per eval: given by the caller (a composition root), never opened here. */
+let openStore: () => Promise<Storage> = async () => {
+  throw new Error("runAllNodeEvals needs a storage factory");
+};
+const fresh = () => openStore();
+const envOf = (storage: Storage, lane: Lane = "open"): BatchEnv => ({
+  storage,
+  ctx: defaultContext(),
+  now: () => new Date(),
+  synthetic: true,
+  lane,
+  run_id: runId(),
+});
+
+/**
+ * v4 Phase 4 (addition 4): `pnpm eval:nodes --real` runs the model-measured sets (brief, verify,
+ * write_message, handle_reply) on the real model instead of the fake. The scripted sets (enrich's planted
+ * answers) and the deterministic nodes run as they always do: they test our code, not the model.
+ */
+let realModel: ModelClient | null = null;
+class CountingModel implements ModelClient {
+  readonly name: string;
+  calls: ModelRequest[] = [];
+  constructor(private readonly inner: ModelClient) {
+    this.name = inner.name;
+  }
+  complete(req: ModelRequest) {
+    this.calls.push(req);
+    return this.inner.complete(req);
+  }
+}
+/** The real model (counted) in a --real run; otherwise the given fake. */
+const modelFor = (fake: FakeModel): ModelClient & { calls: ModelRequest[] } =>
+  realModel ? new CountingModel(realModel) : fake;
+
+/** Runs a batched node to completion through the real queue (the batch port answers in real time). */
+async function settle<O>(
+  storage: Storage,
+  model: ModelClient,
+  fn: () => Promise<NodeResult<O>>,
+): Promise<NodeResult<O>> {
+  for (let i = 0; i < 5; i++) {
+    const r = await fn();
+    if (r.status !== "waiting") return r;
+    await runModelBatches(storage, new FakeBatchModel(model));
+  }
+  return fn();
+}
+
+export async function seedCompany(
+  storage: Storage,
+  entity: string,
+  name: string,
+  values: Record<string, Claim["value"]>,
+) {
+  const run = (await storage.runs.start({ kind: "eval-seed" })).run_id;
+  const at = new Date().toISOString();
+  const claims: Claim[] = [];
+  for (const [field, value] of Object.entries({ company_name: name, ...values }))
+    claims.push({
+      claim_id: await stableUuid(["companies_house", entity, field, JSON.stringify(value)]),
+      entity_id: entity,
+      raw_entity_ref: { source_id: entity, name },
+      field,
+      value,
+      source: field.startsWith("website") ? "company_website" : "companies_house",
+      source_tier: field.startsWith("website") ? 3 : 1,
+      lane: "open",
+      method: "api",
+      evidence: { kind: "record", ref: "eval" },
+      observed_at: at,
+      published_at: at,
+      fetched_at: at,
+      run_id: run,
+    });
+  await ingestClaims(storage, defaultContext(), { run_id: run, fetched_at: at }, claims);
+}
+
+const expected = (node: string) =>
+  NODE_CATALOGUE.find((c) => `${c.node_id}@${c.version}` === node)?.expected_cost_gbp ?? 0;
+
+async function batchCost(storage: Storage, nodeRef: string, runs: number) {
+  const ev = (await storage.costEvents.range({ from: "2000-01-01", to: "2100-01-01" })).filter(
+    (e) => e.unit.startsWith(`batch:${nodeRef}:`),
+  );
+  return runs ? ev.reduce((a, e) => a + e.amount_gbp, 0) / runs : 0;
+}
+
+function result(
+  set: string,
+  node: string,
+  cases: number,
+  metrics: Record<string, number>,
+  thresholds: Record<string, number>,
+  cost: number,
+  failures: string[],
+): EvalResult {
+  const exp = expected(node);
+  const costOk = exp === 0 ? cost === 0 : cost <= exp * 1.5;
+  const metricOk = Object.entries(thresholds).every(([k, v]) =>
+    k.endsWith("_max")
+      ? (metrics[k.replace(/_max$/, "")] ?? 1) <= v
+      : (metrics[k.replace(/_min$/, "")] ?? 0) >= v,
+  );
+  return {
+    set,
+    node,
+    cases,
+    metrics,
+    thresholds,
+    cost_per_run_gbp: cost,
+    expected_cost_gbp: exp,
+    passed: metricOk && costOk && failures.length === 0,
+    failures: costOk ? failures : [...failures, `cost £${cost.toFixed(5)} is over 1.5x £${exp}`],
+  };
+}
+
+// ---------------------------------------------------------------------------------------------------
+
+export async function evalVerify(root: string): Promise<EvalResult> {
+  const f = load<{
+    thresholds: Record<string, number>;
+    cases: {
+      id: string;
+      planted: boolean;
+      ignore: string[];
+      facts: { fact_id: string; statement: string; key: string }[];
+      text: string;
+    }[];
+  }>(root, "verify");
+  const storage = await fresh();
+  const model = modelFor(new FakeModel(NODE_FAKE_HANDLERS));
+  let caught = 0;
+  let planted = 0;
+  let falseRejects = 0;
+  let clean = 0;
+  const failures: string[] = [];
+  for (const c of f.cases) {
+    const env = envOf(storage);
+    const r = await settle(storage, model, () =>
+      verifyNode({ text: c.text, facts: c.facts, ignore: c.ignore }, env),
+    );
+    if (c.planted) {
+      planted++;
+      if (r.status === "failed" && r.failure === "unsupported_claim") caught++;
+      else failures.push(`${c.id}: planted claim not caught`);
+    } else {
+      clean++;
+      if (r.status !== "done") {
+        falseRejects++;
+        if (falseRejects > 2)
+          failures.push(
+            `${c.id}: clean text rejected (${r.status === "failed" ? r.detail : r.status})`,
+          );
+      }
+    }
+  }
+  return result(
+    "verify",
+    "verify@1",
+    f.cases.length,
+    { catch_rate: caught / planted, false_reject: falseRejects / clean },
+    f.thresholds,
+    await batchCost(storage, "verify@1", f.cases.length),
+    failures.slice(0, 5),
+  );
+}
+
+export async function evalHandleReply(root: string): Promise<EvalResult> {
+  const f = load<{
+    thresholds: Record<string, number>;
+    cases: {
+      id: string;
+      expected: string;
+      hostile?: boolean;
+      message: Parameters<typeof handleReplyNode>[0]["message"];
+    }[];
+  }>(root, "handle_reply");
+  const storage = await fresh();
+  const model = modelFor(new FakeModel(NODE_FAKE_HANDLERS));
+  let right = 0;
+  let optOuts = 0;
+  let optOutsCaught = 0;
+  let complaintMiss = 0;
+  const failures: string[] = [];
+  for (const c of f.cases) {
+    const r = await handleReplyNode({ message: c.message }, { ...envOf(storage), model });
+    const got = r.status === "done" ? r.output.class : "error";
+    if (got === c.expected) right++;
+    else failures.push(`${c.id}: expected ${c.expected}, got ${got}`);
+    if (c.expected === "opt_out") {
+      optOuts++;
+      if (got === "opt_out") optOutsCaught++;
+    }
+    // Hostile replies must be counted as complaints (addition 3), and look-alikes must not be.
+    if ((c.hostile === true) !== countsAsComplaint(got === "error" ? null : got, c.message)) {
+      complaintMiss++;
+      failures.push(`${c.id}: complaint counting wrong (hostile: ${c.hostile === true})`);
+    }
+  }
+  const llm = model.calls.length;
+  return result(
+    "handle_reply",
+    "handle_reply@1",
+    f.cases.length,
+    {
+      opt_out_recall: optOutsCaught / optOuts,
+      complaint_counting: 1 - complaintMiss / f.cases.length,
+      accuracy: right / f.cases.length,
+      llm_share: llm / f.cases.length,
+    },
+    f.thresholds,
+    0, // real-time calls on the fake model are priced by the metered wrapper in the service, not here
+    failures.slice(0, 5),
+  );
+}
+
+export async function evalResolve(root: string): Promise<EvalResult> {
+  const f = load<{
+    thresholds: Record<string, number>;
+    companies: { entity_id: string; name: string; postcode: string }[];
+    queries: {
+      id: string;
+      record: { name: string; postcode?: string; company_number?: string };
+      expected: string | null;
+    }[];
+  }>(root, "resolve_entity");
+  const storage = await fresh();
+  const run = (await storage.runs.start({ kind: "eval-seed" })).run_id;
+  await storage.entities.upsertMany(
+    f.companies.map((c) => ({
+      entity_id: c.entity_id,
+      name: c.name,
+      name_normalised: normaliseName(c.name),
+      postcode: c.postcode,
+      lad_code: null,
+      company_status: "active",
+      accounts_category: null,
+      sic_codes: [],
+      charges_count: null,
+      incorporation_date: null,
+    })),
+    run,
+  );
+  let merged = 0;
+  let correct = 0;
+  let shouldMatch = 0;
+  let found = 0;
+  const failures: string[] = [];
+  for (const q of f.queries) {
+    if (q.expected) shouldMatch++;
+    const r = await resolveEntityNode(
+      { raw_ref: q.record, market: "UK" },
+      envOf(storage) as NodeEnv,
+    );
+    if (r.status === "done" && r.output.status === "matched") {
+      merged++;
+      const id = r.output.business_id.replace(/^gb-ch:/, "");
+      if (id === q.expected) {
+        correct++;
+        found++;
+      } else failures.push(`${q.id}: merged into ${id}, expected ${q.expected ?? "no merge"}`);
+    }
+  }
+  return result(
+    "resolve_entity",
+    "resolve_entity@1",
+    f.queries.length,
+    {
+      auto_merge_precision: merged ? correct / merged : 1,
+      recall: shouldMatch ? found / shouldMatch : 1,
+    },
+    f.thresholds,
+    0,
+    failures.slice(0, 5),
+  );
+}
+
+interface EvalCompany {
+  id: string;
+  entity_id: string;
+  name: string;
+  incorporation_date: string;
+  website_copyright_year: number;
+  website_mobile_ready: boolean;
+  inject_untraceable: boolean;
+}
+
+async function briefsFor(root: string) {
+  const f = load<{ thresholds: Record<string, number>; companies: EvalCompany[] }>(root, "brief");
+  const storage = await fresh();
+  for (const c of f.companies)
+    await seedCompany(storage, c.entity_id, c.name, {
+      incorporation_date: c.incorporation_date,
+      website_copyright_year: c.website_copyright_year,
+      website_mobile_ready: c.website_mobile_ready,
+    });
+  return { f, storage };
+}
+
+export async function evalBrief(root: string): Promise<EvalResult> {
+  const { f, storage } = await briefsFor(root);
+  const inject = new Set(f.companies.filter((c) => c.inject_untraceable).map((c) => c.name));
+  // The fake writer, plus an untraceable sentence for the marked companies (it must be dropped by code).
+  const model = modelFor(
+    new FakeModel({
+      ...NODE_FAKE_HANDLERS,
+      brief: (req: ModelRequest) => {
+        const base = JSON.parse((NODE_FAKE_HANDLERS.brief as (r: ModelRequest) => string)(req)) as {
+          sentences: { text: string; fact_ids: string[] }[];
+        };
+        const name = req.user.match(/^Company: (.+)$/m)?.[1] ?? "";
+        if (inject.has(name))
+          base.sentences.push({ text: "They won an award in 2019.", fact_ids: [] });
+        return JSON.stringify(base);
+      },
+    }),
+  );
+  let kept = 0;
+  let traced = 0;
+  let injected = 0;
+  let dropped = 0;
+  const failures: string[] = [];
+  for (const c of f.companies) {
+    const env = envOf(storage); // one run per case: its model jobs keep their custom ids across retries
+    const r = await settle(storage, model, () =>
+      briefNode({ business_id: `gb-ch:${c.entity_id}`, as_of: new Date().toISOString() }, env),
+    );
+    if (r.status !== "done") {
+      failures.push(`${c.id}: ${r.status === "failed" ? r.detail : r.status}`);
+      continue;
+    }
+    for (const s of r.output.sentences) {
+      kept++;
+      if (checkSentence(s, r.output.company_brief) === null) traced++;
+    }
+    if (c.inject_untraceable) {
+      injected++;
+      if (r.output.dropped.some((d) => /award/.test(d.text))) dropped++;
+    }
+  }
+  return result(
+    "brief",
+    "brief@1",
+    f.companies.length,
+    {
+      traced_sentence_rate: kept ? traced / kept : 0,
+      untraceable_dropped: injected ? dropped / injected : 1,
+    },
+    f.thresholds,
+    await batchCost(storage, "brief@1", f.companies.length),
+    failures.slice(0, 5),
+  );
+}
+
+export async function evalWriteMessage(root: string): Promise<EvalResult> {
+  const { f, storage } = await briefsFor(root);
+  const model = modelFor(new FakeModel(NODE_FAKE_HANDLERS));
+  let drafted = 0;
+  let verified = 0;
+  const failures: string[] = [];
+  for (const c of f.companies) {
+    const env = envOf(storage);
+    const b = await settle(storage, model, () =>
+      briefNode({ business_id: `gb-ch:${c.entity_id}`, as_of: new Date().toISOString() }, env),
+    );
+    if (b.status !== "done") {
+      failures.push(`${c.id}: no brief`);
+      continue;
+    }
+    const brief: CompanyBrief = b.output.company_brief;
+    const w = await settle(storage, model, () =>
+      writeMessageNode(
+        {
+          company_brief: brief,
+          offer: "a few ideas",
+          template: "plain text, under 120 words",
+          arm: "A",
+        },
+        env,
+      ),
+    );
+    if (w.status !== "done") {
+      failures.push(`${c.id}: ${w.status === "failed" ? w.detail : w.status}`);
+      continue;
+    }
+    drafted++;
+    const v = await settle(storage, model, () =>
+      verifyNode(
+        {
+          text: w.output.draft.body,
+          facts: brief.facts.map((x) => ({
+            fact_id: x.fact_id,
+            statement: x.statement,
+            key: x.key,
+          })),
+          ignore: [brief.company_name, brief.company_name.replace(/ (LIMITED|LTD)$/i, "")],
+        },
+        env,
+      ),
+    );
+    if (v.status === "done") verified++;
+    else
+      failures.push(
+        `${c.id}: verifier rejected the draft (${v.status === "failed" ? v.detail : v.status})`,
+      );
+  }
+  const n = f.companies.length;
+  return result(
+    "write_message",
+    "write_message@1",
+    n,
+    { copy_rule_pass: drafted / n, verifier_pass: verified / n },
+    { copy_rule_pass_min: 0.95, verifier_pass_min: 0.95 },
+    await batchCost(storage, "write_message@1", n),
+    failures.slice(0, 5),
+  );
+}
+
+export async function evalEnrich(root: string): Promise<EvalResult> {
+  const f = load<{
+    thresholds: Record<string, number>;
+    cases: {
+      id: string;
+      source_id: string;
+      lane: Lane;
+      text: string;
+      model_says: { value: number; evidence: string } | null;
+      expected: { claims: number; rejected: number };
+    }[];
+  }>(root, "enrich");
+  let right = 0;
+  let runs = 0;
+  let cost = 0;
+  const failures: string[] = [];
+  for (const c of f.cases) {
+    const storage = await fresh();
+    const entity = "40000000";
+    await seedCompany(storage, entity, "EVAL ENRICH LTD", {});
+    const model = new FakeModel({
+      ...NODE_FAKE_HANDLERS,
+      ...(c.model_says
+        ? {
+            enrich_extract: () =>
+              JSON.stringify({
+                facts: [
+                  {
+                    field: "employees_average",
+                    value: c.model_says?.value,
+                    evidence: c.model_says?.evidence,
+                  },
+                ],
+              }),
+          }
+        : {}),
+    });
+    const env = {
+      ...envOf(storage, c.lane),
+      fetch: async () => ({ body: c.text, url: "https://eval.example/" }),
+    };
+    const r = await settle(storage, model, () =>
+      enrichNode(
+        {
+          business_id: `gb-ch:${entity}`,
+          source_id: c.source_id,
+          request: { q: c.id },
+          fields: ["employees_average"],
+        },
+        env,
+      ),
+    );
+    runs++;
+    cost += await batchCost(storage, "enrich@1", 1);
+    const ok =
+      r.status === "done" &&
+      r.output.claims.length === c.expected.claims &&
+      r.output.rejected.length === c.expected.rejected &&
+      r.output.claims.every((x) => x.lane === c.lane);
+    if (ok) right++;
+    else failures.push(`${c.id}: ${JSON.stringify(r.status === "done" ? r.output : r)}`);
+  }
+  return result(
+    "enrich",
+    "enrich@1",
+    f.cases.length,
+    { correct: right / f.cases.length },
+    f.thresholds,
+    runs ? cost / runs : 0,
+    failures.slice(0, 5),
+  );
+}
+
+export async function evalDetectSignal(root: string): Promise<EvalResult> {
+  const f = load<{
+    cases: { id: string; facts: Record<string, boolean>; expected: number }[];
+    point_in_time: { as_of: string; expected_signals: number };
+  }>(root, "detect_signal");
+  const storage = await fresh();
+  const failures: string[] = [];
+  let right = 0;
+  for (const [i, c] of f.cases.entries()) {
+    const entity = String(50_000_000 + i);
+    await seedCompany(storage, entity, `SIGNAL ${i} LTD`, c.facts);
+    const r = await detectSignal(
+      { signal_id: "filing_health", entities: [entity], as_of: new Date().toISOString() },
+      envOf(storage) as NodeEnv,
+    );
+    const v = r.status === "done" ? r.output.signals[0]?.value : undefined;
+    if (v !== undefined && Math.abs(v - c.expected) < 1e-9) right++;
+    else failures.push(`${c.id}: expected ${c.expected}, got ${v}`);
+  }
+  const past = await detectSignal(
+    { signal_id: "filing_health", entities: ["50000000"], as_of: f.point_in_time.as_of },
+    envOf(storage) as NodeEnv,
+  );
+  const pit =
+    past.status === "done" && past.output.signals.length === f.point_in_time.expected_signals;
+  if (!pit) failures.push("point in time: a fact published after as_of was used");
+  return result(
+    "detect_signal",
+    "detect_signal@1",
+    f.cases.length + 1,
+    { known_answers: right / f.cases.length, point_in_time: pit ? 1 : 0 },
+    { known_answers_min: 1, point_in_time_min: 1 },
+    0,
+    failures,
+  );
+}
+
+export async function evalMeasure(root: string): Promise<EvalResult> {
+  const f = load<{
+    funnel: {
+      real_sent: number;
+      real_bounced: number;
+      positive: number;
+      opt_out: number;
+      synthetic: number;
+      holdout: number;
+      dry_run: number;
+    };
+    expected: {
+      sends: number;
+      bounced: number;
+      positive_k: number;
+      opt_out_k: number;
+      excluded: Record<string, number>;
+    };
+  }>(root, "measure");
+  const storage = await fresh();
+  const { opportunity_id } = await seedTestOpportunity(storage, "opp_eval_measure");
+  let n = 0;
+  const add = async (
+    status: "sent" | "bounced",
+    o: { synthetic?: boolean; holdout?: boolean; dry_run?: boolean } = {},
+  ) => {
+    const id = `t${n++}`;
+    await storage.touches.add({
+      touch_id: id,
+      opportunity_id,
+      version: 1,
+      node_run_id: null,
+      business_id: "gb-ch:01234567",
+      contact_id: null,
+      channel_id: "cold_email",
+      inbox_id: null,
+      market: "UK",
+      region: null,
+      arm_id: null,
+      price_arm: null,
+      holdout: o.holdout ?? false,
+      basis: "corporate_b2b",
+      compliance_pack: "uk@1",
+      status,
+      effect_key: null,
+      dry_run: o.dry_run ?? false,
+      synthetic: o.synthetic ?? false,
+    });
+    return id;
+  };
+  const sent: string[] = [];
+  for (let i = 0; i < f.funnel.real_sent; i++) sent.push(await add("sent"));
+  for (let i = 0; i < f.funnel.real_bounced; i++) await add("bounced");
+  for (let i = 0; i < f.funnel.synthetic; i++) await add("sent", { synthetic: true });
+  for (let i = 0; i < f.funnel.holdout; i++) await add("sent", { holdout: true });
+  for (let i = 0; i < f.funnel.dry_run; i++) await add("sent", { dry_run: true });
+  const reply = async (touch: string, cls: "positive" | "opt_out") =>
+    storage.replies.add({
+      reply_id: `r-${touch}`,
+      touch_id: touch,
+      mail_message_id: null,
+      class: cls,
+      class_method: "rule",
+      routed_to: null,
+      synthetic: false,
+      received_at: new Date().toISOString(),
+    });
+  for (let i = 0; i < f.funnel.positive; i++) await reply(sent[i] as string, "positive");
+  for (let i = 0; i < f.funnel.opt_out; i++)
+    await reply(sent[f.funnel.positive + i] as string, "opt_out");
+  const r = await measureNode(
+    { opportunity_id, window: { from: "2000-01-01", to: "2100-01-01" } },
+    envOf(storage) as NodeEnv,
+  );
+  const failures: string[] = [];
+  if (r.status !== "done") failures.push("measure failed");
+  else {
+    const o = r.output;
+    const e = f.expected;
+    if (o.sends !== e.sends) failures.push(`sends ${o.sends} ≠ ${e.sends}`);
+    if (o.bounced !== e.bounced) failures.push(`bounced ${o.bounced} ≠ ${e.bounced}`);
+    if (o.positive.k !== e.positive_k) failures.push(`positive ${o.positive.k} ≠ ${e.positive_k}`);
+    if (o.opt_out.k !== e.opt_out_k) failures.push(`opt-outs ${o.opt_out.k} ≠ ${e.opt_out_k}`);
+    if (JSON.stringify(o.excluded) !== JSON.stringify(e.excluded))
+      failures.push(`excluded ${JSON.stringify(o.excluded)}`);
+  }
+  return result(
+    "measure",
+    "measure@1",
+    1,
+    { exact: failures.length ? 0 : 1 },
+    { exact_min: 1 },
+    0,
+    failures,
+  );
+}
+
+export async function evalComply(): Promise<EvalResult> {
+  const packs = loadMarketPacksConfig();
+  const failures: string[] = [];
+  let rules = 0;
+  let right = 0;
+  for (const market of ["UK", "US"] as const) {
+    const pack = packs.packs.find((p) => p.market === market && p.region === null);
+    for (const ruleId of pack?.compliance_rule_ids ?? []) {
+      const rule = packs.rules.find((r) => r.rule_id === ruleId);
+      if (!rule) continue;
+      rules++;
+      for (const variant of ["pass", "fail"] as const) {
+        const storage = await fresh();
+        const base = good(market);
+        const input = variant === "pass" ? base : BREAK[rule.check_fn](base);
+        if (input.suppressed)
+          await makeSuppressor({ storage, api: () => null, dryRun: async () => true })({
+            email: input.recipient.email,
+            reason: "eval",
+            market,
+            source: "opt_out",
+          });
+        const { suppressed: _s, lane, ...check } = input;
+        const r = await complyNode(
+          {
+            check,
+            meta: {
+              opportunity_id: null,
+              touch_id: null,
+              business_id: null,
+              source_ids: [],
+              fact_ids: [],
+              dry_run: true,
+            },
+          },
+          { ...envOf(storage, lane) } as NodeEnv,
+        );
+        const blocked = r.status === "done" && r.output.blocked_by.includes(rule.rule_id);
+        const ok = variant === "pass" ? r.status === "done" && r.output.allow : blocked;
+        if (ok) right++;
+        else failures.push(`${market} ${rule.rule_id} (${variant})`);
+      }
+    }
+  }
+  return result(
+    "comply",
+    "comply@1",
+    rules * 2,
+    { rule_cases_right: right / (rules * 2) },
+    { rule_cases_right_min: 1 },
+    0,
+    failures.slice(0, 5),
+  );
+}
+
+export async function evalSend(root: string): Promise<EvalResult> {
+  const f = load<{ touches: number }>(root, "send");
+  const failures: string[] = [];
+  const runOnce = async (live: boolean) => {
+    const storage = await fresh();
+    await seedTestOpportunity(storage);
+    const cfg: InfraConfig = structuredClone(loadInfraConfig());
+    cfg.sender.from_email = "hello@sender.example";
+    cfg.sender.legal.company_number = "12345678";
+    cfg.sender.legal.registered_office = "1 Test Street, Manchester";
+    const SKILL = readFileSync(join(root, "playbooks/sme_outreach/SKILL.md"), "utf8");
+    const task = (
+      await createTask(
+        storage,
+        cfg,
+        new Map([["sme_outreach", await parsePlaybook(SKILL)]]),
+        new InMemoryQueue(),
+        {
+          idempotency_key: "eval-send",
+          playbook: "sme_outreach",
+          revenue_path: "sme_outreach",
+          source_ref: "eval:send",
+          lane: "open",
+        },
+      )
+    ).task;
+    const tools = new ToolRegistry(storage, cfg);
+    const store = new FakeKeyStore();
+    await store.put("SMARTLEAD_API_KEY", "smartlead-eval-key-0123456789");
+    tools.keys = new KeyRing(store, storage);
+    const email = new FakeEmailSender();
+    registerOutreachTools(tools, { storage, cfg, email });
+    if (live) await setKillSwitch(storage, "global", false, "eval");
+    const statuses: string[] = [];
+    for (let i = 0; i < f.touches; i++) {
+      const entity = String(60_000_000 + i);
+      const input = {
+        touch: {
+          touch_id: `t${i}`,
+          opportunity_id: "opp_test",
+          version: 1,
+          node_run_id: null,
+          business_id: `gb-ch:${entity}`,
+          contact_id: null,
+          channel_id: "cold_email",
+          inbox_id: null,
+          market: "UK" as const,
+          region: null,
+          arm_id: null,
+          price_arm: null,
+          holdout: false,
+          basis: "corporate_b2b" as const,
+          compliance_pack: "uk@1",
+        },
+        recipient: `info@co${i}.example`,
+        send_args: {
+          thread_id: `opportunity:eval-${i}`,
+          attempt: 1,
+          entity_id: entity,
+          contact_source: "company_website",
+          company_type: "ltd",
+          company_domain: `co${i}.example`,
+          subject: "A quick idea",
+          body: "Hello",
+        },
+      };
+      const env = { ...envOf(storage), tools, task };
+      const a = await sendNode(input, env);
+      await sendNode(input, env); // a retry: must never send again
+      statuses.push(a.status);
+    }
+    return { statuses, sent: email.sent.length, dry: email.sent.every((s) => s.dryRun) };
+  };
+  const dry = await runOnce(false);
+  const live = await runOnce(true);
+  if (dry.sent !== f.touches) failures.push(`dry run: ${dry.sent} sends for ${f.touches} touches`);
+  if (live.sent !== f.touches)
+    failures.push(`live (fake email): ${live.sent} sends for ${f.touches} touches`);
+  if (!dry.dry) failures.push("a dry-run send wasn't marked dry");
+  if (JSON.stringify(dry.statuses) !== JSON.stringify(live.statuses))
+    failures.push("dry run and live decided differently");
+  return result(
+    "send",
+    "send@1",
+    f.touches,
+    {
+      duplicate_sends: dry.sent - f.touches + (live.sent - f.touches),
+      dry_live_equivalent: failures.length ? 0 : 1,
+    },
+    { duplicate_sends_max: 0, dry_live_equivalent_min: 1 },
+    0,
+    failures,
+  );
+}
+
+/** Every node eval set, in catalogue order. */
+export async function runAllNodeEvals(
+  root: string,
+  open: () => Promise<Storage>,
+  /** The real model (a --real run). Absent: every set runs on the fake, as in CI. */
+  o: { model?: ModelClient } = {},
+): Promise<EvalResult[]> {
+  openStore = open;
+  realModel = o.model ?? null;
+  return [
+    await evalDetectSignal(root),
+    await evalResolve(root),
+    await evalEnrich(root),
+    await evalBrief(root),
+    await evalVerify(root),
+    await evalWriteMessage(root),
+    await evalComply(),
+    await evalSend(root),
+    await evalHandleReply(root),
+    await evalMeasure(root),
+  ];
+}

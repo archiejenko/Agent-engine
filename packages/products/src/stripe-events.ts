@@ -1,5 +1,6 @@
 import type { InfraConfig, ProductsConfig } from "@ae/config";
 import { createTask, type LoadedPlaybook } from "@ae/infra";
+import { recordPayment } from "@ae/opportunity";
 import type { CheckoutCompleted, QueueBus } from "@ae/ports";
 import type { Storage } from "@ae/storage";
 
@@ -16,15 +17,26 @@ export async function handleCheckoutCompleted(
   ev: CheckoutCompleted,
 ) {
   const product = ev.metadata.product;
-  const firstTime = await storage.ledger.record({
-    rail: "stripe",
-    reference: ev.session_id,
-    payer: ev.customer_email,
-    amount_gbp: ev.amount_gbp,
-    currency_amount: `${ev.amount_gbp.toFixed(2)} GBP`,
-    dry_run: ev.session_id.startsWith("cs_test_"),
-    task_id: null,
-  });
+  // Recorded as a sale too. These products name no buyer business (a report's company number is the
+  // company being checked, not the buyer), so the sale stays unlinked unless the checkout carried a touch.
+  const firstTime = await recordPayment(
+    storage,
+    {
+      rail: "stripe",
+      reference: ev.session_id,
+      payer: ev.customer_email,
+      amount_gbp: ev.amount_gbp,
+      currency_amount: `${ev.amount_gbp.toFixed(2)} GBP`,
+      dry_run: ev.session_id.startsWith("cs_test_"),
+      task_id: null,
+    },
+    {
+      entity_id: null,
+      touch_id: ev.metadata.touch_id ?? null,
+      synthetic: false,
+      at: new Date().toISOString(),
+    },
+  );
   if (product === "human_report") {
     const n = (ev.metadata.company_number ?? "").toUpperCase();
     if (!/^[A-Z0-9]{8}$/.test(n) || !ev.customer_email)

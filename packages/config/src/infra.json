@@ -36,7 +36,7 @@
     "company": "EJTECH Ltd",
     "address": "Manchester, UK",
     "from_email": "archie@example.invalid",
-    "opt_out_text": "If you'd rather not hear from me again, just reply 'no thanks' and I won't contact you again.",
+    "opt_out_text": "If you'd rather not hear from me again, just reply 'stop' or 'no thanks' and I won't contact you again.",
     "letter_opt_out_text": "Don't want letters from me? Email {email} quoting {code}, or visit {url}",
     "legal": {
       "registered_name": "EJTECH Ltd",

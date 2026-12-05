@@ -177,8 +177,15 @@ export async function compile(
       case "subgraph": {
         const [name, v] = n.ref.split("@");
         const pb = lib.subgraphs.find((p) => p.name === name && p.version === Number(v));
-        if (!pb) err("references", n.id, `no promoted playbook ${n.ref}`);
-        else i.tools = (pb.steps ?? []).flatMap((s) => ("tools" in s ? s.tools : []));
+        // v4 core nodes (Phase 3) are subgraph refs too: they must be catalogued AND have an eval set.
+        const node = lib.nodes?.find((x) => x.ref === n.ref);
+        if (pb) i.tools = (pb.steps ?? []).flatMap((s) => ("tools" in s ? s.tools : []));
+        else if (node) {
+          if (!node.eval_set) err("references", n.id, `node ${n.ref} has no eval set`);
+          i.cost = Math.max(i.cost, node.expected_cost_gbp);
+          // The send node's only tool is send_email: the lane and role rules check it like any tool.
+          if (node.external) i.tools = ["send_email"];
+        } else err("references", n.id, `no promoted playbook or core node ${n.ref}`);
         break;
       }
       case "approval": {
@@ -481,15 +488,21 @@ export async function compile(
   }
 
   // ---- 8 checker before outbound: content written by a writer is checked before it's sent.
-  const contentKeys = new Set(
-    spec.nodes.filter((n) => n.kind === "role" && n.ref === "writer").flatMap((n) => n.writes),
-  );
+  // v4 Phase 4: the core nodes that write copy (brief, write_message) are writers, and verify@* is a
+  // checker, exactly like the writer and checker roles.
+  const isWriter = (n: GraphNode) =>
+    (n.kind === "role" && n.ref === "writer") ||
+    (n.kind === "subgraph" && /^(write_message|brief)@\d+$/.test(n.ref));
+  const isChecker = (n: GraphNode) =>
+    (n.kind === "role" && n.ref === "checker") ||
+    (n.kind === "subgraph" && /^verify@\d+$/.test(n.ref));
+  const contentKeys = new Set(spec.nodes.filter(isWriter).flatMap((n) => n.writes));
   const checkedIn = new Map<string, Set<string>>();
   const checkedOut = (id: string) => {
     const n = byId.get(id) as GraphNode;
     const s = new Set(checkedIn.get(id));
     if (n.kind !== "approval") for (const w of n.writes) s.delete(w);
-    if (n.kind === "role" && n.ref === "checker") for (const r of n.reads) s.add(r);
+    if (isChecker(n)) for (const r of n.reads) s.add(r);
     return s;
   };
   for (const id of order) {

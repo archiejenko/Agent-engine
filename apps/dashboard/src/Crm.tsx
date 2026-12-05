@@ -5,6 +5,7 @@ import { Facts } from "./Facts.tsx";
 import { EmptyRow, label } from "./format.tsx";
 import { Golden } from "./Golden.tsx";
 import { PagePanels } from "./pagePanels.tsx";
+import { SalesLinks } from "./Sales.tsx";
 
 const STAGES = [
   "new",
@@ -222,6 +223,7 @@ function CompanyView({ id }: { id: string }) {
               ))}
             </>
           )}
+          <SalesLinks entity={id} />
           <h3>Work</h3>
           <table>
             <tbody>

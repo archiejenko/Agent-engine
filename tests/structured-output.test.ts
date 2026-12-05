@@ -2,6 +2,13 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { loadFieldRegistry } from "@ae/config";
 import { IDEA_ANSWER_SCHEMA } from "@ae/infra";
+import {
+  ADJUDICATE_PROMPT,
+  BRIEF_PROMPT,
+  EXTRACT_PROMPT,
+  REPLY_PROMPT,
+  VERIFY_PROMPT,
+} from "@ae/nodes";
 import { structuredOutputProblems } from "@ae/ports";
 import { buildExtractSchema, WEBSITE_EXTRACT } from "@ae/verification";
 import { describe, expect, it } from "vitest";
@@ -16,6 +23,12 @@ import { describe, expect, it } from "vitest";
 const SENT_SCHEMAS: Record<string, unknown> = {
   "WEBSITE_EXTRACT.schema": WEBSITE_EXTRACT.schema,
   IDEA_ANSWER_SCHEMA: IDEA_ANSWER_SCHEMA,
+  // v4 Phase 3 core nodes
+  "BRIEF_PROMPT.schema": BRIEF_PROMPT.schema,
+  "VERIFY_PROMPT.schema": VERIFY_PROMPT.schema,
+  "REPLY_PROMPT.schema": REPLY_PROMPT.schema,
+  "ADJUDICATE_PROMPT.schema": ADJUDICATE_PROMPT.schema,
+  "EXTRACT_PROMPT.schema": EXTRACT_PROMPT.schema,
 };
 
 const ROOT = join(import.meta.dirname, "..");

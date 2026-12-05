@@ -73,6 +73,19 @@ const domainOf = (e: string) => lc(e.split("@")[1] ?? "");
 const words = (p: Record<string, unknown>, k: string) => (p[k] as string[] | undefined) ?? [];
 const includesAny = (text: string, list: string[]) => list.some((w) => lc(text).includes(lc(w)));
 
+/**
+ * Straight and curly, single and double quote marks (and the low/reversed forms) all become `"`, so
+ * `reply 'stop'`, `reply “stop”` and `reply "stop"` match the same pattern. Used where a rule's params
+ * set `normalise_quotes: true` (uk.opt_out v2, approved by Archie 2026-12-04); applied to both the text
+ * and the patterns.
+ */
+const QUOTES = /['"\u2018\u2019\u201A\u201B\u201C\u201D\u201E\u201F]/g;
+export const normaliseQuotes = (s: string) => s.replace(QUOTES, '"');
+const matchText = (text: string, p: Record<string, unknown>) =>
+  p.normalise_quotes === true ? normaliseQuotes(text) : text;
+const matchWords = (p: Record<string, unknown>, k: string) =>
+  p.normalise_quotes === true ? words(p, k).map(normaliseQuotes) : words(p, k);
+
 /** Each check returns null when it passes, or the reason it blocks. */
 export const CHECKS: Record<CheckFn, Check> = {
   suppression_clear: (i) => (i.suppressed ? "recipient is on the suppression list" : null),
@@ -91,7 +104,9 @@ export const CHECKS: Record<CheckFn, Check> = {
       ? "poses as something other than a commercial approach"
       : null,
   opt_out_present: (i, p) =>
-    includesAny(i.message.body, words(p, "patterns")) ? null : "no way to opt out",
+    includesAny(matchText(i.message.body, p), matchWords(p, "patterns"))
+      ? null
+      : "no way to opt out",
   uk_recipient_type_known: (i) =>
     i.recipient.recipient_type === "unknown" ? "recipient type unknown" : null,
   uk_corporate_subscriber_only: (i) =>

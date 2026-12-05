@@ -193,6 +193,27 @@
       "terms_checked_at": null,
       "connected_by_default": false,
       "notes": "Phase 6. Archie's rule (2026-11-27): store place_id only; re-fetch every other field on demand. Price and the exact caching terms are to be checked before connecting (the policy pages couldn't be read from the build session)."
+    },
+    {
+      "source_id": "exa",
+      "name": "Exa web search",
+      "market": "UK",
+      "region": null,
+      "kind": "vendor",
+      "tier": 3,
+      "lane": "paid_own_use",
+      "retention": "full",
+      "cost_model": {
+        "kind": "per_call",
+        "gbp": 0.0055,
+        "assumed": false
+      },
+      "freshness_target_h": 168,
+      "reliability": null,
+      "terms_url": "https://exa.ai/assets/Exa_Labs_Terms_of_Service.pdf",
+      "terms_checked_at": null,
+      "connected_by_default": false,
+      "notes": "Integrations I2. Pages found by a paid search vendor: paid_own_use (feeds our own outreach, never an x402 response or a customer report). Market is nominal: Exa searches the whole web. Price: $7 per 1,000 searches (pricing page read 2026-12-01). The registry meters the cost per call; the source registry caches and drift-checks. Terms URL to confirm before it connects."
     }
   ]
 }

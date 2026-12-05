@@ -156,8 +156,59 @@ Live run
 ## Stage 6 — Email and letters (first cash)
 
 Keys and accounts
-- [ ] A sending domain you own (e.g. mail.ejtech.co.uk) with SPF, DKIM and DMARC
-- [ ] Email provider account + API key (e.g. Postmark, SES, Resend) → runner secret. Needs a real `EmailSender` adapter (about an hour)
+- [ ] **Start now, ahead of the v4 Phase 3 code (Archie, 2026-12-01; warm-up takes 4–6 weeks):**
+  1. Buy the sending domains (PLAN.md §9: 2 UK lookalikes now, the 3 US `.com`s before Phase 6; never the
+     main or claim-sites domain) and set SPF, DKIM and DMARC (`p=none` first).
+  2. Take a **Smartlead plan that includes API access** (the email provider: decision 2 of
+     `brain/build-reports/integrations-plan.md`).
+  3. Create the inboxes (2 per domain) and add each one to Smartlead as an email account.
+  4. **Turn on Smartlead warm-up for every inbox.** This replaces the manual warm-up schedule in
+     PLAN.md §9 step 4. The engine's own limits (`guardrails.json`: start 10/day, double weekly while
+     healthy, cap 40) stay the hard cap, and it sends no more than the lower of the two.
+  5. In Smartlead, set **open tracking and click tracking off** (PECR); the engine refuses any campaign
+     with either on.
+  6. Don't send anything from Smartlead by hand to prospects: every touch goes through the engine.
+  7. **Google Postmaster Tools on every sending domain** (Archie, 2026-12-02): add and verify each domain
+     at postmaster.google.com (a DNS TXT record). Smartlead sends no spam-complaint event, so every week the
+     engine opens one card per sending domain asking for its Postmaster spam rate. **0.1% or more pauses
+     that domain's inboxes**, and so does leaving the card unanswered. "No data yet" is normal until a
+     domain sends enough to Gmail.
+  8. **Link each inbox to its Smartlead account** (v4 Phase 4, addition 5): Controls → Inboxes → add the
+     inbox (address, market, warm-up start) → "Show Smartlead accounts" → pick the account with the same
+     address. An unlinked inbox sends nothing; each inbox's limit is the lower of ours and Smartlead's.
+  9. **Run the node evals on the real model** (addition 4; a hard precondition of the first live send):
+     `pnpm eval:nodes --real` prints the cost estimate (about 295 calls, about £4); then
+     `pnpm eval:nodes --real --yes` with `ANTHROPIC_API_KEY` in `.dev.vars`. Commit the files it writes
+     (`evals/real-model.json`, `docs/gates/v4-real-evals.md`) and deploy: the Worker refuses every live
+     send until each eval set has a real-model pass at its current hash.
+  10. **Opportunity #1** (v4 Phase 4): set both monthly price arms (P1, P2) and the setup fee in
+      `packages/config/src/opportunity-1.json` (they're `null` now, which blocks `distribute` only), then
+      sign it on its one card (Needs you → "Sign opportunity…"). A changed config is a new version and a
+      new card.
+  11. ~~**The email footer's opt-out wording**~~ **Settled 2026-12-04 (Archie):** the footer and
+      Smartlead's `unsubscribe_text` now say "…just reply 'stop' or 'no thanks' and I won't contact you
+      again." The UK pack's opt-out rule (`uk.opt_out` v2) treats straight and curly, single and double
+      quotes as the same (`packages/nodes/src/__tests__/footer.test.ts`). **Copy the new text into
+      Smartlead's unsubscribe setting** if you set it up before this change.
+  12. **Sales linked to the opportunity** (Archie's hard precondition, built in Phase 4c): no
+      opportunity can enter `distribute` until a Stripe **test** payment has come through its own
+      checkout link (the wire test). Do it once per config version, after Stage 6b and after setting the
+      prices: `docs/runbooks/sales-link.md`. The smoke test isn't affected.
+  13. **Send the first 50 through the compiled graph** (v4 Phase 4b, your option a):
+      - read `packages/config/src/offer-copy.json` (what the writer is told about the offer; marked
+        assumed until you've read it) and change it if you want, then deploy;
+      - in `apps/api/wrangler.jsonc` → `vars`, set `GRAPH_ENGINE_ENABLED` and
+        `OPPORTUNITY_GRAPH_ENABLED` to `"1"`, then deploy;
+      - approved email leads then become touches of opportunity #1. Each waits on Needs you as an
+        **"Email draft" card** showing the exact email (footer included), the recipient and the
+        compliance result. Approve, edit or reject each one. Nothing is sent without your approval on its
+        card; an unanswered card rejects itself after 6 days.
+      - Turning `OPPORTUNITY_GRAPH_ENABLED` back to empty returns new leads to the hand-built path; runs
+        already started finish on the graph.
+- [ ] A sending domain you own (e.g. mail.ejtech.co.uk) with SPF, DKIM and DMARC (covered by the item above)
+- [ ] Email provider account + API key: **Smartlead** → `SMARTLEAD_API_KEY` in Controls → Keys, and the
+  webhook signing secret → `SMARTLEAD_WEBHOOK_SECRET`. The real `EmailSender` adapter is integrations
+  phase I3, built inside v4 Phase 3
 - [ ] Inbox access for replies (provider inbound webhook or IMAP) → needs a real `Inbox` adapter
 - [ ] Your real sender details in `packages/config/src/infra.json` → `sender`: from address, company name, **postal address** (letters must identify you; it's printed on every letter)
 - [ ] **Trading disclosures** in `infra.json` → `sender.legal`: EJTECH's exact registered name, company number and registered office (currently placeholders `00000000` / "Registered office placeholder"). They print on every letter, email footer and demo page; real sends refuse to run and Letters says "Don't print yet" until they're set
@@ -170,9 +221,9 @@ Verify against current guidance
 - [ ] Letters: post isn't covered by PECR, but GDPR's right to object is; confirm the letter opt-out wording, and how you'll record "no more letters" (add the company to the suppression list as `entity:<company number>`)
 - [ ] Email provider API and inbound reply format for the real adapters
 
-- [ ] **Sending-domain warm-up**: a dedicated sending subdomain (never the claim-sites domain, D6); start
-  at ~10 emails/day for the first week, double weekly while bounces stay < 2% and complaints < 0.1%;
-  watch DMARC reports. The per-playbook spend tier (S0) and daily caps already keep volume low.
+- [ ] **Sending-domain warm-up**: now run by Smartlead's warm-up (see the first item in this stage); the
+  engine's schedule (start ~10/day, double weekly while bounces stay < 2% and complaints < 0.1%) stays
+  the hard cap. Watch DMARC reports. The per-playbook spend tier (S0) and daily caps already keep volume low.
 - [ ] Note that each outreach approval adds a **random holdout** (15%, same compliance checks, looks the
   same in Review): that's how Metrics can say whether ranking beats random. Rejecting holdout drafts is
   fine; it's reported separately.

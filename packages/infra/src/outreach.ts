@@ -4,6 +4,7 @@ import type { EffectRow, Storage, StoredTask } from "@ae/storage";
 import { contactBlock, recordContactBlocked } from "./contact.ts";
 import { recordOutcome } from "./ledger.ts";
 import { receiveEmail } from "./mailbox.ts";
+import type { SuppressFn } from "./suppress-port.ts";
 import type { ToolRegistry } from "./tools.ts";
 
 /**
@@ -72,16 +73,19 @@ export function registerOutreachTools(
     {
       name: "send_email",
       description: "Send an approved outreach email (operator only). Guardrails enforced in code.",
-      allowed_lanes: ["open"],
+      // Our own outreach, never a customer deliverable: data bought for our own use (paid_own_use, e.g.
+      // research found with Exa) may feed it (v4 decision 1, integrations I2 fix). Licensed data never
+      // can (the contract refuses external tools on that lane). Customer tools stay open-only.
+      allowed_lanes: ["open", "paid_own_use"],
       external: true,
       serves_customer: false,
       allowed_roles: ["operator"],
       rate_limit_per_min: 30,
       cost_gbp_per_call: 0,
       // The sending provider's key, injected by the registry on live sends only (v3 rule 20).
-      keys: ["EMAIL_API_KEY"],
+      keys: ["SMARTLEAD_API_KEY"],
     },
-    async (args, { task, dryRun, record }) => {
+    async (args, { task, dryRun, record, keys }) => {
       const a = args as SendArgs;
       const now = deps.now?.() ?? Date.now();
       const sender = deps.cfg.sender.from_email;
@@ -130,8 +134,11 @@ export function registerOutreachTools(
           body,
           task_id: task.task_id,
           headers: { "List-Unsubscribe": `<mailto:${sender}?subject=unsubscribe>` },
+          ref: `${a.thread_id}#${a.attempt}`,
+          business_id: `gb-ch:${a.entity_id}`,
         },
         dryRun,
+        keys,
       );
       // Everything that records the send goes in ONE batch with the effect's result and the cost
       // event (the registry runs it), or nothing is written: the effect then stays unknown and rule 17
@@ -255,6 +262,8 @@ export async function processInbox(
   cfg: InfraConfig,
   inbox: Inbox,
   since: string,
+  /** The one suppression function (pulls queued provider leads at once). Required: no silent default. */
+  suppress: SuppressFn,
   event = "positive_reply",
 ) {
   let replies = 0;
@@ -264,6 +273,8 @@ export async function processInbox(
     message: { id: string; from: string; subject: string; body: string; received_at: string };
     entity_id: string;
     thread_id: string;
+    /** The task that sent the email this answers (its opportunity touch, if any). */
+    task_id: string | null;
     synthetic: boolean;
   }[] = [];
   for (const m of await inbox.poll(since)) {
@@ -274,11 +285,13 @@ export async function processInbox(
     for (const code of `${m.subject}\n${m.body}`.toUpperCase().match(LETTER_CODE) ?? []) {
       const letter = await storage.letters.byOptOutCode(code);
       if (!letter) continue;
-      await storage.suppressions.add(
-        `entity:${letter.entity_id}`,
-        `letter opt-out by email (${code})`,
-      );
-      await storage.suppressions.add(m.from, `letter opt-out by email (${code})`);
+      await suppress({
+        email: m.from,
+        entity_id: letter.entity_id,
+        source: "opt_out",
+        reason: `letter opt-out by email (${code})`,
+        market: "UK",
+      });
       letterOptOut = true;
     }
     if (letterOptOut) {
@@ -294,7 +307,13 @@ export async function processInbox(
       ? original.thread_id.slice("opportunity:".length)
       : null;
     if (optOut) {
-      await storage.suppressions.add(m.from, "replied asking not to be contacted");
+      await suppress({
+        email: m.from,
+        entity_id: original.entity_id ?? null,
+        source: "opt_out",
+        reason: "replied asking not to be contacted",
+        market: "UK",
+      });
       optOuts++;
     }
     await storage.outcomes.add({
@@ -343,6 +362,7 @@ export async function processInbox(
         },
         entity_id: original.entity_id,
         thread_id: original.thread_id,
+        task_id: original.task_id ?? null,
         synthetic: original.task_id
           ? ((await storage.tasks.get(original.task_id))?.synthetic ?? false)
           : false,

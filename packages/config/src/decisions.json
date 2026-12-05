@@ -19,7 +19,17 @@
     "promotion": 168,
     "pool_topup": 24,
     "top_up_or_pause": 48,
-    "breaker": 72
+    "breaker": 72,
+    "schema_drift": 168,
+    "provider_pull_failed": 24,
+    "provider_campaign_unsafe": 24,
+    "postmaster_spam_rate": 72,
+    "v4_backfill": 168,
+    "opportunity_contract": 168,
+    "opportunity_draft": 144,
+    "budget_split": 72,
+    "autonomy_promotion": 168,
+    "sample_review": 168
   },
   "max_open_leads": 50,
   "digest_hour_utc": 6,

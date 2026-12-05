@@ -1,7 +1,9 @@
 import type { DecisionsConfig, InfraConfig } from "@ae/config";
 import type { DecisionOption, DecisionRow, Storage } from "@ae/storage";
 import { defaultContext, resolveConflict, type VerificationContext } from "@ae/verification";
+import { applyAllocationAnswer } from "./allocation.ts";
 import { promotePlaybook } from "./autonomy.ts";
+import { BACKFILL } from "./backfill.ts";
 import { type SpendTier, setSpendTier } from "./budget.ts";
 import { contactStatus } from "./contact.ts";
 import { K } from "./controls.ts";
@@ -12,12 +14,24 @@ import {
   applyIdeaOption,
   parseCardRef,
 } from "./idea-cards.ts";
+import { applyLadderAnswer } from "./ladder-job.ts";
 import { recordOutcome } from "./ledger.ts";
+import { isOfferReplyTask, OFFER_REPLY_OPTIONS } from "./offer-reply.ts";
+import { applyContractAnswer } from "./opportunity-contract.ts";
+import {
+  applyDraftCard,
+  DRAFT_CARD_TYPE,
+  DRAFT_OPTIONS,
+  draftCardContext,
+  isOpportunityDraftTask,
+} from "./opportunity-draft.ts";
 import { settleUnknownSend } from "./outreach.ts";
 import { applyGraphPlanOption, parsePlanRef } from "./plans.ts";
 import { decidePrintBatch } from "./playbooks/sme_letter.ts";
+import { applyPostmasterAnswer } from "./postmaster.ts";
 import { applyPromotionOption } from "./promotion.ts";
 import { runwayFigures } from "./runway.ts";
+import { applySampleAnswer } from "./spot-check.ts";
 import type { WorkflowPort } from "./workflow.ts";
 
 /**
@@ -44,6 +58,7 @@ export interface DecisionDeps {
     taskId: string,
     d: "approve" | "edit" | "reject",
     text: string | null,
+    o?: { defaulted?: boolean },
   ) => Promise<unknown>;
   workflows?: WorkflowPort;
   vctx?: VerificationContext;
@@ -120,6 +135,24 @@ export async function syncDecisions(d: DecisionDeps): Promise<number> {
       outputs?: { company_brief?: unknown };
     };
     const est = await estimatePaid(storage, cfg, t.playbook);
+    if (isOpportunityDraftTask(t)) {
+      // v4 Phase 4b: a compiled opportunity graph waiting at its approval node.
+      const ctx = draftCardContext(t, cfg);
+      await open({
+        type: DRAFT_CARD_TYPE,
+        source_ref: `task:${t.task_id}`,
+        summary: `${isOfferReplyTask(t) ? "Reply with checkout link" : "Email draft"} for ${ctx.entity_id ? await name(ctx.entity_id) : "a company"} (${ctx.opportunity?.opportunity_id ?? "opportunity"})`,
+        money_at_stake_gbp: Number((est.p_paid * fyv).toFixed(2)),
+        money_kind: "estimated",
+        options: isOfferReplyTask(t) ? OFFER_REPLY_OPTIONS : DRAFT_OPTIONS,
+        recommended: isOfferReplyTask(t) || ctx.comply?.allow ? "approve" : "reject",
+        safe_default: "reject",
+        deadline: deadline(d, DRAFT_CARD_TYPE),
+        context: ctx,
+        synthetic: t.synthetic,
+      });
+      continue;
+    }
     await open({
       type: "draft",
       source_ref: `task:${t.task_id}`,
@@ -782,6 +815,74 @@ async function apply(
       });
       return;
     }
+    case "breaker": {
+      // source_ref "breaker:<trip_id>". Only Archie's recorded "resume" resumes; a default stays paused.
+      if (option !== "resume" || o.defaulted || !o.approvalId) return;
+      const trip = await storage.guardrails.breakers.get(id);
+      if (trip?.status !== "open") return;
+      if (trip.opportunity_id || trip.source_id)
+        // Fail closed: an opportunity or source is resumed from its own screen, not from here.
+        throw new Error(
+          `resume ${trip.opportunity_id ? `opportunity ${trip.opportunity_id}` : `source ${trip.source_id}`} from its own screen; it stays paused`,
+        );
+      for (const i of await storage.guardrails.inboxes.list())
+        if (i.inbox_id === trip.inbox_id || (trip.domain && i.domain === trip.domain))
+          // The send path recomputes the day's limit from warm-up; a resumed inbox restarts under it.
+          await storage.guardrails.inboxes.setHealth(i.inbox_id, "ok", 0);
+      await storage.guardrails.breakers.resolve(id, (d.now?.() ?? new Date()).toISOString());
+      return;
+    }
+    // Acknowledge-only cards: the thing stays paused until it's fixed where it lives (rule 19).
+    case "provider_pull_failed":
+    case "provider_campaign_unsafe":
+    case "schema_drift":
+      return;
+    case "postmaster_spam_rate":
+      // source_ref "postmaster:<domain>:<week>". 0.1% or more, or no answer, pauses the domain's inboxes.
+      await applyPostmasterAnswer(storage, x, option, o.defaulted, d.now?.() ?? new Date());
+      return;
+    case "opportunity_draft":
+      // source_ref "task:<id>". The answer reaches the waiting graph run; defaulted sends nothing and
+      // is recorded as defaulted, not as Archie's rejection (rule 19).
+      await applyDraftCard(storage, id, option, {
+        defaulted: o.defaulted,
+        edited: o.payload.edited_text ?? null,
+        ...(d.decideTask ? { decideTask: d.decideTask } : {}),
+      });
+      return;
+    case "opportunity_contract":
+      // source_ref "opportunity:<id>@<v>:<hash>". Only Archie's recorded "sign" signs it (rule 19).
+      await applyContractAnswer(storage, x, option, {
+        approvalId: o.approvalId,
+        defaulted: o.defaulted,
+        now: d.now?.() ?? new Date(),
+      });
+      return;
+    case "v4_backfill":
+      // Only Archie's recorded "run" approves it; a defaulted card is "don't run" (rule 19).
+      if (option === "run" && !o.defaulted && o.approvalId)
+        await storage.controls.set(BACKFILL.approved, o.approvalId, o.by ?? "archie");
+      return;
+    case "budget_split":
+      // source_ref "allocation:<run id>". Only Archie's recorded "apply" changes the split (rule 19).
+      await applyAllocationAnswer(storage, x, option, {
+        defaulted: o.defaulted,
+        approvalId: o.approvalId,
+      });
+      return;
+    case "autonomy_promotion":
+      // source_ref "ladder:<opp>@<v>:<node>". V3 only with Archie's recorded approval (rule 14).
+      await applyLadderAnswer(storage, x, option, {
+        defaulted: o.defaulted,
+        approvalId: o.approvalId,
+        now: d.now?.() ?? new Date(),
+      });
+      return;
+    case "sample_review":
+      // source_ref "spot:<task id>". Record-only: the ladder reads the answer on its next tick; a failed
+      // sample raises an alert at once. A defaulted card is not a review (rule 19).
+      await applySampleAnswer(storage, x, option, { defaulted: o.defaulted });
+      return;
     case "top_up_or_pause":
       // Pausing is the safe default: no new work starts, so nothing more is spent (rule 19).
       if (option === "pause")

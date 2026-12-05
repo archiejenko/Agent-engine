@@ -75,6 +75,9 @@ const NOT_APPROVALS = new Set([
   // Opens a decision for something Archie starts himself; it approves nothing. The choice is then
   // recorded by /api/decisions/:id/decide (apps/dashboard/src/decide.ts).
   "/api/decisions/request",
+  // Makes a checkout link for one sent email (v4 Phase 4c). It spends and sends nothing: Archie sends
+  // the link himself, and the buyer's payment goes through Stripe. Not a decision on anything.
+  "/api/sales/offer-links",
 ]);
 describe("one decisions path (rule 18)", () => {
   const writes = sourceFiles(DASH).flatMap((f) =>

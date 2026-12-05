@@ -105,6 +105,17 @@
     // "1" (with the ANTHROPIC_API_KEY secret) switches the runtime from the fake model to Claude.
     "MODEL_LIVE": "",
     // "1" runs sme_outreach on the graph runtime (GraphRunWorkflow); empty keeps the old runner.
-    "GRAPH_ENGINE_ENABLED": ""
-  }
+    "GRAPH_ENGINE_ENABLED": "",
+    // "1" (with GRAPH_ENGINE_ENABLED) sends email outreach through the signed opportunity's compiled
+    // graph (v4 Phase 4b); empty keeps the hand-built sme_outreach path.
+    "OPPORTUNITY_GRAPH_ENABLED": "",
+    // The public host for checkout pages, e.g. "https://sites.ejtech.co.uk" (live-cutover Stage 6b).
+    // Claim pages answer only there; empty = they answer nowhere. Add the same host to "routes" as a
+    // Custom Domain and give it an Access app with the action Bypass: `pnpm cf:deploy` checks both.
+    "PUBLIC_BASE_URL": ""
+  },
+  // Public checkout pages: requests per visitor IP (must match sales-link.json public_rate_limit).
+  "ratelimits": [
+    { "name": "CLAIM_RATE_LIMIT", "namespace_id": "4001", "simple": { "limit": 20, "period": 60 } }
+  ]
 }

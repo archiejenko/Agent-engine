@@ -14,6 +14,7 @@ import {
   DecisionError,
   decideSource,
   entityOfRef,
+  externalActionsAllowed,
   feedIsStale,
   K,
   lastOutreachTask,
@@ -31,7 +32,9 @@ import {
   type WorkflowPort,
   weekStart,
 } from "@ae/infra";
+import { handleSmartleadWebhook, makeSuppressor } from "@ae/nodes";
 import { reviewQueue } from "@ae/opportunity";
+import type { SmartleadApi } from "@ae/ports";
 import {
   FakeKeyStore,
   InMemoryQueue,
@@ -56,8 +59,10 @@ import { BRAIN_NOTES } from "./brain.generated.ts";
 import { CACHED_ROUTES, type CacheStore, cacheMiddleware } from "./cache.ts";
 import { claimWebhook, mountClaims } from "./claim-route.ts";
 import { type AskQuestion, mountIdeas } from "./ideas-routes.ts";
+import { mountInboxes } from "./inboxes-route.ts";
 import { mountLetters } from "./letters-route.ts";
 import { mountPanels } from "./panels.ts";
+import { claimRateLimit, defaultClaimLimiter, hostGate, type RateLimiter } from "./public-host.ts";
 import { mountV3 } from "./v3-routes.ts";
 import { mountX402, type X402Deps } from "./x402-route.ts";
 
@@ -80,6 +85,11 @@ export interface AppDeps {
   x402?: X402Deps;
   /** Card payments for the human report and monitoring. Public endpoints; absent = disabled. */
   payments?: { provider: PaymentProvider; webhookSecret: string; publicBaseUrl: string };
+  /**
+   * v4 Phase 3: Smartlead's webhooks (public route; signed). The secret comes from the key ring; the
+   * client only when SMARTLEAD_API_KEY is set (pulls and block-list pushes; never on a dry run).
+   */
+  smartlead?: { webhookSecret: string | null; api: SmartleadApi | null };
   /** brain/ for the Vault. Node reads it from disk; the Worker uses the deploy-time bundle (default). */
   vault?: () => Promise<{ path: string; body: string }[]>;
   /** v3 Phase 5: where keys are saved and read (Secrets Store on Cloudflare; local env store on Node). */
@@ -90,6 +100,13 @@ export interface AppDeps {
   ask?: (env: unknown) => AskQuestion;
   /** Data layer step 4: a 60-second cache for heavy aggregates (KV on Cloudflare). Absent = no cache. */
   cache?: (env: unknown) => CacheStore | null;
+  /**
+   * Which hostname serves public pages (Archie's 4c conditions). The Worker always sets it; null means
+   * no public host, so claim pages answer nowhere. Absent (local runs) = no host check.
+   */
+  hosts?: { public: string | null };
+  /** Rate limiter for the public claim pages (the Workers binding); absent = an in-memory one. */
+  claimLimiter?: (env: unknown) => RateLimiter;
 }
 
 const Decision = z.object({ decision: z.enum(["approve", "reject"]) });
@@ -192,6 +209,10 @@ export function createApp(deps: AppDeps) {
       throw e;
     }
   };
+  // Archie's 4c conditions: claim pages only on the public host (Bypass), never /api there; rate limit.
+  if (deps.hosts) app.use("*", hostGate(deps.hosts.public));
+  const fallbackLimiter = defaultClaimLimiter();
+  app.use("*", claimRateLimit(deps.claimLimiter ?? (() => fallbackLimiter)));
   if (deps.auth) app.use("/api/*", deps.auth);
   // After auth: only logged-in requests can read a cached answer. Never money caps or Budgets.
   if (deps.cache) for (const r of CACHED_ROUTES) app.use(r, cacheMiddleware(deps.cache));
@@ -610,7 +631,22 @@ export function createApp(deps: AppDeps) {
   mountX402(app, deps.x402, deps.storage, vctx);
 
   // ---- sme_letter: print queue (dashboard) and demo pages (public, noindex).
-  mountLetters(app, deps.storage, deps.decide, decisionDeps);
+  /**
+   * The one suppression function (Archie, 2026-12-02), for every surface in this app: the dashboard,
+   * letters' opt-outs and Smartlead's webhooks. It pulls a queued Smartlead lead at once (never on a dry
+   * run); the 5-minute sweep is only a backstop.
+   */
+  const suppressFor = (env: unknown) => {
+    const storage = deps.storage(env);
+    return makeSuppressor({
+      storage,
+      api: () => deps.smartlead?.api ?? null,
+      dryRun: async () =>
+        !(await externalActionsAllowed(storage, loadInfraConfig(), "sme_outreach")),
+    });
+  };
+  mountLetters(app, deps.storage, deps.decide, decisionDeps, suppressFor);
+  mountInboxes(app, deps.storage, () => deps.smartlead?.api ?? null);
   const fallbackKeys = new FakeKeyStore();
   mountV3(
     app,
@@ -686,6 +722,23 @@ export function createApp(deps: AppDeps) {
     return c.json({ checkout_url: session.url, session_id: session.id });
   });
 
+  app.post("/webhooks/smartlead", async (c) => {
+    const storage = deps.storage(c.env);
+    const dryRun = !(await externalActionsAllowed(storage, loadInfraConfig(), "sme_outreach"));
+    const r = await handleSmartleadWebhook(
+      { storage, api: deps.smartlead?.api ?? null, now: () => new Date(), synthetic: false },
+      {
+        raw: await c.req.text(),
+        id: c.req.header("webhook-id") ?? null,
+        timestamp: c.req.header("webhook-timestamp") ?? null,
+        signature: c.req.header("webhook-signature") ?? null,
+      },
+      deps.smartlead?.webhookSecret ?? null,
+      { dryRun, suppress: suppressFor(c.env) },
+    );
+    return c.json(r.body, r.status as 200);
+  });
+
   app.post("/webhooks/stripe", async (c) => {
     if (!deps.payments) return c.json({ error: "payments_disabled" }, 404);
     const raw = await c.req.text();
@@ -752,6 +805,42 @@ export function createApp(deps: AppDeps) {
     if (!b.success) return c.json({ error: "bad_request" }, 400);
     await setKillSwitch(deps.storage(c.env), b.data.scope, b.data.on, "archie (dashboard)");
     return c.json({ ok: true });
+  });
+
+  // Controls → Suppress (Archie, 2026-12-02): a manual suppression from the dashboard. It goes through the
+  // one suppression function, so a lead already queued at Smartlead is pulled at once, not by the sweep.
+  app.post("/api/suppressions", async (c) => {
+    const b = z
+      .object({
+        email: z.string().trim().toLowerCase().email().max(254).optional(),
+        domain: z
+          .string()
+          .trim()
+          .toLowerCase()
+          .regex(/^(?!-)[a-z0-9-]+(\.[a-z0-9-]+)+$/)
+          .max(253)
+          .optional(),
+        company_number: z
+          .string()
+          .trim()
+          .toUpperCase()
+          .regex(/^[A-Z0-9]{8}$/)
+          .optional(),
+        market: z.enum(["UK", "US"]).default("UK"),
+        reason: z.string().trim().min(1).max(200),
+      })
+      .refine((x) => x.email || x.domain || x.company_number, { message: "nothing to suppress" })
+      .safeParse(await c.req.json().catch(() => null));
+    if (!b.success) return c.json({ error: "bad_request" }, 400);
+    const r = await suppressFor(c.env)({
+      email: b.data.email ?? null,
+      domain: b.data.domain ?? null,
+      entity_id: b.data.company_number ?? null,
+      source: "manual",
+      market: b.data.market,
+      reason: `${b.data.reason} (${accessUser(c)}, dashboard)`,
+    });
+    return c.json({ ok: true, keys: r.keys, pulled: r.pulled });
   });
 
   app.post("/api/controls/queue", async (c) => {

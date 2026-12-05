@@ -33,7 +33,7 @@ export async function runV3Phase5Gate(storage: Storage, root: string) {
   const CANARY = `sk-gate-canary-${crypto.randomUUID()}`;
   const SECOND = `sk-gate-second-${crypto.randomUUID()}`;
   const catalogue = loadKeysConfig();
-  const emailDeps = catalogue.keys.find((k) => k.name === "EMAIL_API_KEY")?.playbooks ?? [];
+  const emailDeps = catalogue.keys.find((k) => k.name === "SMARTLEAD_API_KEY")?.playbooks ?? [];
 
   // Capture every log line for the whole run.
   const logged: string[] = [];
@@ -98,7 +98,7 @@ export async function runV3Phase5Gate(storage: Storage, root: string) {
 
   try {
     // 1. Write-only.
-    const saved = await put("EMAIL_API_KEY", CANARY);
+    const saved = await put("SMARTLEAD_API_KEY", CANARY);
     const unknown = await put("NOT_A_KEY", CANARY);
     const tooShort = await put("CH_API_KEY", "abc");
     const list = await call("/api/keys");
@@ -108,7 +108,7 @@ export async function runV3Phase5Gate(storage: Storage, root: string) {
       saved: boolean;
       playbooks: string[];
     }[];
-    const email = keys.find((k) => k.name === "EMAIL_API_KEY");
+    const email = keys.find((k) => k.name === "SMARTLEAD_API_KEY");
 
     // 2. Injection at the boundary (live calls only), and scrubbing on the way out.
     await setKillSwitch(storage, "global", false, "gate");
@@ -132,17 +132,17 @@ export async function runV3Phase5Gate(storage: Storage, root: string) {
         },
         async (_a, env) => {
           seen.push({ tool: name, keys: Object.keys(env.keys ?? {}), dryRun: env.dryRun });
-          const v = env.keys?.EMAIL_API_KEY ?? "";
+          const v = env.keys?.SMARTLEAD_API_KEY ?? "";
           if (behave === "refuse")
-            throw new KeyFailedError("EMAIL_API_KEY", `401 Unauthorized: bad key ${v}`);
+            throw new KeyFailedError("SMARTLEAD_API_KEY", `401 Unauthorized: bad key ${v}`);
           return {
             result: behave === "echo" ? { echoed: v, nested: [`Bearer ${v}`] } : { ok: true },
           };
         },
       );
-    reg("gate_send", ["EMAIL_API_KEY"], "echo");
+    reg("gate_send", ["SMARTLEAD_API_KEY"], "echo");
     reg("gate_plain", undefined, "plain");
-    reg("gate_refused", ["EMAIL_API_KEY"], "refuse");
+    reg("gate_refused", ["SMARTLEAD_API_KEY"], "refuse");
     reg("gate_needs_ch", ["CH_API_KEY"], "plain");
     const playbooks = (service as unknown as { playbooks: Map<string, unknown> })
       .playbooks as Parameters<typeof createTask>[2];
@@ -181,7 +181,7 @@ export async function runV3Phase5Gate(storage: Storage, root: string) {
       () => "ran",
       (e: Error) => e.message,
     );
-    const failingRow = await storage.keyRegistry.get("EMAIL_API_KEY");
+    const failingRow = await storage.keyRegistry.get("SMARTLEAD_API_KEY");
     const paused = await playbooksPausedByKeys(storage);
     const afterRefusal = await service.tools.call("gate_send", { to: "z" }, ctx("gate_send")).then(
       () => "ran",
@@ -218,7 +218,7 @@ export async function runV3Phase5Gate(storage: Storage, root: string) {
     const stillPaused = (await playbooksPausedByKeys(storage)).has("sme_outreach");
     const approvalsAfter = (await storage.ownerApprovals.list(1000)).length;
     // Saving a new key resumes the dependants.
-    await put("EMAIL_API_KEY", SECOND);
+    await put("SMARTLEAD_API_KEY", SECOND);
     const resumed = !(await playbooksPausedByKeys(storage)).has("sme_outreach");
     const live2 = await service.tools.call("gate_send", { to: "w" }, ctx("gate_send"));
 
@@ -277,13 +277,13 @@ export async function runV3Phase5Gate(storage: Storage, root: string) {
           !leakIn(responses)
             ? "passed (synthetic)"
             : "failed",
-        evidence: `${responses.length} API responses (save, list, refusals) and none contains the value; EMAIL_API_KEY shows "set"; ${keys.length} keys listed with their dependants; the table has no value column (static test)`,
+        evidence: `${responses.length} API responses (save, list, refusals) and none contains the value; SMARTLEAD_API_KEY shows "set"; ${keys.length} keys listed with their dependants; the table has no value column (static test)`,
       },
       {
         criterion:
           "Keys are injected only at the tool-registry boundary, only on live calls, and scrubbed on the way out",
         status:
-          seen[0]?.keys.join() === "EMAIL_API_KEY" &&
+          seen[0]?.keys.join() === "SMARTLEAD_API_KEY" &&
           seen.find((s) => s.tool === "gate_plain")?.keys.length === 0 &&
           seen.find((s) => s.dryRun)?.keys.length === 0 &&
           !JSON.stringify(live.result).includes(CANARY) &&
@@ -293,7 +293,7 @@ export async function runV3Phase5Gate(storage: Storage, root: string) {
           !allCalls.includes(CANARY)
             ? "passed (synthetic)"
             : "failed",
-        evidence: `a live call to a tool that declares EMAIL_API_KEY received it; a tool that declares none got nothing; a dry run got nothing; a tool that echoed the key returned "${JSON.stringify(live.result)}"; the call log holds no value. Only packages/infra/src/keys.ts reads keys (static test)`,
+        evidence: `a live call to a tool that declares SMARTLEAD_API_KEY received it; a tool that declares none got nothing; a dry run got nothing; a tool that echoed the key returned "${JSON.stringify(live.result)}"; the call log holds no value. Only packages/infra/src/keys.ts reads keys (static test)`,
       },
       {
         criterion: "Leak test: no key value in a model request, a log line, the database or brain/",
@@ -334,7 +334,7 @@ export async function runV3Phase5Gate(storage: Storage, root: string) {
           live2.dry_run === false
             ? "passed (synthetic)"
             : "failed",
-        evidence: `the provider's 401 marked EMAIL_API_KEY failing (error kept, value removed); paused: ${[...paused.keys()].join(", ")} (exactly the key's dependants); the next call was refused before acting; one decision (safe default: keep paused); an sme_outreach task stayed queued while an sme_letter task ran (${letterAfter?.status}; ${letterRun}); the deadline defaulted without an approval; saving a new key resumed them`,
+        evidence: `the provider's 401 marked SMARTLEAD_API_KEY failing (error kept, value removed); paused: ${[...paused.keys()].join(", ")} (exactly the key's dependants); the next call was refused before acting; one decision (safe default: keep paused); an sme_outreach task stayed queued while an sme_letter task ran (${letterAfter?.status}; ${letterRun}); the deadline defaulted without an approval; saving a new key resumed them`,
       },
       {
         criterion: "A missing key is refused before anything happens, and shows as not set",
