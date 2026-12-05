@@ -73,7 +73,7 @@ Plan: `PLAN-outbound.md` §8–§10 and §11 Phase 5 (approved 2026-12-05). Chec
 | Cost on fakes ≤ 1.5× estimate | pass: contacts_find £0.0006 per run (estimate £0.005); verify_email £0.0047 (estimate £0.0063); report £0 (estimate £0.012, as rank calls aren't made); next_best_offer £0 (estimate £0) |
 | Paid calls carry a cap | yes: `people_email_find` max £0.04, `verify_email` max £0.0063, both `requires_allocation`; each business's enrichment runs as one task with a £0.12 budget |
 | UI at 390 px | seeded, empty and error states: no sideways scroll (`tests/outbound-queue-ui.test.ts`). Screens are in `docs/screens/outbound-5/` |
-| CI | see below |
+| CI | green: https://github.com/archiejenko/Agent-engine/actions/runs/47571620484 (commit aba69a2). The first run (330a840) failed on a pre-existing shell-test race, fixed below |
 
 ## Changed old tests (why)
 - `guardrails.test`: the config now holds 4 packs and 28 rules (was 2 and 22), because uk@2 and us@2 were
