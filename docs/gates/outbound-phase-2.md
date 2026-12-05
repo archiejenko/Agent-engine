@@ -70,7 +70,7 @@ Plan: `PLAN-outbound.md` §11 Phase 2 (approved 2026-12-05). Checks: `pnpm gate:
 | End-to-end smoke on fakes | n/a until Phase 4 (the mapper runs end to end on fakes in `map-cell.test.ts`) |
 | Cost on fakes ≤ 1.5× estimate | pass: a mapped cell settles to £0.0105 (7 rows with email × £0.0015) against £0.30 × 1.5 |
 | UI at 390 px | Map seeded (UK, US), cell sheet, empty, error: no sideways scroll. Screens in `docs/screens/outbound-2/` |
-| CI | see the commit below |
+| CI | green: https://github.com/archiejenko/Agent-engine/actions/runs/47511202737 (commit 2fcf430) |
 
 ## Changed old tests (why)
 - `graph/nodes.test.ts`: the catalogue and the deterministic-node list now include `map_cell`.
