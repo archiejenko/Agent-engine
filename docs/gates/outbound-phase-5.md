@@ -86,6 +86,9 @@ Plan: `PLAN-outbound.md` §8–§10 and §11 Phase 5 (approved 2026-12-05). Chec
 - `graph/nodes.test`: the catalogue lists the four new nodes, and the deterministic list includes them
   (none calls a model).
 - `nodes/evals.test`: 18 eval sets (was 14).
+- `os-shell.test` (a flake CI hit on this phase's first run): the test read the status pill before the
+  status request had answered, and got "Checking…". It now waits for the answer (up to 10 s), then makes
+  the same assertion.
 - `architecture.test` "allocation state moves only in …": `packages/nodes/src/queue.ts` is added. The pull
   queue is the only new place that moves an allocation (approved → queued → enriched or held), and it
   re-checks the gate first.
