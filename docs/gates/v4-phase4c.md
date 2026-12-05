@@ -1,6 +1,6 @@
 # Phase v4-phase4c gate report
 
-Generated 2026-12-04T14:16:09.927Z on SYNTHETIC data with fake external systems.
+Generated 2026-12-05T00:46:43.864Z on SYNTHETIC data with fake external systems.
 
 | Criterion | Status | Evidence |
 |---|---|---|

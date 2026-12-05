@@ -1,6 +1,7 @@
 import type { InfraConfig, ProductsConfig } from "@ae/config";
 import { legalDetailsArePlaceholders, tradingDisclosure } from "@ae/config";
-import { OFFER_TOKEN, recordPayment, recordSale } from "@ae/opportunity";
+import type { OpportunityConfig } from "@ae/contracts";
+import { configHash, OFFER_TOKEN, offerPrice, recordPayment, recordSale } from "@ae/opportunity";
 import type {
   EmailSender,
   ModelClient,
@@ -12,6 +13,7 @@ import { InMemoryQueue } from "@ae/ports";
 import type { ClaimRow, OfferLinkRow, Storage, StoredTask } from "@ae/storage";
 import { recordOutcome } from "./ledger.ts";
 import { renderPublicPage } from "./letters/render.ts";
+import { signatureFor } from "./opportunity-contract.ts";
 import type { LoadedPlaybook } from "./playbook.ts";
 import { servableDemo } from "./playbooks/sme_letter.ts";
 import { createTask } from "./tasks.ts";
@@ -173,6 +175,40 @@ export async function offerCompanyName(storage: Storage, link: OfferLinkRow) {
   return e?.name?.trim() ? e.name : null;
 }
 
+const pence = (gbp: number) => Math.round(gbp * 100);
+
+/**
+ * The price an offer link may charge: the opportunity's signed config (setup fee + the link's price
+ * arm), and only if the link's frozen amounts match it to the penny. The config on the row must hash to
+ * the signed hash, so an edited row can't change a price without a new signature.
+ */
+export async function signedOfferPrice(
+  storage: Storage,
+  link: Pick<
+    OfferLinkRow,
+    "opportunity_id" | "version" | "price_arm" | "setup_gbp" | "monthly_gbp"
+  >,
+): Promise<{ setup_gbp: number; monthly_gbp: number } | { refused: string }> {
+  const sig = await signatureFor(storage, link.opportunity_id, link.version);
+  if (!sig) return { refused: `${link.opportunity_id} v${link.version} isn't signed` };
+  const row = await storage.portfolio.opportunities.get(link.opportunity_id, link.version);
+  const c = row?.config as OpportunityConfig | undefined;
+  if (!c || (await configHash(c)) !== sig.config_hash)
+    return {
+      refused: `${link.opportunity_id} v${link.version}'s config doesn't match its signature`,
+    };
+  const p = offerPrice(c, link.price_arm);
+  if ("refused" in p) return p;
+  if (
+    pence(p.setup_gbp) !== pence(link.setup_gbp) ||
+    pence(p.monthly_gbp) !== pence(link.monthly_gbp)
+  )
+    return {
+      refused: `the link says £${link.setup_gbp.toFixed(2)} + £${link.monthly_gbp.toFixed(2)}/month but the signed config says £${p.setup_gbp.toFixed(2)} + £${p.monthly_gbp.toFixed(2)}/month (arm ${link.price_arm})`,
+    };
+  return p;
+}
+
 /**
  * Starts a claim from an offer link: a subscription checkout at the link's frozen price, carrying the
  * touch (and its opportunity, version and price arm) in the checkout's metadata, so the payment links
@@ -198,6 +234,18 @@ export async function startOfferClaim(
   if (st.state !== "live") return { error: st.state === "used" ? "used" : "not_available" };
   const link = st.link;
   if (!provider.createSubscriptionCheckout) return { error: "not_available" };
+  // One source of truth for prices (Archie, 2026-12-05): an opportunity's checkout charges exactly
+  // what its SIGNED config says for this email's price arm. A link whose frozen amounts no longer
+  // match is refused before anything is charged (the link stays unused).
+  const price = await signedOfferPrice(storage, link);
+  if ("refused" in price) {
+    await storage.alerts.raise("sales", `Checkout refused for an offer link: ${price.refused}`, {
+      opportunity_id: link.opportunity_id,
+      version: link.version,
+      touch_id: link.touch_id,
+    });
+    return { error: "price_mismatch" };
+  }
   // Single use: exactly one caller flips used_at; a second use or a race is refused.
   const usedAt = now.toISOString();
   if (!(await storage.offerLinks.consume(link.token, usedAt))) return { error: "used" };
@@ -212,8 +260,8 @@ export async function startOfferClaim(
   try {
     session = await provider.createSubscriptionCheckout({
       product: "claim_site",
-      setup_fee_gbp: link.setup_gbp,
-      monthly_gbp: link.monthly_gbp,
+      setup_fee_gbp: price.setup_gbp,
+      monthly_gbp: price.monthly_gbp,
       description: `Website for ${company}`,
       success_url: `${base}/thanks`,
       cancel_url: `${base}/cancelled`,
@@ -385,26 +433,60 @@ export async function handleClaimEvent(
   }
   // Cancelled or refunded: stop fulfilment at its next step and take the site down.
   const status = ev.kind === "charge_refunded" ? "refunded" : "cancelled";
-  // The refund (negative) or cancellation (0) goes to the same opportunity as the first payment.
-  await recordSale(storage, {
-    rail: "stripe",
-    reference: ev.kind === "charge_refunded" ? ev.charge_id : (ev.subscription_id ?? claim.id),
-    event: ev.kind === "charge_refunded" ? "refunded" : "churned",
-    amount_gbp: ev.kind === "charge_refunded" ? ev.amount_refunded_gbp : 0,
-    entity_id: claim.entity_id,
-    follows: claim.session_id ? { rail: "stripe", reference: claim.session_id } : null,
-    test_mode: !ev.livemode,
-    synthetic: claim.synthetic,
-    at: new Date().toISOString(),
-  });
-  await recordOutcome(storage, cfg, {
-    event: ev.kind === "charge_refunded" ? "refunded" : "churned",
-    entity_id: claim.entity_id,
-    task: source,
-    source: "stripe",
-    dedupe_key: `${status}:${ev.kind === "charge_refunded" ? ev.charge_id : ev.subscription_id}`,
-    value_gbp: ev.kind === "charge_refunded" ? ev.amount_refunded_gbp : claim.monthly_gbp,
-  });
+  const follows = claim.session_id
+    ? { rail: "stripe" as const, reference: claim.session_id }
+    : null;
+  if (ev.kind === "charge_refunded") {
+    // Stripe's `amount_refunded` is the charge's running total. Record only what's new: the total
+    // minus what this charge already has on the ledger. Each total is recorded once (keyed
+    // `<charge>#<total in pence>`), so a replayed event changes nothing, and an older event arriving
+    // late (total at or below what's recorded) adds nothing.
+    const already = await storage.sales.refundedForCharge("stripe", ev.charge_id);
+    const delta = Math.round((ev.amount_refunded_gbp - already) * 100) / 100;
+    if (delta > 0) {
+      const { first } = await recordSale(storage, {
+        rail: "stripe",
+        reference: `${ev.charge_id}#${Math.round(ev.amount_refunded_gbp * 100)}`,
+        event: "refunded",
+        amount_gbp: delta,
+        entity_id: claim.entity_id,
+        follows,
+        test_mode: !ev.livemode,
+        synthetic: claim.synthetic,
+        at: new Date().toISOString(),
+      });
+      if (first)
+        await recordOutcome(storage, cfg, {
+          event: "refunded",
+          entity_id: claim.entity_id,
+          task: source,
+          source: "stripe",
+          dedupe_key: `refunded:${ev.charge_id}#${Math.round(ev.amount_refunded_gbp * 100)}`,
+          value_gbp: delta,
+        });
+    }
+  } else {
+    // The cancellation (0) goes to the same opportunity as the first payment.
+    await recordSale(storage, {
+      rail: "stripe",
+      reference: ev.subscription_id ?? claim.id,
+      event: "churned",
+      amount_gbp: 0,
+      entity_id: claim.entity_id,
+      follows,
+      test_mode: !ev.livemode,
+      synthetic: claim.synthetic,
+      at: new Date().toISOString(),
+    });
+    await recordOutcome(storage, cfg, {
+      event: "churned",
+      entity_id: claim.entity_id,
+      task: source,
+      source: "stripe",
+      dedupe_key: `cancelled:${ev.subscription_id}`,
+      value_gbp: claim.monthly_gbp,
+    });
+  }
   if (!STOPPED.includes(claim.status)) {
     await storage.siteClaims.update(claim.id, { status });
     if (claim.workflow_id) {

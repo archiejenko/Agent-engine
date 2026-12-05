@@ -1,18 +1,18 @@
 # Phase v4-phase3 gate report
 
-Generated 2026-12-02T12:40:11.662Z on SYNTHETIC data with fake external systems.
+Generated 2026-12-05T00:46:01.595Z on SYNTHETIC data with fake external systems.
 
 | Criterion | Status | Evidence |
 |---|---|---|
 | 2–3. detect_signal@1: eval passes in the sandbox, cost within 1.5× of £0 | passed | 4 cases; known_answers 1, point_in_time 1 (thresholds {"known_answers_min":1,"point_in_time_min":1}); cost/run £0.00000 on fakes |
 | 2–3. resolve_entity@1: eval passes in the sandbox, cost within 1.5× of £0 | passed | 200 cases; auto_merge_precision 1, recall 1 (thresholds {"auto_merge_precision_min":0.99}); cost/run £0.00000 on fakes |
 | 2–3. enrich@1: eval passes in the sandbox, cost within 1.5× of £0.015 | passed | 20 cases; correct 1 (thresholds {"correct_min":1}); cost/run £0.00035 on fakes |
-| 2–3. brief@1: eval passes in the sandbox, cost within 1.5× of £0.019 | passed | 30 cases; traced_sentence_rate 1, untraceable_dropped 1 (thresholds {"traced_sentence_rate_min":1,"untraceable_dropped_min":1}); cost/run £0.00103 on fakes |
+| 2–3. brief@1: eval passes in the sandbox, cost within 1.5× of £0.019 | passed | 30 cases; traced_sentence_rate 1, untraceable_dropped 1 (thresholds {"traced_sentence_rate_min":1,"untraceable_dropped_min":1}); cost/run £0.00102 on fakes |
 | 2–3. verify@1: eval passes in the sandbox, cost within 1.5× of £0.007 | passed | 100 cases; catch_rate 1, false_reject 0 (thresholds {"catch_rate_min":0.98,"false_reject_max":0.05}); cost/run £0.00054 on fakes |
 | 2–3. write_message@1: eval passes in the sandbox, cost within 1.5× of £0.0055 | passed | 30 cases; copy_rule_pass 1, verifier_pass 1 (thresholds {"copy_rule_pass_min":0.95,"verifier_pass_min":0.95}); cost/run £0.00153 on fakes |
 | 2–3. comply@1: eval passes in the sandbox, cost within 1.5× of £0 | passed | 44 cases; rule_cases_right 1 (thresholds {"rule_cases_right_min":1}); cost/run £0.00000 on fakes |
 | 2–3. send@1: eval passes in the sandbox, cost within 1.5× of £0.001 | passed | 20 cases; duplicate_sends 0, dry_live_equivalent 1 (thresholds {"duplicate_sends_max":0,"dry_live_equivalent_min":1}); cost/run £0.00000 on fakes |
-| 2–3. handle_reply@1: eval passes in the sandbox, cost within 1.5× of £0.004 | passed | 150 cases; opt_out_recall 1, accuracy 1, llm_share 0.533 (thresholds {"opt_out_recall_min":1,"accuracy_min":0.85}); cost/run £0.00000 on fakes |
+| 2–3. handle_reply@1: eval passes in the sandbox, cost within 1.5× of £0.004 | passed | 172 cases; opt_out_recall 1, complaint_counting 1, accuracy 1, llm_share 0.465 (thresholds {"opt_out_recall_min":1,"complaint_counting_min":1,"accuracy_min":0.85}); cost/run £0.00000 on fakes |
 | 2–3. measure@1: eval passes in the sandbox, cost within 1.5× of £0 | passed | 1 cases; exact 1 (thresholds {"exact_min":1}); cost/run £0.00000 on fakes |
 | 1. Every node has a contract and an eval set; a graph naming an unknown or eval-less node is refused | passed | "has the plan's nodes, each with a contract": 1/1 passed; "no node is missing": 1/1 passed; "every catalogued node's eval set is checked in": 1/1 passed; "a graph naming a catalogued node compiles": 1/1 passed; "a graph naming an unknown node is refused": 1/1 passed; "a node without an eval set is refused": 1/1 passed |
 | 4. Deterministic nodes can't reach the model port (static and runtime) | passed | "the deterministic nodes are exactly": 1/1 passed; "the deterministic node files import no model code": 1/1 passed; "running every deterministic node queues no model job and calls no model": 1/1 passed |

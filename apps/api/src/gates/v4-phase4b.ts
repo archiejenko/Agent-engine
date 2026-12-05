@@ -25,9 +25,10 @@ const FILES = [
 const CHECKS: { criterion: string; tests: string[] }[] = [
   {
     criterion:
-      "1. Footer (Archie): the email footer and Smartlead's unsubscribe text carry the new wording and both pass the UK pack's opt-out rule; the pack is unchanged",
+      "1. Footer (Archie): the email footer and Smartlead's unsubscribe text carry the new wording and both pass the UK pack's opt-out rule; the pack's patterns are unchanged (uk.opt_out v2 only normalises quote marks, approved in Phase 4c)",
     tests: [
-      "the UK pack's opt-out patterns are unchanged",
+      // Renamed when Archie approved uk.opt_out v2 (quote normalisation, Phase 4c).
+      "uk.opt_out v2: the patterns are unchanged and quote normalisation is the only change",
       "the footer and the Smartlead text carry Archie's wording",
       "an email with the real footer passes every UK comply rule",
       "the Smartlead unsubscribe text passes the UK opt-out rule on its own",

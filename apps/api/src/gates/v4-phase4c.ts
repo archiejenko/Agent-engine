@@ -96,6 +96,15 @@ const CHECKS: { criterion: string; tests: string[] }[] = [
     ],
   },
   {
+    criterion:
+      "Before cutover (Archie, 2026-12-05): an opportunity's checkout charges only its signed config's price (setup fee + that email's price arm); a link whose amount doesn't match, or whose opportunity isn't signed, is refused before any checkout is made; partial refunds on one charge are each recorded once, and a replayed refund adds nothing",
+    tests: [
+      "a checkout charges only the signed config's price: a link whose amount doesn't match is refused",
+      "a checkout link for an opportunity that isn't signed can't be paid",
+      "checkout link → test payment → the sale is linked to the touch, and distribute unlocks",
+    ],
+  },
+  {
     criterion: "Safety layer: every safety path has an owner (CODEOWNERS)",
     tests: ["every safety path has an owner"],
   },

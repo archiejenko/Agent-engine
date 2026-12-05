@@ -35,7 +35,7 @@
     "price_gbp": 9
   },
   "claim_site": {
-    "_note": "PLACEHOLDERS for Archie to set: setup fee, monthly price, how long to wait for the details form, the minutes-of-Archie target per site. Terms text is a DRAFT pending legal review (see the Milestone A report).",
+    "_note": "Prices here are for the LEGACY claim flow only (a letter's demo page, no offer link). An opportunity's checkout never reads them: its setup fee and monthly price come only from its signed opportunity config (route.offer.setup_gbp + the email's price arm), and a checkout whose amount doesn't match that is refused (2026-12-05). PLACEHOLDERS for Archie to set: setup fee, monthly price, how long to wait for the details form, the minutes-of-Archie target per site. Terms text is a DRAFT pending legal review (see the Milestone A report).",
     "setup_fee_gbp": 149,
     "monthly_gbp": 15,
     "details_wait_days": 14,

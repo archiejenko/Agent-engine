@@ -129,6 +129,19 @@ export function v4SalesStorage(db: SqlDriver) {
         );
         return rows[0] ? toSale(rows[0]) : null;
       },
+      /**
+       * Pounds already recorded as refunded against one charge (positive). Refund rows are keyed
+       * `<charge>#<cumulative pence>`; a row keyed by the bare charge id (before 2026-12-05) counts too.
+       */
+      refundedForCharge: async (rail: string, chargeId: string): Promise<number> => {
+        const prefix = `${chargeId}#`;
+        const r = await db.all<{ total: number | null }>(
+          `SELECT SUM(amount_gbp) AS total FROM opportunity_sales
+           WHERE rail = ? AND event = 'refunded' AND (reference = ? OR substr(reference, 1, ?) = ?)`,
+          [rail, chargeId, prefix.length, prefix],
+        );
+        return Math.round(Math.abs(Number(r[0]?.total ?? 0)) * 100) / 100;
+      },
       forOpportunity: async (opportunityId: string, version?: number) =>
         (version === undefined
           ? await db.all(

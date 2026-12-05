@@ -343,6 +343,7 @@ export class FakeStripe implements PaymentProvider {
   /** subscription → its metadata; payment intent → subscription (what Stripe's lookups would answer). */
   private subscriptions = new Map<string, Record<string, string>>();
   private paymentIntents = new Map<string, string>();
+  private chargeIntents = new Map<string, string>();
   constructor(private readonly webhookSecret: string) {}
 
   async createSubscriptionCheckout(r: SubscriptionCheckoutRequest) {
@@ -417,20 +418,31 @@ export class FakeStripe implements PaymentProvider {
       status: "canceled",
     });
   }
-  /** A refund on one of the subscription's charges: like Stripe's, the charge names only its payment. */
-  chargeRefunded(subscription: string, amountGbp: number) {
-    const pi = `pi_fake_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
-    this.paymentIntents.set(pi, subscription);
-    return this.signed("charge.refunded", {
-      id: `ch_fake_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`,
-      object: "charge",
-      amount_refunded: Math.round(amountGbp * 100),
-      currency: "gbp",
-      payment_intent: pi,
-      metadata: {},
-      refunded: true,
-      livemode: false,
-    });
+  /**
+   * A refund on one of the subscription's charges: like Stripe's, the charge names only its payment, and
+   * `amount_refunded` is the charge's running total. Pass `chargeId` to refund the same charge again.
+   */
+  async chargeRefunded(subscription: string, totalRefundedGbp: number, chargeId?: string) {
+    const charge_id = chargeId ?? `ch_fake_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
+    let pi = this.chargeIntents.get(charge_id);
+    if (!pi) {
+      pi = `pi_fake_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
+      this.chargeIntents.set(charge_id, pi);
+      this.paymentIntents.set(pi, subscription);
+    }
+    return {
+      charge_id,
+      ...(await this.signed("charge.refunded", {
+        id: charge_id,
+        object: "charge",
+        amount_refunded: Math.round(totalRefundedGbp * 100),
+        currency: "gbp",
+        payment_intent: pi,
+        metadata: {},
+        refunded: true,
+        livemode: false,
+      })),
+    };
   }
   async createCheckout(r: CheckoutRequest) {
     const id = `cs_test_fake_${crypto.randomUUID().replace(/-/g, "")}`;

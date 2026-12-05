@@ -1733,3 +1733,27 @@ Choices made while building:
   - **Idempotency key per claim** (`claim-checkout:<claim id>`, no personal data) on the create call, so a
     retried request can't open two sessions.
   - `assertStripeTestMode` still runs before every call: live keys are refused (rule 9).
+
+## 2026-12-05 — Before cutover: reproducible gates, partial refunds, one source of truth for prices
+
+- **What (Archie):** Stage 6b approved once CI is green. Three items before cutover.
+- **Gate reproducibility.** Every standalone gate script (except `gate:phase1`, which reads Archie's
+  real database on purpose) now runs on a fresh checkout: it already used its own in-memory database
+  and seeded it; what broke it was the clock. The synthetic world has fixed filing dates, so on today's
+  date its facts had gone stale. `scripts/gate-clock.ts` is loaded first (`tsx --import`) and starts
+  the clock at the same date the CI gate tests use (`tests/gate-clock.ts`, 2026-11-27); time still moves
+  at the real rate. Each report says when it really ran and which clock the gate read.
+  `GATE_REAL_CLOCK=1` turns it off.
+  - The v4 Phase 4b gate also named a test that was renamed when uk.opt_out v2 was approved (4c), so it
+    found 0 tests and failed; it now names the current test.
+- **Partial refunds.** Stripe's `amount_refunded` is the charge's running total. A refund now records the
+  total minus what that charge already has on the ledger, keyed `<charge>#<total in pence>`: two partial
+  refunds are both recorded once each, a replayed event adds nothing, and an older event arriving late
+  adds nothing. Known bias 25 is removed.
+- **One source of truth for prices.** An opportunity's checkout charges only its signed config's price
+  (`route.offer.setup_gbp` + the email's price arm). At checkout the opportunity must be signed (an
+  owner approval, status approved/running/scaled), its config must still hash to the signed hash, and
+  the link's amounts must match to the penny; otherwise the checkout is refused before any Stripe call,
+  the link stays unused, and one `sales` alert says why. `products.json` prices are for the legacy
+  claim flow (a letter's demo page) only.
+

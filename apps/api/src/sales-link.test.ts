@@ -140,6 +140,24 @@ describe("sales linked to opportunities, end to end", () => {
       ["paid", "follows_sale", touch.touch_id, expectMonthly],
       ["refunded", "follows_sale", touch.touch_id, -150],
     ]);
+
+    // Partial refunds on one charge: Stripe sends the running total each time. Two partials (£20,
+    // then £30 more = £50 total) are both recorded, once each; a replayed event and a late copy of the
+    // first total add nothing.
+    const r1 = await stripe.chargeRefunded(paid.subscription, 20);
+    expect((await webhook(r1)).status).toBe(200);
+    const r2 = await stripe.chargeRefunded(paid.subscription, 50, r1.charge_id);
+    expect((await webhook(r2)).status).toBe(200);
+    expect((await webhook(r2)).status).toBe(200); // replay
+    expect((await webhook(r1)).status).toBe(200); // the first total arriving again, late
+    const partials = (await h.storage.sales.forOpportunity(OPP, 1)).filter((r) =>
+      r.reference.startsWith(`${r1.charge_id}#`),
+    );
+    expect(partials.map((r) => [r.reference, r.amount_gbp]).sort()).toEqual([
+      [`${r1.charge_id}#2000`, -20],
+      [`${r1.charge_id}#5000`, -30],
+    ]);
+    expect(await h.storage.sales.refundedForCharge("stripe", r1.charge_id)).toBe(50);
     // Test-mode money never counts as the opportunity's revenue.
     const after = await h.storage.portfolio.opportunities.get(OPP, 1);
     expect(after?.stage).toBe("smoke_test");
@@ -264,5 +282,73 @@ describe("sales linked to opportunities, end to end", () => {
     expect(sale).toMatchObject({ method: "business_window", touch_id: touch.touch_id });
     // Not the wire test: that has to come through the opportunity's own checkout (an offer link).
     expect((await salesLinkage(h.storage, OPP, 1)).linked).toBe(false);
+  });
+
+  it("a checkout charges only the signed config's price: a link whose amount doesn't match is refused", async () => {
+    const { h, stripe, app, json } = await world();
+    await h.sign();
+    const touch = await sentTouch(h, 5);
+    const made = (await (
+      await json("/api/sales/offer-links", { touch_id: touch.touch_id })
+    ).json()) as {
+      token: string;
+      url: string;
+      setup_gbp: number;
+      monthly_gbp: number;
+    };
+    const link = await h.storage.offerLinks.get(new URL(made.url).pathname.split("/").pop() ?? "");
+    if (!link) throw new Error("no link");
+    const pay = (token: string) =>
+      app.request(`/public/claim/offer/${token}`, {
+        method: "POST",
+        body: new URLSearchParams({ name: "Sam", email: "sam@buyer.example", accept: "1" }),
+      });
+
+    // A link whose frozen monthly price differs from the signed config by 1p is refused: no checkout
+    // session is made, the link stays unused, and one alert says why.
+    const forged = { ...link, token: "A".repeat(43), monthly_gbp: link.monthly_gbp - 0.01 };
+    await h.storage.offerLinks.add(forged);
+    const before = stripe.subscriptionSessions.size;
+    expect((await pay(forged.token)).status).toBe(404);
+    expect(stripe.subscriptionSessions.size).toBe(before);
+    expect((await h.storage.offerLinks.get(forged.token))?.used_at).toBeNull();
+    const alerts = await h.storage.alerts.list({ unacknowledged: true, limit: 50 });
+    expect(alerts.find((a) => a.kind === "sales")?.message).toMatch(
+      /Checkout refused.*signed config says/,
+    );
+
+    // A setup fee that differs is refused too.
+    const forgedSetup = { ...link, token: "B".repeat(43), setup_gbp: link.setup_gbp + 1 };
+    await h.storage.offerLinks.add(forgedSetup);
+    expect((await pay(forgedSetup.token)).status).toBe(404);
+
+    // The genuine link charges exactly the signed amounts.
+    expect((await pay(link.token)).status).toBe(303);
+    const sent = [...stripe.subscriptionSessions.values()].at(-1);
+    expect({ setup: sent?.setup_fee_gbp, monthly: sent?.monthly_gbp }).toEqual({
+      setup: 150,
+      monthly: touch.price_arm === "P2" ? 99 : 49,
+    });
+  });
+
+  it("a checkout link for an opportunity that isn't signed can't be paid", async () => {
+    const { h, stripe, app, json } = await world();
+    await h.sign();
+    const touch = await sentTouch(h, 6);
+    const made = (await (
+      await json("/api/sales/offer-links", { touch_id: touch.touch_id })
+    ).json()) as {
+      url: string;
+    };
+    const token = new URL(made.url).pathname.split("/").pop() ?? "";
+    // The signature is withdrawn (the opportunity is no longer approved).
+    await h.storage.portfolio.opportunities.setStatus(OPP, 1, "killed");
+    const before = stripe.subscriptionSessions.size;
+    const r = await app.request(`/public/claim/offer/${token}`, {
+      method: "POST",
+      body: new URLSearchParams({ name: "Sam", email: "sam@buyer.example", accept: "1" }),
+    });
+    expect(r.status).toBe(404);
+    expect(stripe.subscriptionSessions.size).toBe(before);
   });
 });

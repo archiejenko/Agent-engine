@@ -1,6 +1,6 @@
 # Phase v4-phase2 gate report
 
-Generated 2026-11-28T19:25:36.577Z on SYNTHETIC data with fake external systems.
+Generated 2026-12-05T00:45:48.526Z on SYNTHETIC data with fake external systems.
 
 | Criterion | Status | Evidence |
 |---|---|---|
@@ -18,8 +18,8 @@ Generated 2026-11-28T19:25:36.577Z on SYNTHETIC data with fake external systems.
 | One global suppression list, checked by address, domain, Companies House entity and business; nothing in the API can remove an entry | passed (synthetic) | address → stop@sample.example; another address at the same business → business:gb-ch:07654321; remove exists: false. |
 | Spend caps per opportunity, per day and per stage sit beside the global cap; a reservation past any of them is refused, all or nothing | passed (synthetic) | £9 reserved: true; £2 more: refused by opportunity:opp_gate@1:day:2026-11-28. |
 | Deliverability limits per inbox: ~10 a day, doubling weekly while healthy, capped at 40; 0 when unhealthy or paused | passed (synthetic) | day 0/7/14/30 → 10 / 20 / 40 / 40 sends a day. |
-| Every send check writes one audit entry (what, to whom hashed, basis, sources, pack, guardrail hash); the audit API is append-only | passed (synthetic) | 1 entry for 1 check; pack uk@1; bundle cce3e4afb3b8. |
-| Guardrails are read-only to agents: a guardrail write planted in agent-facing code fails CI; the compiler refuses a graph that writes guardrail state (rule 17); CODEOWNERS covers the safety layer; a send under a different guardrail bundle is refused | passed (synthetic) | architecture test with a planted write: failed, without: passed; compiler: state key breaker_reset names guardrail state, which a graph can't hold; writes breaker_reset: guardrail state is read-only to graphs; CODEOWNERS paths: 20; tampered bundle refused: true. (Code-owner review bites once branch protection is on: cutover Stage 1d.) |
-| Market packs and rules are config (validated on load), synced to their tables, with one bundle hash recorded on every audit entry | passed (synthetic) | 2 packs (uk@1, us@1), 22 rules; bundle cce3e4afb3b8. |
+| Every send check writes one audit entry (what, to whom hashed, basis, sources, pack, guardrail hash); the audit API is append-only | passed (synthetic) | 1 entry for 1 check; pack uk@1; bundle c16afeb6b623. |
+| Guardrails are read-only to agents: a guardrail write planted in agent-facing code fails CI; the compiler refuses a graph that writes guardrail state (rule 17); CODEOWNERS covers the safety layer; a send under a different guardrail bundle is refused | passed (synthetic) | architecture test with a planted write: failed, without: passed; compiler: state key breaker_reset names guardrail state, which a graph can't hold; writes breaker_reset: guardrail state is read-only to graphs; CODEOWNERS paths: 63; tampered bundle refused: true. (Code-owner review bites once branch protection is on: cutover Stage 1d.) |
+| Market packs and rules are config (validated on load), synced to their tables, with one bundle hash recorded on every audit entry | passed (synthetic) | 2 packs (uk@1, us@1), 22 rules; bundle c16afeb6b623. |
 
 Synthetic world (fake Companies House files through the normal pipeline, fake model), the real 500 seed ideas, and fake source adapters that count their calls. Nothing external happened.

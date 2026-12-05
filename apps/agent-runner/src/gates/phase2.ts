@@ -185,7 +185,9 @@ export function gateMarkdown(
   return [
     `# Phase ${phase} gate report`,
     "",
-    `Generated ${new Date().toISOString()} on SYNTHETIC data with fake external systems.`,
+    process.env.AE_GATE_RAN_AT
+      ? `Generated ${process.env.AE_GATE_RAN_AT} on SYNTHETIC data with fake external systems, on a fresh in-memory database, with the gate clock started at ${process.env.AE_GATE_CLOCK} (the date the synthetic world is built for; scripts/gate-clock.ts).`
+      : `Generated ${new Date().toISOString()} on SYNTHETIC data with fake external systems.`,
     "",
     "| Criterion | Status | Evidence |",
     "|---|---|---|",
