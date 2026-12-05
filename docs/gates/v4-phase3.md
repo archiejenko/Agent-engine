@@ -1,6 +1,6 @@
 # Phase v4-phase3 gate report
 
-Generated 2026-12-05T00:46:01.595Z on SYNTHETIC data with fake external systems.
+Generated 2026-12-05T00:57:21.677Z on SYNTHETIC data with fake external systems, on a fresh in-memory database, with the gate clock started at 2026-11-27T12:00:00.000Z (the date the synthetic world is built for; scripts/gate-clock.ts).
 
 | Criterion | Status | Evidence |
 |---|---|---|
