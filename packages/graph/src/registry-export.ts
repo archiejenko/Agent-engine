@@ -54,6 +54,8 @@ export interface NodeLibrary {
     external: boolean;
     expected_cost_gbp: number;
     eval_set: string | null;
+    /** Present only when the node declares them: the only tools it may call. */
+    tools?: string[];
   }[];
   approvals: { ref: "archie" }[];
   waits: string[];
@@ -138,6 +140,7 @@ export async function exportNodeLibrary(o: {
         external: c.external,
         expected_cost_gbp: c.expected_cost_gbp,
         eval_set: c.eval_set,
+        ...(c.tools ? { tools: c.tools } : {}),
       }))
       .sort((a, b) => a.ref.localeCompare(b.ref)),
     approvals: [{ ref: "archie" }],

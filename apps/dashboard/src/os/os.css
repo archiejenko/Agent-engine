@@ -351,3 +351,164 @@ h3,
     border-radius: var(--r-panel) var(--r-panel) 0 0;
   }
 }
+
+/* ---- Market Map (outbound Phase 2) ----------------------------------------------------------- */
+.map-budget {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+  margin-bottom: 12px;
+}
+.map-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  align-items: center;
+  margin-bottom: 12px;
+}
+.map-controls .seg {
+  display: flex;
+  gap: 6px;
+}
+.map-colour select {
+  max-width: 100%;
+}
+.map-grid .heatmap th[scope="row"] {
+  white-space: nowrap;
+  position: sticky;
+  left: 0;
+  background: var(--c-bg);
+  z-index: 1;
+}
+.map-grid td.heat {
+  padding: 0;
+}
+.map-grid td.heat.unmapped {
+  background: var(--c-bg);
+}
+.map-cell {
+  all: unset;
+  display: block;
+  width: 100%;
+  min-height: 40px;
+  line-height: 40px;
+  text-align: center;
+  cursor: pointer;
+}
+.map-cell:focus-visible {
+  outline: 2px solid var(--c-accent);
+  outline-offset: -2px;
+}
+.map-sheet section {
+  margin-bottom: 16px;
+}
+.map-dl {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 4px 12px;
+  margin: 0;
+}
+.map-dl-row {
+  display: contents;
+}
+.map-dl dd {
+  margin: 0;
+  text-align: right;
+}
+.map-offers {
+  width: 100%;
+}
+.map-runs {
+  padding-left: 18px;
+  margin: 0;
+}
+.map-controls fieldset.seg {
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+.map-grid {
+  max-width: 100%;
+  overflow-x: auto;
+}
+.map-grid table {
+  font-size: 0.85rem;
+  border-collapse: collapse;
+}
+.map-grid td.heat {
+  min-width: 56px;
+  background: color-mix(in srgb, var(--c-accent) calc(var(--i, 0) * 100%), var(--c-bg));
+}
+.map-page,
+.map-controls fieldset.seg {
+  min-width: 0;
+  max-width: 100%;
+}
+.map-colour {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+}
+.map-colour select {
+  min-width: 0;
+  flex: 1 1 auto;
+  width: 100%;
+}
+/* The Market Map grid stays a grid on phones (the page-wide rule stacks tables into cards). It
+   scrolls sideways inside its own box; the page itself never does. */
+.map-grid table {
+  display: table;
+  width: auto;
+}
+.map-grid thead {
+  display: table-header-group;
+  position: static;
+  width: auto;
+  height: auto;
+  overflow: visible;
+  clip: auto;
+}
+.map-grid tbody {
+  display: table-row-group;
+  width: auto;
+}
+.map-grid tr {
+  display: table-row;
+  width: auto;
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+.map-grid th,
+.map-grid td {
+  display: table-cell;
+  width: auto;
+  padding: 0 6px;
+  border-bottom: 1px solid var(--line);
+}
+.map-grid thead th {
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+.map-grid td.heat {
+  padding: 0;
+  min-width: 52px;
+}
+.map-grid td[data-label]::before {
+  content: none;
+  display: none;
+}
+.map-grid td.heat {
+  background: color-mix(in srgb, var(--c-accent) calc(var(--i, 0) * 60%), var(--c-bg));
+}

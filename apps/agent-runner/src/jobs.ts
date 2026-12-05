@@ -1,5 +1,7 @@
 import {
   loadDecisionsConfig,
+  loadMappingConfig,
+  loadMapsCategories,
   loadTriggersConfig,
   loadUniverseConfig,
   type TriggersConfig,
@@ -28,7 +30,15 @@ import {
   type WorkflowPort,
   weeklyAllocation,
 } from "@ae/infra";
-import { providerSweep } from "@ae/nodes";
+import {
+  cellDefinitions,
+  httpDownload,
+  importRegistryCounts,
+  MAPS_SOURCE,
+  MARKET_MAP_PLAYBOOK,
+  providerSweep,
+  runMarketMap,
+} from "@ae/nodes";
 import { explainOpportunity } from "@ae/opportunity";
 import type { SmartleadApi } from "@ae/ports";
 import type { Storage } from "@ae/storage";
@@ -51,6 +61,8 @@ export type Job =
   | { kind: "model_batches" }
   /** v4 Phase 3: pull any lead queued at Smartlead that the suppression list now covers. */
   | { kind: "provider_sweep" }
+  /** Outbound Phase 2: registry counts for every Market Map cell, then map the due cells (budgeted). */
+  | { kind: "map_cells"; max?: number }
   /** v3 Phase 6: the planner answers Archie's question on an idea card. */
   | { kind: "idea_question"; card_id: string; text: string; by: string }
   /** Task graph runtime (graph plan G2): run one role node, then wake its graph_run. */
@@ -69,6 +81,8 @@ export interface JobRuntime {
   now?: () => Date;
   /** v4 Phase 3: the email provider's client (null without a key: the sweep then only marks locally). */
   provider?: () => { api: SmartleadApi | null };
+  /** Outbound Phase 2: fetches a finished Maps file from its signed link (default: https, size-capped). */
+  mapsDownload?: (url: string) => Promise<string>;
 }
 
 /** What the scheduled trigger enqueues on each run. */
@@ -80,6 +94,7 @@ export function scheduledJobs(): Job[] {
     { kind: "decisions" },
     { kind: "model_batches" },
     { kind: "provider_sweep" },
+    { kind: "map_cells" },
   ];
 }
 
@@ -147,6 +162,11 @@ export async function handleJob(rt: JobRuntime, job: Job): Promise<unknown> {
         { dryRun },
       );
       await storage.runtimeStatus.beat("provider_sweep", r);
+      return r;
+    }
+    case "map_cells": {
+      const r = await mapCellsJob(rt, now, job.max);
+      await storage.runtimeStatus.beat("map_cells", r);
       return r;
     }
     case "workflows_tick":
@@ -262,4 +282,41 @@ export class LocalJobQueue {
     }
     return n;
   }
+}
+
+/**
+ * The Market Map job (outbound Phase 2). Free work always: the cells from config and their registry
+ * counts (once a day). Paid work only when the mapping playbook may act (kill switches off) and the
+ * Maps source is connected (Archie, Phase 8); otherwise it says why and spends nothing.
+ */
+async function mapCellsJob(rt: JobRuntime, now: Date, max?: number) {
+  const storage = rt.service.storage;
+  const cfg = loadMappingConfig();
+  const categories = loadMapsCategories();
+  await storage.cells.define(cellDefinitions(cfg, categories));
+  const day = now.toISOString().slice(0, 10);
+  const cells = await storage.cells.list({ includeSynthetic: true });
+  let registry: { uk: number; us: number } | null = null;
+  if (
+    cells.some((c) => c.registry_as_of === null || (c.market === "UK" && c.registry_as_of !== day))
+  )
+    registry = await importRegistryCounts(storage, { ukAsOf: day });
+  if (!(await externalActionsAllowed(storage, rt.service.infra, MARKET_MAP_PLAYBOOK)))
+    return { registry, skipped: "kill switch on: no mapping spend" };
+  const source = await storage.vault.sources.get(MAPS_SOURCE);
+  if (!source?.connected)
+    return { registry, skipped: `${MAPS_SOURCE} isn't connected (Archie connects it in Phase 8)` };
+  const r = await runMarketMap(
+    {
+      storage,
+      tools: rt.service.tools,
+      download: rt.mapsDownload ?? ((u) => httpDownload(u)),
+      now: () => now,
+      synthetic: rt.service.synthetic,
+      mapping: cfg,
+      categories,
+    },
+    { maxCells: max ?? 5 },
+  );
+  return { registry, ...r };
 }

@@ -65,3 +65,107 @@ describe("outbound storage", () => {
     );
   });
 });
+
+/** Outbound overhaul Phase 2: Market Map cells, mapping runs and cell members. */
+describe("market map storage", () => {
+  const def = {
+    cell_id: "UK:E08000001:plumber",
+    market: "UK" as const,
+    region_code: "E08000001",
+    region_name: "Bolton",
+    maps_category: "Plumber",
+    sic_codes: ["43220"],
+    naics_codes: ["238220"],
+  };
+
+  it("passes: redefining a cell keeps its counts; coverage follows the registry count", async () => {
+    const s = await openSqliteStorage(":memory:");
+    await s.cells.define([def]);
+    await s.cells.setRegistry([
+      {
+        cell_id: def.cell_id,
+        registry_count: 200,
+        registry_source: "companies_house",
+        registry_as_of: "2026-12-05",
+      },
+    ]);
+    await s.cells.applyMeasurement({
+      cell_id: def.cell_id,
+      treg_rows: 50,
+      treg_with_email: 20,
+      densities: { no_website: { share: 0.2, n: 50 } },
+      ch_match_rate: 0.5,
+      corporate_share: 0.5,
+      free_mail_share: 0.1,
+      sole_trader_share: 0.5,
+      offer_fit: { web_build: 10 },
+      mapped_at: "2026-12-05T10:00:00Z",
+      run_cost_gbp: 0.03,
+      source_ids: ["treg_local_business"],
+      run_id: "r1",
+      synthetic: false,
+    });
+    await s.cells.define([{ ...def, region_name: "Bolton (renamed)" }]);
+    const c = await s.cells.get(def.cell_id);
+    expect(c?.region_name).toBe("Bolton (renamed)");
+    expect(c?.treg_rows).toBe(50);
+    expect(c?.coverage).toBe(0.25);
+    expect(c?.cost_gbp).toBeCloseTo(0.03, 9);
+    expect(c?.offer_fit).toEqual({ web_build: 10 });
+  });
+
+  it("fails: a cell with no registry count has no coverage (never divides by zero)", async () => {
+    const s = await openSqliteStorage(":memory:");
+    await s.cells.define([def]);
+    await s.cells.setRegistry([
+      {
+        cell_id: def.cell_id,
+        registry_count: 0,
+        registry_source: "companies_house",
+        registry_as_of: "2026-12-05",
+      },
+    ]);
+    expect((await s.cells.get(def.cell_id))?.coverage).toBeNull();
+  });
+
+  it("passes: the mapping budget counts settled spend and the cap of jobs in flight, never synthetic runs", async () => {
+    const s = await openSqliteStorage(":memory:");
+    await s.cells.define([def]);
+    const start = (id: string, synthetic = false) =>
+      s.cellRuns.start({ run_id: id, cell_id: def.cell_id, max_cost_gbp: 1.5, synthetic });
+    await start("done");
+    await s.cellRuns.update("done", def.cell_id, { status: "done", cost_gbp: 0.4 });
+    await start("flying");
+    await s.cellRuns.update("flying", def.cell_id, { status: "polling" });
+    await start("refused");
+    await s.cellRuns.update("refused", def.cell_id, { status: "over_budget" });
+    await start("sim", true);
+    await s.cellRuns.update("sim", def.cell_id, { status: "done", cost_gbp: 30 });
+    expect(await s.cellRuns.budgetUsed()).toEqual({ spent: 0.4, in_flight: 1.5 });
+    // A repeat start of the same run changes nothing (rule 17).
+    await start("done");
+    expect((await s.cellRuns.get("done", def.cell_id))?.status).toBe("done");
+  });
+
+  it("fails: a postcode held under two LADs gets no answer rather than a guess", async () => {
+    const s = await openSqliteStorage(":memory:");
+    const run = (await s.runs.start({ kind: "t" })).run_id;
+    const e = (id: string, lad: string) => ({
+      entity_id: id,
+      name: `CO ${id} LTD`,
+      name_normalised: `co ${id}`,
+      postcode: "BL1 1AA",
+      lad_code: lad,
+      company_status: "active",
+      accounts_category: null,
+      sic_codes: ["43220"],
+      charges_count: null,
+      incorporation_date: null,
+    });
+    await s.entities.upsertMany([e("00000001", "E08000001")], run);
+    expect(await s.cells.ladForPostcode("BL1 1AA")).toBe("E08000001");
+    await s.entities.upsertMany([e("00000002", "E08000010")], run);
+    expect(await s.cells.ladForPostcode("BL1 1AA")).toBeNull();
+    expect(await s.cells.ladForPostcode("ZZ9 9ZZ")).toBeNull();
+  });
+});

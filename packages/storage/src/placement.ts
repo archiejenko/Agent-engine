@@ -49,6 +49,7 @@ const FACTS = [
   "briefs",
   // outbound overhaul: which origins found each business (PLAN-outbound.md §4.1)
   "business_origins",
+  "cell_members",
 ] as const;
 
 const TELEMETRY = [

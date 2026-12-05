@@ -1943,3 +1943,27 @@ Plan: `brain/build-reports/os-country-aware-plan.md`. Gate: `docs/gates/os-m0b.m
   added to the URL inside the adapter only, and scrubbed from every error; a planted-key test scans
   every table.
 - **Who:** Claude (implementing the approved plan), 2026-12-05.
+
+## 2026-12-05 — Outbound Phase 2 (Market Map): how it was built
+
+- **Maps attributes live in `cell_members` (facts), not as claims.** A claim's `entity_id` is a Companies
+  House number, and most Maps rows have none; members are keyed on `business_id` instead. Only
+  re-map deltas become rows elsewhere (`signals`, `untrusted`, lane `paid_own_use`).
+- **No place id:** a Maps row's `bz:` id is a hash of its Google Maps `cid` (from the listing URL), else
+  market + name + postcode. No review text, reviewer or owner name is ever read (the parser never looks
+  at unknown columns).
+- **UK placement** uses the postcodes of companies we hold (known bias 25), never a model. **US** uses the
+  committed ZCTA → county file.
+- **Mapping spend:** the £1.50 cap goes to treg as its hold (`X-Treg-Route-Max-Cost`); the hold is put on
+  the cost ledger when the job starts and settled to rows-with-email × £0.0015 with a negative
+  `adjustment` event when it finishes. treg's real billing is to be confirmed in Phase 8. The £50 mapping
+  budget counts settled spend plus the cap of every job in flight; the cell that would pass it is refused
+  before any call.
+- **`maps_scrape_validate` is now parsed** (`treg_scrape_plan`) like its sibling tools: they share one
+  source, and the source registry's drift check keeps one fingerprint per source, so a raw-JSON validate
+  followed by a parsed start was flagged as drift (a Phase 1 bug found here).
+- **The mapper job** (`map_cells`, on the cron) always defines the cells and refreshes registry counts
+  (free), and spends only when the `market_map` playbook may act and the Maps source is connected
+  (Archie, Phase 8). `market_map` tasks fall under the default £5/day playbook cap, so the £50 mapping
+  run needs Archie's recorded spend-tier raise before Phase 8.
+- **Who:** Claude (implementing the approved plan), 2026-12-05.

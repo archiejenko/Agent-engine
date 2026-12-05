@@ -190,7 +190,7 @@
               "max": 900
             }
           },
-          "response": "json",
+          "response": "treg_scrape_plan",
           "cache": "never",
           "_args_note": "Same body as the real start, with dry_run pinned true. One Google Maps category per cell (variants off, so neighbouring trades don't leak in), one email per company, rows as the limit basis.",
           "schema_sha256": null

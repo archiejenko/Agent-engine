@@ -1,6 +1,13 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { type InfraConfig, loadInfraConfig, loadMarketPacksConfig } from "@ae/config";
+import {
+  type InfraConfig,
+  loadInfraConfig,
+  loadMappingConfig,
+  loadMapsCategories,
+  loadMarketPacksConfig,
+  loadOffersConfig,
+} from "@ae/config";
 import type { Claim, Lane, NodeResult } from "@ae/contracts";
 import { NODE_CATALOGUE } from "@ae/graph";
 import { BREAK, good } from "@ae/guardrails/fixtures";
@@ -31,6 +38,9 @@ import { detectSignal } from "./detect-signal.ts";
 import { enrichNode } from "./enrich.ts";
 import { NODE_FAKE_HANDLERS } from "./fakes.ts";
 import { countsAsComplaint, handleReplyNode } from "./handle-reply.ts";
+import { ingestCellRows } from "./map-cell.ts";
+import { parseMapsCsv } from "./maps-csv.ts";
+import { cellDefinitions } from "./market-map.ts";
 import { measureNode } from "./measure.ts";
 import { resolveEntityNode } from "./resolve.ts";
 import { sendNode } from "./send.ts";
@@ -840,6 +850,151 @@ export async function evalSend(root: string): Promise<EvalResult> {
   );
 }
 
+/**
+ * map_cell@1 (outbound Phase 2): hand-written Maps files with known answers through the real parser,
+ * placement, resolution, storage and aggregation. A planted review text, owner name or free-mail address
+ * found anywhere in what was stored counts as personal data kept (threshold 0).
+ */
+export async function evalMapCell(root: string): Promise<EvalResult> {
+  type Cell = {
+    treg_rows: number;
+    treg_with_email: number;
+    no_website: number;
+    ch_match_rate: number | null;
+    free_mail_share: number | null;
+    web_build: number;
+    reputation: number;
+  };
+  const f = load<{
+    cases: {
+      id: string;
+      region_code: string;
+      category: string;
+      csv: string;
+      postcodes: Record<string, string>;
+      entities: {
+        entity_id: string;
+        name: string;
+        postcode: string;
+        lad_code: string;
+        sic_codes: string[];
+      }[];
+      expected: Record<string, number> & { cells: Record<string, Cell> };
+    }[];
+  }>(root, "map_cell");
+  const cfg = loadMappingConfig();
+  const categories = loadMapsCategories();
+  const offers = loadOffersConfig();
+  const failures: string[] = [];
+  let right = 0;
+  let leaked = 0;
+  for (const c of f.cases) {
+    const storage = await fresh();
+    const defs = cellDefinitions(cfg, categories);
+    await storage.cells.define(defs);
+    if (c.entities.length) {
+      const run = (await storage.runs.start({ kind: "eval-seed" })).run_id;
+      await storage.entities.upsertMany(
+        c.entities.map((e) => ({
+          ...e,
+          name_normalised: normaliseName(e.name),
+          company_status: "active",
+          accounts_category: null,
+          charges_count: null,
+          incorporation_date: null,
+        })),
+        run,
+      );
+    }
+    const region = cfg.regions.find((r) => r.region_code === c.region_code);
+    const cell = defs.find(
+      (d) => d.region_code === c.region_code && d.maps_category === c.category,
+    );
+    const stored = cell ? await storage.cells.get(cell.cell_id) : null;
+    if (!region || !stored) {
+      failures.push(`${c.id}: no cell for ${c.region_code} × ${c.category}`);
+      continue;
+    }
+    const rows = parseMapsCsv(c.csv, cfg.free_mail_domains);
+    const got = await ingestCellRows(
+      {
+        storage,
+        now: () => new Date(),
+        synthetic: true,
+        ladForPostcode: async (pc: string) => c.postcodes[pc] ?? null,
+      },
+      stored,
+      region,
+      rows,
+      { runId: runId(), cfg, offers, categories },
+    );
+    const bad: string[] = [];
+    for (const [k, v] of Object.entries(c.expected))
+      if (k !== "cells" && (got as unknown as Record<string, number>)[k] !== v)
+        bad.push(`${k} ${(got as unknown as Record<string, number>)[k]} ≠ ${v}`);
+    for (const [cellId, want] of Object.entries(c.expected.cells)) {
+      const m = got.measurements.get(cellId);
+      if (!m) {
+        bad.push(`${cellId}: not measured`);
+        continue;
+      }
+      const have: Cell = {
+        treg_rows: m.treg_rows,
+        treg_with_email: m.treg_with_email,
+        no_website: m.densities.no_website?.share ?? 0,
+        ch_match_rate: m.ch_match_rate,
+        free_mail_share: m.free_mail_share,
+        web_build: m.offer_fit.web_build ?? 0,
+        reputation: m.offer_fit.reputation ?? 0,
+      };
+      for (const k of Object.keys(want) as (keyof Cell)[]) {
+        const a = have[k];
+        const b = want[k];
+        const same = a === null || b === null ? a === b : Math.abs(a - b) < 1e-9;
+        if (!same) bad.push(`${cellId} ${k} ${a} ≠ ${b}`);
+      }
+    }
+    if (bad.length) failures.push(`${c.id}: ${bad.join("; ")}`);
+    else right++;
+    // Personal data the parser must never keep: review text, reviewer/owner names, free-mail addresses.
+    const kept = JSON.stringify({
+      members: await Promise.all(
+        Object.keys(c.expected.cells).map((id) => storage.cellMembers.forCell(id)),
+      ),
+      contacts: await Promise.all(
+        [
+          ...new Set(
+            (
+              await Promise.all(
+                Object.keys(c.expected.cells).map((id) => storage.cellMembers.forCell(id)),
+              )
+            )
+              .flat()
+              .map((m) => m.business_id),
+          ),
+        ].map(async (b) => [
+          await storage.contacts.forBusiness(b),
+          await storage.vault.businesses.get(b),
+        ]),
+      ),
+    }).toLowerCase();
+    for (const planted of ["pat reviewer", "owner person", "great job", "@gmail.com", "@yahoo.com"])
+      if (kept.includes(planted)) {
+        leaked++;
+        failures.push(`${c.id}: stored "${planted}"`);
+      }
+  }
+  return result(
+    "map_cell",
+    "map_cell@1",
+    f.cases.length,
+    { known_answers: right / f.cases.length, personal_data: leaked },
+    { known_answers_min: 1, personal_data_max: 0 },
+    0,
+    failures,
+  );
+}
+
 /** Every node eval set, in catalogue order. */
 export async function runAllNodeEvals(
   root: string,
@@ -860,5 +1015,6 @@ export async function runAllNodeEvals(
     await evalSend(root),
     await evalHandleReply(root),
     await evalMeasure(root),
+    await evalMapCell(root),
   ];
 }

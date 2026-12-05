@@ -5,6 +5,7 @@ import type { IdeaMatrixStorage } from "./idea-matrix.ts";
 import type { IdeasStorage } from "./ideas.ts";
 import type { LettersStorage } from "./letters.ts";
 import type { OsStorage } from "./os.ts";
+import type { OutboundStorage } from "./outbound.ts";
 import type { Phase2Storage } from "./phase2.ts";
 import type { Phase3Storage } from "./phase3.ts";
 import type { Phase4Storage } from "./phase4.ts";
@@ -100,7 +101,8 @@ export interface Storage
     V4P3Storage,
     V4SalesStorage,
     V4P5Storage,
-    OsStorage {
+    OsStorage,
+    OutboundStorage {
   runs: {
     start(input: { kind: string; config_versions?: Record<string, string> }): Promise<Run>;
     finish(runId: string, status: Exclude<RunStatus, "running">): Promise<void>;

@@ -872,6 +872,7 @@ export const IntegrationTool = z
       "json",
       "exa_search_text",
       "exa_fetch_text",
+      "treg_scrape_plan",
       "treg_scrape_job",
       "treg_signed_url",
       "treg_people_email",
@@ -1372,3 +1373,4 @@ export function tagCost<
   return { ...e, cost_kind: e.cost_kind ?? classifyCost(e, cfg) };
 }
 export * from "./os.ts";
+export * from "./outbound.ts";

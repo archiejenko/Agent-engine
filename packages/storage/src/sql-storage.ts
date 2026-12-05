@@ -8,6 +8,7 @@ import { ideaMatrixStorage } from "./idea-matrix.ts";
 import { ideasStorage } from "./ideas.ts";
 import { lettersStorage } from "./letters.ts";
 import { osStorage } from "./os.ts";
+import { outboundStorage } from "./outbound.ts";
 import { phase2 } from "./phase2.ts";
 import { phase3 } from "./phase3.ts";
 import { phase4 } from "./phase4.ts";
@@ -183,6 +184,7 @@ export class SqlStorage implements Storage {
       v4SalesStorage(db),
       v4P5Storage(db),
       osStorage(db),
+      outboundStorage(db),
     );
   }
   declare signals: Storage["signals"];
@@ -236,6 +238,11 @@ export class SqlStorage implements Storage {
   declare hypotheses: Storage["hypotheses"];
   declare ideaMatrix: Storage["ideaMatrix"];
   declare vault: Storage["vault"];
+  declare cells: Storage["cells"];
+  declare cellRuns: Storage["cellRuns"];
+  declare cellMembers: Storage["cellMembers"];
+  declare burn: Storage["burn"];
+  declare contacts: Storage["contacts"];
   declare portfolio: Storage["portfolio"];
   declare auditLog: Storage["auditLog"];
   declare sectorPlace: Storage["sectorPlace"];

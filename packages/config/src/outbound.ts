@@ -1,0 +1,144 @@
+import { categorySlug } from "@ae/contracts";
+import { z } from "zod";
+import mappingJson from "./mapping.json" with { type: "json" };
+import categoriesJson from "./maps-categories.json" with { type: "json" };
+import { loadChSicCodes, loadNaics2022, loadPlacesConfig, loadUsPlaces } from "./os.ts";
+import usRegistryJson from "./us-registry-counts.json" with { type: "json" };
+
+/**
+ * Outbound overhaul Phase 2 (PLAN-outbound.md §3.2): the Market Map's config. Business choices (which
+ * categories, which places, the budget, the assumed conversion rates) live here, not in code.
+ */
+
+const withoutNote = (raw: unknown) => {
+  if (!raw || typeof raw !== "object") return raw;
+  const { _note: _, ...rest } = raw as Record<string, unknown>;
+  return rest;
+};
+
+const SLUG = z.string().regex(/^[a-z0-9_]{2,60}$/);
+
+export const MapsCategory = z
+  .strictObject({
+    /** The Google Maps category name MapsData is queried with. */
+    category: z.string().min(2),
+    slug: SLUG,
+    pilot: z.boolean(),
+    sic_codes: z.array(z.string().regex(/^\d{5}$/)).min(1),
+    naics_codes: z.array(z.string().regex(/^\d{6}$/)).min(1),
+    note: z.string().optional(),
+  })
+  .refine((c) => c.slug === categorySlug(c.category), {
+    message: "slug must be the category name, normalised (it is the cell id's last part)",
+    path: ["slug"],
+  });
+export type MapsCategory = z.infer<typeof MapsCategory>;
+
+export const MapsCategoriesConfig = z.strictObject({
+  version: z.number().int().positive(),
+  categories: z.array(MapsCategory).min(1),
+});
+export type MapsCategoriesConfig = z.infer<typeof MapsCategoriesConfig>;
+
+/** The crosswalk, checked: unique slugs, and every code on the Companies House and NAICS 2022 lists. */
+export function loadMapsCategories(raw: unknown = categoriesJson): MapsCategoriesConfig {
+  const c = MapsCategoriesConfig.parse(withoutNote(raw));
+  const slugs = c.categories.map((x) => x.slug);
+  if (new Set(slugs).size !== slugs.length)
+    throw new Error("maps-categories.json: a slug is listed twice");
+  const sic = new Set(loadChSicCodes().codes.map((x) => x.code));
+  const naics = new Set(loadNaics2022().codes.map((x) => x.code));
+  for (const cat of c.categories) {
+    for (const s of cat.sic_codes)
+      if (!sic.has(s)) throw new Error(`maps-categories.json: ${cat.slug} has unknown SIC ${s}`);
+    for (const n of cat.naics_codes)
+      if (!naics.has(n))
+        throw new Error(`maps-categories.json: ${cat.slug} has unknown NAICS ${n}`);
+  }
+  return c;
+}
+
+export const MappingRegion = z.strictObject({
+  market: z.enum(["UK", "US"]),
+  /** UK: ONS LAD code; US: 5-digit county FIPS. */
+  region_code: z.string().regex(/^(E\d{8}|\d{5})$/),
+  region_name: z.string().min(2),
+  country: z.enum(["uk", "us"]),
+  /** MapsData's `state` for each city (England; a US state code). */
+  state: z.string().min(2),
+  cities: z.array(z.string().min(2)).min(1).max(50),
+});
+export type MappingRegion = z.infer<typeof MappingRegion>;
+
+export const MappingConfig = z
+  .strictObject({
+    version: z.number().int().positive(),
+    /** The whole mapping budget (Archie: £50). A cell that would take spend past it is refused. */
+    budget_gbp: z.number().positive(),
+    per_cell_max_cost_gbp: z.number().positive(),
+    remap_days: z.number().int().positive(),
+    max_emails_per_company: z.literal(1),
+    limit_basis: z.literal("rows"),
+    /** Category variants would leak neighbouring trades into a cell. */
+    include_variants: z.literal(false),
+    total_limit_max: z.number().int().positive().max(900),
+    poll: z.strictObject({
+      interval_ms: z.number().int().positive(),
+      max_polls: z.number().int().positive(),
+    }),
+    regions: z.array(MappingRegion).min(1),
+    free_mail_domains: z.array(z.string().regex(/^[a-z0-9.-]+\.[a-z]{2,}$/)).min(5),
+    signals: z.strictObject({
+      low_rating_below: z.number().min(1).max(5),
+      few_reviews_below: z.number().int().positive(),
+      rating_change_at_least: z.number().positive(),
+    }),
+    expected_margin: z.strictObject({
+      /** Rule 23: placeholders until outcomes exist; every figure built on them says "assumed". */
+      assumed: z.boolean(),
+      reply_rate: z.number().min(0).max(1),
+      close_rate_of_replies: z.number().min(0).max(1),
+      _note: z.string().optional(),
+    }),
+  })
+  .refine((m) => m.per_cell_max_cost_gbp <= m.budget_gbp, {
+    message: "one cell can't cost more than the whole budget",
+    path: ["per_cell_max_cost_gbp"],
+  });
+export type MappingConfig = z.infer<typeof MappingConfig>;
+
+/** Every region must be a known place: a LAD in places.json, or a county of an enabled US state. */
+export function loadMappingConfig(raw: unknown = mappingJson): MappingConfig {
+  const m = MappingConfig.parse(withoutNote(raw));
+  const codes = m.regions.map((r) => r.region_code);
+  if (new Set(codes).size !== codes.length)
+    throw new Error("mapping.json: a region is listed twice");
+  const lads = new Set(loadPlacesConfig().places.map((p) => p.lad));
+  const fips = new Set(loadUsPlaces().counties.map((c) => c.fips));
+  for (const r of m.regions) {
+    if (r.market === "UK" && (r.country !== "uk" || !lads.has(r.region_code)))
+      throw new Error(`mapping.json: ${r.region_code} isn't a known UK place`);
+    if (r.market === "US" && (r.country !== "us" || !fips.has(r.region_code)))
+      throw new Error(`mapping.json: ${r.region_code} isn't a county of an enabled US state`);
+  }
+  return m;
+}
+
+/**
+ * County Business Patterns establishment counts (generated by scripts/import-cbp.ts from the committed
+ * Census file): county FIPS -> NAICS -> establishments, for the enabled states and the crosswalk's codes.
+ */
+export const UsRegistryCounts = z.strictObject({
+  source: z.url(),
+  retrieved: z.iso.date(),
+  version: z.string().min(4),
+  sha256: z.string().regex(/^[0-9a-f]{64}$/),
+  counts: z.record(
+    z.string().regex(/^\d{5}$/),
+    z.record(z.string().regex(/^\d{6}$/), z.number().int().nonnegative()),
+  ),
+});
+export type UsRegistryCounts = z.infer<typeof UsRegistryCounts>;
+export function loadUsRegistryCounts(raw: unknown = usRegistryJson): UsRegistryCounts {
+  return UsRegistryCounts.parse(withoutNote(raw));
+}

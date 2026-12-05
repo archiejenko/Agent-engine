@@ -6,6 +6,7 @@ import { complyNode } from "./comply.ts";
 import { detectSignal } from "./detect-signal.ts";
 import { enrichNode } from "./enrich.ts";
 import { handleReplyNode } from "./handle-reply.ts";
+import { mapCellNode } from "./map-cell.ts";
 import { measureNode } from "./measure.ts";
 import { resolveEntityNode } from "./resolve.ts";
 import { sendNode } from "./send.ts";
@@ -17,7 +18,8 @@ import { writeMessageNode } from "./write-message.ts";
  * deterministic nodes get no model; batch nodes reach the model only through the model-jobs queue;
  * handle_reply alone gets a real-time model; send alone gets the tool registry.
  */
-export type NodeEnvKind = "deterministic" | "batch" | "enrich" | "realtime" | "send";
+/** `map`: map_cell's env, the tool registry (for its four mapping tools only) and no model. */
+export type NodeEnvKind = "deterministic" | "batch" | "enrich" | "realtime" | "send" | "map";
 // biome-ignore lint/suspicious/noExplicitAny: each node checks its own input type.
 type Run = (input: any, env: any) => Promise<NodeResult<unknown>>;
 
@@ -33,6 +35,7 @@ export const NODE_IMPLS: Record<string, { env: NodeEnvKind; run: Run }> = {
   "write_message@1": { env: "batch", run: writeMessageNode },
   "enrich@1": { env: "enrich", run: enrichNode },
   "handle_reply@1": { env: "realtime", run: handleReplyNode },
+  "map_cell@1": { env: "map", run: mapCellNode },
 };
 
 /** Every catalogued node has an implementation whose env matches its contract. */
@@ -42,7 +45,7 @@ export function implProblems(): string[] {
     const ref = `${c.node_id}@${c.version}`;
     const impl = NODE_IMPLS[ref];
     if (!impl) out.push(`${ref} has no implementation`);
-    else if (!c.uses_llm && !["deterministic", "send"].includes(impl.env))
+    else if (!c.uses_llm && !["deterministic", "send", "map"].includes(impl.env))
       out.push(`${ref} is deterministic but its env (${impl.env}) can reach a model`);
     else if (c.urgency === "batch" && !["batch", "enrich"].includes(impl.env))
       out.push(`${ref} is batched but its env is ${impl.env}`);

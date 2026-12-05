@@ -141,6 +141,40 @@ const optInt = (parser: string, v: unknown, name: string): number | null => {
   return v;
 };
 
+/**
+ * A MapsData validate answer (the free dry run). Kept: the resolved query terms, places, row limit and
+ * whether the job would be clamped to the account's allowance. Outbound Phase 2: parsed, not raw, because
+ * every maps tool shares one source and the registry's drift check keeps one fingerprint per source.
+ */
+export interface ScrapePlan {
+  query_terms: string[];
+  regions: { city: string; state: string | null }[];
+  total_limit: number | null;
+  clamped_to_allowance: boolean;
+}
+
+export function parseTregScrapePlan(raw: unknown): ScrapePlan {
+  const P = "treg_scrape_plan";
+  const o = obj(P, raw);
+  if (!Array.isArray(o.query_terms) || !o.query_terms.every((t) => typeof t === "string"))
+    throw new ResponseFormatError(P, "no query terms");
+  if (!Array.isArray(o.regions)) throw new ResponseFormatError(P, "no regions");
+  const regions = o.regions.map((r) => {
+    const x = obj(P, r);
+    if (typeof x.city !== "string") throw new ResponseFormatError(P, "a region has no city");
+    return {
+      city: x.city.slice(0, 100),
+      state: typeof x.state === "string" ? x.state.slice(0, 60) : null,
+    };
+  });
+  return {
+    query_terms: (o.query_terms as string[]).map((t) => t.slice(0, 100)).slice(0, 20),
+    regions: regions.slice(0, 50),
+    total_limit: optInt(P, o.total_limit, "total_limit"),
+    clamped_to_allowance: o.clamped_to_allowance === true,
+  };
+}
+
 export interface ScrapeJob {
   job_id: string;
   status: string;
@@ -245,6 +279,7 @@ export type ResponseParser =
   | "json"
   | "exa_search_text"
   | "exa_fetch_text"
+  | "treg_scrape_plan"
   | "treg_scrape_job"
   | "treg_signed_url"
   | "treg_people_email"
@@ -258,6 +293,8 @@ export function parseResponse(parser: ResponseParser, raw: unknown): unknown {
       return parseExaSearchText(raw);
     case "exa_fetch_text":
       return parseExaFetchText(raw);
+    case "treg_scrape_plan":
+      return parseTregScrapePlan(raw);
     case "treg_scrape_job":
       return parseTregScrapeJob(raw);
     case "treg_signed_url":

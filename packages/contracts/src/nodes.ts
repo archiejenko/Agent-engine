@@ -37,6 +37,14 @@ export const NodeContract = z
     failure_modes: z.array(z.string().regex(/^[a-z][a-z0-9_]{1,47}$/)).min(1),
     /** The eval set's id: a folder under evals/. */
     eval_set: z.string().regex(/^[a-z][a-z0-9_-]{1,47}$/),
+    /**
+     * Outbound overhaul Phase 2: the registry tools this node may call, and nothing else (the tool
+     * registry refuses any other, and a graph holding it may run only nodes in the same set).
+     */
+    tools: z
+      .array(z.string().regex(/^[a-z][a-z0-9_]{1,63}$/))
+      .min(1)
+      .optional(),
   })
   .superRefine((c, ctx) => {
     if (c.uses_llm !== (c.urgency !== "none"))

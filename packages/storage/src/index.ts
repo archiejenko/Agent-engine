@@ -24,6 +24,14 @@ export type * from "./idea-matrix.ts";
 export type * from "./ideas.ts";
 export type * from "./letters.ts";
 export { type Migration, migrate, rollback, splitSqlStatements } from "./migrate.ts";
+export type {
+  CellDefinition,
+  CellMeasurement,
+  CellMember,
+  CellRun,
+  CellRunStatus,
+  StoredCell,
+} from "./outbound.ts";
 export type * from "./phase2.ts";
 export type * from "./phase3.ts";
 export type * from "./phase4.ts";

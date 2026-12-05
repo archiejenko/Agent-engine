@@ -143,6 +143,129 @@ const GATES: Record<string, { files: string[]; checks: Check[]; notes: string[] 
       "The new treg and NeverBounce tools ship unpinned (NeverBounce publishes no schema, so it is exempt with a note), so they run dry only until Archie pins them in Phase 8.",
     ],
   },
+  "2": {
+    files: [
+      "packages/nodes/src/__tests__/map-cell.test.ts",
+      "packages/nodes/src/__tests__/evals.test.ts",
+      "packages/nodes/src/__tests__/nodes.test.ts",
+      "packages/storage/src/__tests__/outbound.test.ts",
+      "packages/storage/src/__tests__/placement.test.ts",
+      "packages/graph/src/__tests__/compiler.test.ts",
+      "packages/graph/src/__tests__/nodes.test.ts",
+      "packages/infra/src/__tests__/integrations-outbound.test.ts",
+      "apps/api/src/map-routes.test.ts",
+      "apps/api/src/map-cells-job.test.ts",
+      "tests/os-country.test.ts",
+      "tests/mobile-layout.test.ts",
+      "tests/architecture.test.ts",
+    ],
+    checks: [
+      {
+        criterion:
+          "Strict Maps parser: review text, owner names and free-mail addresses never kept; schema drift refused",
+        tests: [
+          "keeps the known columns; drops review text, owner names and free-mail addresses",
+          "a file missing a column we rely on is refused as schema drift",
+          "map_cell turns a drifted file into a failed run",
+        ],
+      },
+      {
+        criterion:
+          "Mapping budget £50: the cell that would pass it is refused before any paid call",
+        tests: [
+          "the cell that would take spend past £50 is refused before any paid call",
+          "with £1.50 left exactly, the cell runs",
+          "a job in flight holds its cap against the budget",
+          "runMarketMap stops at the budget",
+          "the mapping budget counts settled spend and the cap of jobs in flight",
+        ],
+      },
+      {
+        criterion:
+          "£1.50 per-cell cap goes to treg as the provider hold; total_limit is what it pays for",
+        tests: ["the cap goes to the provider as its hold"],
+      },
+      {
+        criterion:
+          "map_cell calls only its four mapping tools (no people finder, NeverBounce, report or model); the compiler refuses a mapping graph with anything else",
+        tests: [
+          "the registry refuses people finder, NeverBounce and report tools for the mapping step",
+          "a full run calls only the mapping tools, and no model port exists",
+          "rule mapping: rejects a mapping graph that also runs a researcher",
+          "rule mapping: passes a graph that only maps a cell",
+          "the deterministic node files import no model code",
+        ],
+      },
+      {
+        criterion: "Rule 17: a crash after start replays the recorded job, never a second one",
+        tests: [
+          "resuming the same task replays the recorded job and finishes it",
+          "a second run of a finished task is refused",
+        ],
+      },
+      {
+        criterion: "Re-map deltas become signals (new business, lost website, rating change)",
+        tests: [
+          "a new business, a lost website and a rating move of 0.3+ each raise one signal",
+          "a cell's first mapping raises no new_business signals",
+          "re-mapping the cell a month later writes the deltas as signals",
+        ],
+      },
+      {
+        criterion: "Aggregation, heatmap numbers and lead burn match hand-computed fixtures",
+        tests: [
+          "densities, shares and offer fit",
+          "a US cell never reports Companies House reachability",
+          "mapped → approved → contacted → cooling / opted out / never contacted",
+          "every node eval set passes in the sandbox setup",
+          "a cell's detail has registry vs Maps, densities, margins (assumed) and burn",
+        ],
+      },
+      {
+        criterion:
+          "Registry counts: Companies House × LAD, Census CBP × county (committed file, hash-checked)",
+        tests: [
+          "UK counts come from the companies we hold; US from the committed CBP file",
+          "a dissolved company isn't counted",
+          "every committed file matches its manifest hash",
+        ],
+      },
+      {
+        criterion:
+          "Cost on fakes ≤ 1.5 × the catalogue estimate (£0.30) after settlement; no key stored",
+        tests: [
+          "the hold is settled down to email rows",
+          "no key value lands in anything map_cell stored",
+          "node cost on fakes is within 1.5x",
+        ],
+      },
+      {
+        criterion: "Migration facts 0008 up/down; cell_members in one store; storage rules",
+        tests: [
+          "the split migration runs up, down and up again",
+          "every table is in exactly one store",
+          "no foreign key crosses a store",
+          "redefining a cell keeps its counts",
+          "a postcode held under two LADs gets no answer",
+        ],
+      },
+      {
+        criterion:
+          "The mapper job spends nothing with the kill switch on or the Maps source unconnected; Map page at 390 px with no sideways scroll",
+        tests: [
+          "the cron enqueues it; it defines the pilot cells with registry counts",
+          "with the kill switch off but the Maps source unconnected, nothing is spent",
+          "a simulated mapping is hidden unless asked for",
+          "seeded data at 390px",
+          "empty database at 390px",
+        ],
+      },
+    ],
+    notes: [
+      "Fakes only: £0 external spend. The Maps files are hand-written; the treg responses are the Phase 1 fixtures.",
+      "Expected margins use ASSUMED reply and close rates (rule 23) and are labelled assumed on every view.",
+    ],
+  },
 };
 
 const gate = GATES[values.phase as string];

@@ -8,6 +8,7 @@ import { Ideas } from "./Ideas.tsx";
 import { Inbox } from "./Inbox.tsx";
 import { Inboxes } from "./Inboxes.tsx";
 import { ControlsTabs, Keys } from "./Keys.tsx";
+import { MarketMap } from "./Map.tsx";
 import { engineOpen, legacyRoute, redirectOf, tabOf } from "./os/routes.ts";
 import { EmptyState, MorePage, PlaceholderPage, Shell } from "./os/Shell.tsx";
 import { Plan } from "./Plan.tsx";
@@ -109,15 +110,8 @@ export function App() {
             { label: "Inbox", href: "#/more/inbox" },
           ]}
         />
-      ) : page === "/map" ? (
-        <PlaceholderPage
-          title="Map"
-          coming="Every company on the map by sector and place, and where each one sits in the funnel. A later phase."
-          links={[
-            { label: "Companies", href: "#/more/crm" },
-            { label: "Board", href: "#/more/board" },
-          ]}
-        />
+      ) : page === "/map" || page.startsWith("/map?") ? (
+        <MarketMap />
       ) : page === "/agents" ? (
         <PlaceholderPage
           title="Agents"

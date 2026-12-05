@@ -106,7 +106,16 @@ describe("every catalogued node has the right kind of implementation (v4 Phase 3
   });
 
   it("the deterministic node files import no model code (static check)", () => {
-    for (const f of ["detect-signal.ts", "resolve.ts", "comply.ts", "measure.ts", "send.ts"]) {
+    for (const f of [
+      "detect-signal.ts",
+      "resolve.ts",
+      "comply.ts",
+      "measure.ts",
+      "send.ts",
+      "map-cell.ts",
+      "market-map.ts",
+      "maps-csv.ts",
+    ]) {
       const src = readFileSync(join(ROOT, "packages/nodes/src", f), "utf8");
       expect(src, f).not.toMatch(
         /askBatched|batchedCall|ModelClient|\.complete\(|model-jobs|from "@ae\/ports"|RealtimeEnv|BatchEnv/,

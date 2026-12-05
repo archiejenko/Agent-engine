@@ -62,6 +62,7 @@ import { type AskQuestion, mountIdeas } from "./ideas-routes.ts";
 import { mountInboxes } from "./inboxes-route.ts";
 import { mountLetters } from "./letters-route.ts";
 import { mountLive } from "./live-routes.ts";
+import { mountMap } from "./map-routes.ts";
 import { mountPanels } from "./panels.ts";
 import { claimRateLimit, defaultClaimLimiter, hostGate, type RateLimiter } from "./public-host.ts";
 import { mountV3 } from "./v3-routes.ts";
@@ -675,6 +676,7 @@ export function createApp(deps: AppDeps) {
   });
   // Agent Engine OS M0: the live feed (server-sent events + polling fallback), behind Access, never cached.
   mountLive(app, { storage: deps.storage });
+  mountMap(app, { storage: deps.storage });
   mountClaims(app, {
     storage: deps.storage,
     ...(deps.payments ? { payments: deps.payments } : {}),

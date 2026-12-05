@@ -29,6 +29,7 @@ import {
   parseNeverBounceCheck,
   parseTregPeopleEmail,
   parseTregScrapeJob,
+  parseTregScrapePlan,
   parseTregSignedUrl,
 } from "../integration-parsers.ts";
 import {
@@ -608,6 +609,28 @@ describe("response parsers (strict; personal fields and signed links dropped)", 
     );
     expect(() => parseNeverBounceCheck(fx("neverbounce/auth-failure.json").body)).toThrow(
       /success/,
+    );
+  });
+});
+
+describe("maps_scrape_validate is parsed like its siblings (outbound phase 2)", () => {
+  it("passes: validate then start on the same source; the plan keeps only what we use", async () => {
+    await setup();
+    const v = (await call("maps_scrape_validate", SCRAPE)).result as { body: unknown };
+    expect(v.body).toEqual({
+      query_terms: ["Plumber"],
+      regions: [{ city: "Bolton", state: "England" }],
+      total_limit: 300,
+      clamped_to_allowance: false,
+    });
+    // One fingerprint per source: the start that follows isn't mistaken for format drift.
+    await expect(call("maps_scrape_start", SCRAPE)).resolves.toBeDefined();
+  });
+
+  it("fails: a plan with no query terms or a region without a city is format drift", () => {
+    expect(() => parseTregScrapePlan({ regions: [] })).toThrow(/no query terms/);
+    expect(() => parseTregScrapePlan({ query_terms: ["x"], regions: [{ state: "FL" }] })).toThrow(
+      /no city/,
     );
   });
 });

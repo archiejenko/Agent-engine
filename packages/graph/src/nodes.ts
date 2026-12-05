@@ -216,6 +216,32 @@ const RAW: unknown[] = [
     failure_modes: ["bad_input", "no_data"],
     eval_set: "measure",
   },
+  {
+    // Outbound Phase 2 (PLAN-outbound.md §3). Pays a provider (treg → MapsData) through the tool
+    // registry's budget and effect record, but sends nothing: not `external` in the send sense.
+    node_id: "map_cell",
+    version: 1,
+    description:
+      "Maps one Market Map cell (region × Maps category): one paid scrape, parsed strictly, placed, resolved and counted.",
+    inputs: [f("cell_id", "string", "market cell id, e.g. UK:E08000001:plumber")],
+    outputs: [
+      f("measurement", "json", "rows, with-email, densities, match rate, offer fit, cost"),
+      f("stats", "json", "kept, closed, out of area, unplaced, matched, contacts", true),
+    ],
+    uses_llm: false,
+    llm_reason: null,
+    urgency: "none",
+    external: false,
+    expected_cost_gbp: 0.3,
+    failure_modes: ["bad_input", "over_budget", "schema_drift", "source_down"],
+    eval_set: "map_cell",
+    tools: [
+      "maps_scrape_validate",
+      "maps_scrape_start",
+      "maps_scrape_status",
+      "maps_scrape_results",
+    ],
+  },
 ];
 
 export const NODE_CATALOGUE: NodeContract[] = RAW.map((r) => NodeContract.parse(r));

@@ -48,10 +48,19 @@ export const RULES = [
   "steps", // 15
   "ids", // 16 (Workflow-safe ids; enforced by the schema)
   "guardrail_state", // 17 (v4 Phase 2: a graph can never hold or write guardrail state, rule 14)
+  "mapping", // 18 (outbound Phase 2: a mapping graph runs only mapping nodes and their tools)
 ] as const;
 export type Rule = (typeof RULES)[number];
 
 /** State-key names reserved for the guardrail layer (rule 17). */
+/**
+ * Rule 18 (PLAN-outbound.md §3.3): during mapping, never people finders, NeverBounce, reports or
+ * per-business model calls. A graph holding map_cell may hold only these core nodes, plain functions,
+ * conditions, waits and fan-outs, and tool nodes for map_cell's own tools.
+ */
+export const MAPPING_NODES = ["map_cell@1", "resolve_entity@1"];
+const MAPPING_KINDS = ["function", "condition", "wait", "fanout", "join"];
+
 export const GUARDRAIL_STATE =
   /^(guardrail|compliance|suppression|spend_cap|cap|budget|breaker|autonomy|kill|inbox_limit|market_pack)(_|$)/;
 
@@ -185,6 +194,8 @@ export async function compile(
           i.cost = Math.max(i.cost, node.expected_cost_gbp);
           // The send node's only tool is send_email: the lane and role rules check it like any tool.
           if (node.external) i.tools = ["send_email"];
+          // A node that declares its tools (map_cell) is checked against exactly those.
+          else if (node.tools) i.tools = [...node.tools];
         } else err("references", n.id, `no promoted playbook or core node ${n.ref}`);
         break;
       }
@@ -245,6 +256,23 @@ export async function compile(
     }
     info.set(n.id, i);
   }
+  // ---- 18 mapping: a graph that maps runs nothing but mapping.
+  if (spec.nodes.some((n) => n.kind === "subgraph" && n.ref.startsWith("map_cell@"))) {
+    const mapTools = new Set(lib.nodes?.find((x) => x.ref === "map_cell@1")?.tools ?? []);
+    for (const n of spec.nodes) {
+      const ok =
+        MAPPING_KINDS.includes(n.kind) ||
+        (n.kind === "subgraph" && MAPPING_NODES.includes(n.ref)) ||
+        (n.kind === "tool" && mapTools.has(n.ref));
+      if (!ok)
+        err(
+          "mapping",
+          n.id,
+          `${n.kind} ${n.ref} can't run in a mapping graph (no people finders, email verification, reports or model work while mapping)`,
+        );
+    }
+  }
+
   const metric = functionById(spec.successMetric.measuredBy);
   if (!metric?.metric)
     err(

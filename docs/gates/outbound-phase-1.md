@@ -45,7 +45,7 @@ Plan: `PLAN-outbound.md` §11 Phase 1 (approved 2026-12-05). Checks: `pnpm gate:
 | Migrations up/down + placement | pass (suite: up → down → up identical schema); **prod-copy rehearsal** `pnpm rehearse:prod`: core 30 → 44, facts 7, telemetry 6, 0 FK violations, nothing misplaced |
 | Cost on fakes ≤ 1.5× estimate | pass (`maps_scrape_start`, `people_email_find`, `verify_email`); no paid tool without `max_cost_gbp` (loader refuses it) |
 | UI at 390 px | CRM list (seeded, empty, error), board error, US company, UK company, company error: no sideways scroll. Screens in `docs/screens/outbound-1/` |
-| CI | see the commit's checks (link below) |
+| CI | green: https://github.com/archiejenko/Agent-engine/actions/runs/47461246048 (commit 12c4361) |
 
 ## Changed old tests (why)
 - `placement.test.ts`: lists the 7 new migrations, and expects the new `allocation_events` triggers.

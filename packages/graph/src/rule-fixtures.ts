@@ -66,6 +66,17 @@ export function fixtureLibrary(policy: GraphPolicy): NodeLibrary {
         stats: { runs: 0, success_rate: null, avg_cost_gbp: null },
       },
     ],
+    nodes: [
+      {
+        ref: "map_cell@1",
+        uses_llm: false,
+        urgency: "none",
+        external: false,
+        expected_cost_gbp: 0.3,
+        eval_set: "map_cell",
+        tools: ["verified_facts"],
+      },
+    ],
     approvals: [{ ref: "archie" }],
     waits: ["sleep", "event:reply", "event:payment", "event:details"],
     limits: policy.limits,
@@ -206,6 +217,20 @@ export const RULE_FIXTURES: RuleFixture[] = [
     rule: "loops",
     name: "a loop allowing more iterations than policy",
     mutate: (s) => ((s.edges[2] as { loop: { maxIterations: number } }).loop.maxIterations = 5),
+  },
+  {
+    rule: "mapping",
+    name: "a mapping graph that also runs a researcher (people finders, reports, model work)",
+    mutate: (s) => {
+      s.nodes.unshift({
+        id: "map",
+        kind: "subgraph",
+        ref: "map_cell@1",
+        reads: ["entity_ref"],
+        writes: ["allowed"],
+        budget: { maxCostGbp: 1.5, maxDurationS: 3600 },
+      });
+    },
   },
   {
     rule: "guardrail_state",

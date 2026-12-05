@@ -1,0 +1,577 @@
+import type { Contact, Market, MarketCell } from "@ae/contracts";
+import type { SqlDriver, SqlStatement, SqlValue } from "./driver.ts";
+
+/**
+ * Outbound overhaul Phase 2 (PLAN-outbound.md §3): the Market Map's storage. `market_cells`,
+ * `market_cell_runs` and `entities` are in the core database; `cell_members` is in the facts database
+ * (beside `businesses`). No statement here touches both (the placement test checks every SQL string).
+ */
+
+const b = (v: boolean) => (v ? 1 : 0);
+const j = (v: unknown) => JSON.stringify(v);
+const parse = <T>(v: unknown, fallback: T): T =>
+  typeof v === "string" && v !== "" ? (JSON.parse(v) as T) : fallback;
+const numOrNull = (v: unknown) => (v === null || v === undefined ? null : Number(v));
+
+function insert(table: string, row: Record<string, SqlValue>, conflict = ""): SqlStatement {
+  const cols = Object.keys(row);
+  return {
+    sql: `INSERT INTO ${table} (${cols.join(", ")}) VALUES (${cols.map(() => "?").join(", ")})${conflict ? ` ${conflict}` : ""}`,
+    params: cols.map((c) => row[c] as SqlValue),
+  };
+}
+
+/** A cell as config defines it (the static part; counts come from mapping runs and the registry). */
+export interface CellDefinition {
+  cell_id: string;
+  market: Market;
+  region_code: string;
+  region_name: string;
+  maps_category: string;
+  sic_codes: string[];
+  naics_codes: string[];
+}
+
+/** What one mapping run measured for a cell (written by the aggregation step). */
+export interface CellMeasurement {
+  cell_id: string;
+  treg_rows: number;
+  treg_with_email: number;
+  densities: MarketCell["densities"];
+  ch_match_rate: number | null;
+  corporate_share: number | null;
+  free_mail_share: number | null;
+  sole_trader_share: number | null;
+  offer_fit: MarketCell["offer_fit"];
+  mapped_at: string;
+  run_cost_gbp: number;
+  source_ids: string[];
+  run_id: string;
+  synthetic: boolean;
+}
+
+export type CellRunStatus = "validated" | "started" | "polling" | "done" | "failed" | "over_budget";
+
+export interface CellRun {
+  run_id: string;
+  cell_id: string;
+  provider_job_id: string | null;
+  effect_key: string | null;
+  status: CellRunStatus;
+  rows: number;
+  with_email: number;
+  max_cost_gbp: number;
+  cost_gbp: number;
+  data_hash: string | null;
+  error: string | null;
+  synthetic: boolean;
+  started_at: string;
+  finished_at: string | null;
+}
+
+export interface CellMember {
+  cell_id: string;
+  business_id: string;
+  market: Market;
+  placed_by: string;
+  registry_match: boolean;
+  recipient_type: "corporate" | "sole_trader" | "partnership" | "unknown";
+  rating: number | null;
+  review_count: number | null;
+  has_website: boolean;
+  domain: string | null;
+  has_email: boolean;
+  free_mail: boolean;
+  claimed: boolean | null;
+  business_status: string | null;
+  first_run_id: string;
+  last_run_id: string;
+  first_seen_at: string;
+  last_seen_at: string;
+  synthetic: boolean;
+}
+
+export type StoredCell = MarketCell & { updated_at: string };
+
+const cellRow = (r: Record<string, unknown>): StoredCell => ({
+  cell_id: r.cell_id as string,
+  market: r.market as Market,
+  region_code: r.region_code as string,
+  region_name: r.region_name as string,
+  maps_category: r.maps_category as string,
+  sic_codes: parse(r.sic_codes, []),
+  naics_codes: parse(r.naics_codes, []),
+  registry_count: numOrNull(r.registry_count),
+  registry_source: (r.registry_source as string | null) ?? null,
+  registry_as_of: (r.registry_as_of as string | null) ?? null,
+  treg_rows: Number(r.treg_rows),
+  treg_with_email: Number(r.treg_with_email),
+  coverage: numOrNull(r.coverage),
+  densities: parse(r.densities, {}),
+  ch_match_rate: numOrNull(r.ch_match_rate),
+  corporate_share: numOrNull(r.corporate_share),
+  free_mail_share: numOrNull(r.free_mail_share),
+  sole_trader_share: numOrNull(r.sole_trader_share),
+  offer_fit: parse(r.offer_fit, {}),
+  priority: Number(r.priority),
+  mapped_at: (r.mapped_at as string | null) ?? null,
+  cost_gbp: Number(r.cost_gbp),
+  source_ids: parse(r.source_ids, []),
+  run_id: (r.run_id as string | null) ?? null,
+  synthetic: Number(r.synthetic) === 1,
+  updated_at: r.updated_at as string,
+});
+
+const runRow = (r: Record<string, unknown>): CellRun => ({
+  run_id: r.run_id as string,
+  cell_id: r.cell_id as string,
+  provider_job_id: (r.provider_job_id as string | null) ?? null,
+  effect_key: (r.effect_key as string | null) ?? null,
+  status: r.status as CellRunStatus,
+  rows: Number(r.rows),
+  with_email: Number(r.with_email),
+  max_cost_gbp: Number(r.max_cost_gbp),
+  cost_gbp: Number(r.cost_gbp),
+  data_hash: (r.data_hash as string | null) ?? null,
+  error: (r.error as string | null) ?? null,
+  synthetic: Number(r.synthetic) === 1,
+  started_at: r.started_at as string,
+  finished_at: (r.finished_at as string | null) ?? null,
+});
+
+const memberRow = (r: Record<string, unknown>): CellMember => ({
+  cell_id: r.cell_id as string,
+  business_id: r.business_id as string,
+  market: r.market as Market,
+  placed_by: r.placed_by as string,
+  registry_match: Number(r.registry_match) === 1,
+  recipient_type: r.recipient_type as CellMember["recipient_type"],
+  rating: numOrNull(r.rating),
+  review_count: numOrNull(r.review_count),
+  has_website: Number(r.has_website) === 1,
+  domain: (r.domain as string | null) ?? null,
+  has_email: Number(r.has_email) === 1,
+  free_mail: Number(r.free_mail) === 1,
+  claimed: r.claimed === null || r.claimed === undefined ? null : Number(r.claimed) === 1,
+  business_status: (r.business_status as string | null) ?? null,
+  first_run_id: r.first_run_id as string,
+  last_run_id: r.last_run_id as string,
+  first_seen_at: r.first_seen_at as string,
+  last_seen_at: r.last_seen_at as string,
+  synthetic: Number(r.synthetic) === 1,
+});
+
+/** IN-lists stay well under SQLite's and D1's bound-parameter limits. */
+function chunks<T>(xs: T[], n = 90): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < xs.length; i += n) out.push(xs.slice(i, i + n));
+  return out;
+}
+
+export function outboundStorage(db: SqlDriver) {
+  const now = () => new Date().toISOString();
+  return {
+    cells: {
+      /** Create or refresh cells from config. Counts, densities and runs are kept. */
+      define: async (defs: CellDefinition[]): Promise<void> => {
+        if (!defs.length) return;
+        const at = now();
+        await db.batch(
+          defs.map((d) =>
+            insert(
+              "market_cells",
+              {
+                cell_id: d.cell_id,
+                market: d.market,
+                region_code: d.region_code,
+                region_name: d.region_name,
+                maps_category: d.maps_category,
+                sic_codes: j(d.sic_codes),
+                naics_codes: j(d.naics_codes),
+                updated_at: at,
+              },
+              `ON CONFLICT (cell_id) DO UPDATE SET region_name = excluded.region_name,
+                 maps_category = excluded.maps_category, sic_codes = excluded.sic_codes,
+                 naics_codes = excluded.naics_codes, updated_at = excluded.updated_at`,
+            ),
+          ),
+        );
+      },
+      /** Registry counts (Companies House, Census CBP); coverage follows (null when the count is 0). */
+      setRegistry: async (
+        rows: {
+          cell_id: string;
+          registry_count: number;
+          registry_source: string;
+          registry_as_of: string;
+        }[],
+      ): Promise<void> => {
+        if (!rows.length) return;
+        const at = now();
+        await db.batch(
+          rows.map((r) => ({
+            sql: `UPDATE market_cells SET registry_count = ?, registry_source = ?, registry_as_of = ?,
+                    coverage = CASE WHEN ? > 0 THEN CAST(treg_rows AS REAL) / ? ELSE NULL END, updated_at = ?
+                  WHERE cell_id = ?`,
+            params: [
+              r.registry_count,
+              r.registry_source,
+              r.registry_as_of,
+              r.registry_count,
+              r.registry_count,
+              at,
+              r.cell_id,
+            ],
+          })),
+        );
+      },
+      /** The latest mapping run's measurements; the run's cost is added to the cell's total. */
+      applyMeasurement: async (m: CellMeasurement): Promise<void> => {
+        await db.run(
+          `UPDATE market_cells SET treg_rows = ?, treg_with_email = ?,
+             coverage = CASE WHEN registry_count > 0 THEN CAST(? AS REAL) / registry_count ELSE NULL END,
+             densities = ?, ch_match_rate = ?, corporate_share = ?, free_mail_share = ?, sole_trader_share = ?,
+             offer_fit = ?, mapped_at = ?, cost_gbp = cost_gbp + ?, source_ids = ?, run_id = ?, synthetic = ?,
+             updated_at = ?
+           WHERE cell_id = ?`,
+          [
+            m.treg_rows,
+            m.treg_with_email,
+            m.treg_rows,
+            j(m.densities),
+            m.ch_match_rate,
+            m.corporate_share,
+            m.free_mail_share,
+            m.sole_trader_share,
+            j(m.offer_fit),
+            m.mapped_at,
+            m.run_cost_gbp,
+            j(m.source_ids),
+            m.run_id,
+            b(m.synthetic),
+            now(),
+            m.cell_id,
+          ],
+        );
+      },
+      setPriorities: async (rows: { cell_id: string; priority: number }[]): Promise<void> => {
+        if (!rows.length) return;
+        await db.batch(
+          rows.map((r) => ({
+            sql: "UPDATE market_cells SET priority = ? WHERE cell_id = ?",
+            params: [r.priority, r.cell_id],
+          })),
+        );
+      },
+      get: async (cellId: string): Promise<StoredCell | null> => {
+        const [r] = await db.all("SELECT * FROM market_cells WHERE cell_id = ?", [cellId]);
+        return r ? cellRow(r) : null;
+      },
+      list: async (
+        o: { market?: Market; includeSynthetic?: boolean } = {},
+      ): Promise<StoredCell[]> => {
+        const where: string[] = [];
+        const p: SqlValue[] = [];
+        if (o.market) {
+          where.push("market = ?");
+          p.push(o.market);
+        }
+        if (!o.includeSynthetic) where.push("synthetic = 0");
+        return (
+          await db.all(
+            `SELECT * FROM market_cells ${where.length ? `WHERE ${where.join(" AND ")}` : ""}
+             ORDER BY market, region_code, maps_category`,
+            p,
+          )
+        ).map(cellRow);
+      },
+      /**
+       * Companies House registry counts per LAD for one cell's SIC codes: active companies, not dormant
+       * (accounts category dormant, or SIC 99999), each counted once however many of the codes it has.
+       */
+      ukRegistryCounts: async (sicCodes: string[]): Promise<{ lad: string; n: number }[]> => {
+        if (!sicCodes.length) return [];
+        return (
+          await db.all<{ lad: string; n: number }>(
+            `SELECT e.lad_code AS lad, COUNT(DISTINCT e.entity_id) AS n
+             FROM entities e, json_each(e.sic_codes) s
+             WHERE e.lad_code IS NOT NULL AND e.company_status = 'active'
+               AND COALESCE(e.accounts_category, '') <> 'dormant'
+               AND NOT EXISTS (SELECT 1 FROM json_each(e.sic_codes) d WHERE d.value = '99999')
+               AND s.value IN (${sicCodes.map(() => "?").join(", ")})
+             GROUP BY e.lad_code`,
+            sicCodes,
+          )
+        ).map((r) => ({ lad: r.lad, n: Number(r.n) }));
+      },
+      /** The LAD a UK postcode is in, from companies we hold at that exact postcode (core: entities). */
+      ladForPostcode: async (postcode: string): Promise<string | null> => {
+        const rows = await db.all<{ lad_code: string; n: number }>(
+          `SELECT lad_code, COUNT(*) AS n FROM entities WHERE postcode = ? AND lad_code IS NOT NULL
+           GROUP BY lad_code ORDER BY n DESC LIMIT 2`,
+          [postcode],
+        );
+        // Two LADs for one postcode can't both be right: no answer rather than a guess.
+        return rows.length === 1 ? (rows[0]?.lad_code ?? null) : null;
+      },
+    },
+    /**
+     * Lead burn inputs for one cell (core only: allocations, real sent touches, the suppression list).
+     * Burn is derived at read time from what happened; nothing stores it as a figure.
+     */
+    burn: {
+      allocations: async (
+        cellId: string,
+        includeSynthetic = false,
+      ): Promise<{ business_id: string; state: string }[]> =>
+        db.all<{ business_id: string; state: string }>(
+          `SELECT business_id, state FROM campaign_allocations WHERE cell_id = ?${includeSynthetic ? "" : " AND synthetic = 0"}`,
+          [cellId],
+        ),
+      /** Businesses allocated to a campaign, per cell (one query for the whole map). */
+      allocatedByCell: async (includeSynthetic = false): Promise<Map<string, number>> =>
+        new Map(
+          (
+            await db.all<{ cell_id: string; n: number }>(
+              `SELECT cell_id, COUNT(DISTINCT business_id) AS n FROM campaign_allocations
+               WHERE cell_id IS NOT NULL${includeSynthetic ? "" : " AND synthetic = 0"} GROUP BY cell_id`,
+            )
+          ).map((r) => [r.cell_id, Number(r.n)]),
+        ),
+      /** Businesses with a real send (not a dry run): sent, bounced or complained. */
+      contacted: async (businessIds: string[]): Promise<Set<string>> => {
+        const out = new Set<string>();
+        for (const part of chunks(businessIds))
+          for (const r of await db.all<{ business_id: string }>(
+            `SELECT DISTINCT business_id FROM touches WHERE dry_run = 0
+               AND status IN ('sent', 'bounced', 'complained')
+               AND business_id IN (${part.map(() => "?").join(", ")})`,
+            part,
+          ))
+            out.add(r.business_id);
+        return out;
+      },
+      /** The given suppression keys that are listed now (lower-case). */
+      suppressed: async (keys: string[], at: string): Promise<Set<string>> => {
+        const out = new Set<string>();
+        for (const part of chunks([...new Set(keys.map((k) => k.toLowerCase()))]))
+          for (const r of await db.all<{ address: string }>(
+            `SELECT address FROM suppressions WHERE (expires_at IS NULL OR expires_at > ?)
+               AND address IN (${part.map(() => "?").join(", ")})`,
+            [at, ...part],
+          ))
+            out.add(r.address);
+        return out;
+      },
+    },
+    cellRuns: {
+      start: async (r: {
+        run_id: string;
+        cell_id: string;
+        max_cost_gbp: number;
+        synthetic: boolean;
+        status?: CellRunStatus;
+        error?: string | null;
+      }): Promise<void> => {
+        await db.run(
+          `INSERT INTO market_cell_runs (run_id, cell_id, status, max_cost_gbp, error, synthetic, started_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (run_id, cell_id) DO NOTHING`,
+          [
+            r.run_id,
+            r.cell_id,
+            r.status ?? "validated",
+            r.max_cost_gbp,
+            r.error ?? null,
+            b(r.synthetic),
+            now(),
+          ],
+        );
+      },
+      update: async (
+        runId: string,
+        cellId: string,
+        patch: Partial<
+          Pick<
+            CellRun,
+            | "status"
+            | "provider_job_id"
+            | "effect_key"
+            | "rows"
+            | "with_email"
+            | "cost_gbp"
+            | "data_hash"
+            | "error"
+            | "finished_at"
+          >
+        >,
+      ): Promise<void> => {
+        const cols = Object.keys(patch);
+        if (!cols.length) return;
+        await db.run(
+          `UPDATE market_cell_runs SET ${cols.map((c) => `${c} = ?`).join(", ")} WHERE run_id = ? AND cell_id = ?`,
+          [...cols.map((c) => (patch as Record<string, SqlValue>)[c] ?? null), runId, cellId],
+        );
+      },
+      get: async (runId: string, cellId: string): Promise<CellRun | null> => {
+        const [r] = await db.all(
+          "SELECT * FROM market_cell_runs WHERE run_id = ? AND cell_id = ?",
+          [runId, cellId],
+        );
+        return r ? runRow(r) : null;
+      },
+      forCell: async (cellId: string): Promise<CellRun[]> =>
+        (
+          await db.all(
+            "SELECT * FROM market_cell_runs WHERE cell_id = ? ORDER BY started_at DESC, run_id DESC",
+            [cellId],
+          )
+        ).map(runRow),
+      /**
+       * What the mapping budget has used: settled cost of finished runs, plus the full cap of runs still
+       * in flight (their cost isn't known until they settle). Synthetic runs never count.
+       */
+      budgetUsed: async (): Promise<{ spent: number; in_flight: number }> => {
+        const [r] = await db.all<{ spent: number; in_flight: number }>(
+          `SELECT COALESCE(SUM(CASE WHEN status IN ('done', 'failed') THEN cost_gbp ELSE 0 END), 0) AS spent,
+                  COALESCE(SUM(CASE WHEN status IN ('started', 'polling') THEN max_cost_gbp ELSE 0 END), 0) AS in_flight
+           FROM market_cell_runs WHERE synthetic = 0`,
+        );
+        return { spent: Number(r?.spent ?? 0), in_flight: Number(r?.in_flight ?? 0) };
+      },
+    },
+    contacts: {
+      /** Insert contacts; a business's same address twice keeps the first (UNIQUE business_id, email). */
+      putMany: async (rows: Contact[]): Promise<void> => {
+        if (!rows.length) return;
+        await db.batch(
+          rows.map((c) =>
+            insert(
+              "contacts",
+              {
+                contact_id: c.contact_id,
+                business_id: c.business_id,
+                kind: c.kind,
+                email: c.email,
+                email_verified: c.email_verified,
+                verifier_source_id: c.verifier_source_id,
+                name: c.name,
+                title: c.title,
+                recipient_type: c.recipient_type,
+                source_id: c.source_id,
+                lane: c.lane,
+                confidence: c.confidence,
+                market: c.market,
+                region: c.region,
+                fetched_at: c.fetched_at,
+                synthetic: b(c.synthetic),
+                provider: c.provider ?? null,
+                tool_id: c.tool_id ?? null,
+                verified_at: c.verified_at ?? null,
+                verify_result: c.verify_result ?? null,
+              },
+              "ON CONFLICT DO NOTHING",
+            ),
+          ),
+        );
+      },
+      /** Email addresses held for these businesses (for the suppression check). */
+      emailsFor: async (
+        businessIds: string[],
+      ): Promise<{ business_id: string; email: string }[]> => {
+        const out: { business_id: string; email: string }[] = [];
+        for (const part of chunks(businessIds))
+          out.push(
+            ...(await db.all<{ business_id: string; email: string }>(
+              `SELECT business_id, email FROM contacts WHERE email IS NOT NULL
+                 AND business_id IN (${part.map(() => "?").join(", ")})`,
+              part,
+            )),
+          );
+        return out;
+      },
+      forBusiness: async (businessId: string): Promise<Contact[]> =>
+        (
+          await db.all<Record<string, unknown>>(
+            "SELECT * FROM contacts WHERE business_id = ? ORDER BY contact_id",
+            [businessId],
+          )
+        ).map((r) => ({
+          contact_id: r.contact_id as string,
+          business_id: r.business_id as string,
+          kind: r.kind as Contact["kind"],
+          email: (r.email as string | null) ?? null,
+          email_verified: r.email_verified as Contact["email_verified"],
+          verifier_source_id: (r.verifier_source_id as string | null) ?? null,
+          name: (r.name as string | null) ?? null,
+          title: (r.title as string | null) ?? null,
+          recipient_type: r.recipient_type as Contact["recipient_type"],
+          source_id: r.source_id as string,
+          lane: r.lane as Contact["lane"],
+          confidence: Number(r.confidence),
+          market: r.market as Market,
+          region: (r.region as Contact["region"]) ?? null,
+          fetched_at: r.fetched_at as string,
+          synthetic: Number(r.synthetic) === 1,
+          provider: (r.provider as string | null) ?? null,
+          tool_id: (r.tool_id as string | null) ?? null,
+          verified_at: (r.verified_at as string | null) ?? null,
+          verify_result: (r.verify_result as Contact["verify_result"]) ?? null,
+        })),
+    },
+    cellMembers: {
+      /** Insert or refresh members: the first sighting is kept, the latest attributes replace older ones. */
+      upsertMany: async (rows: CellMember[]): Promise<void> => {
+        if (!rows.length) return;
+        await db.batch(
+          rows.map((m) =>
+            insert(
+              "cell_members",
+              {
+                cell_id: m.cell_id,
+                business_id: m.business_id,
+                market: m.market,
+                placed_by: m.placed_by,
+                registry_match: b(m.registry_match),
+                recipient_type: m.recipient_type,
+                rating: m.rating,
+                review_count: m.review_count,
+                has_website: b(m.has_website),
+                domain: m.domain,
+                has_email: b(m.has_email),
+                free_mail: b(m.free_mail),
+                claimed: m.claimed === null ? null : b(m.claimed),
+                business_status: m.business_status,
+                first_run_id: m.first_run_id,
+                last_run_id: m.last_run_id,
+                first_seen_at: m.first_seen_at,
+                last_seen_at: m.last_seen_at,
+                synthetic: b(m.synthetic),
+              },
+              `ON CONFLICT (cell_id, business_id) DO UPDATE SET placed_by = excluded.placed_by,
+                 registry_match = excluded.registry_match, recipient_type = excluded.recipient_type,
+                 rating = excluded.rating, review_count = excluded.review_count,
+                 has_website = excluded.has_website, domain = excluded.domain, has_email = excluded.has_email,
+                 free_mail = excluded.free_mail, claimed = excluded.claimed,
+                 business_status = excluded.business_status, last_run_id = excluded.last_run_id,
+                 last_seen_at = excluded.last_seen_at`,
+            ),
+          ),
+        );
+      },
+      forCell: async (cellId: string): Promise<CellMember[]> =>
+        (
+          await db.all("SELECT * FROM cell_members WHERE cell_id = ? ORDER BY business_id", [
+            cellId,
+          ])
+        ).map(memberRow),
+      forBusiness: async (businessId: string): Promise<CellMember[]> =>
+        (
+          await db.all("SELECT * FROM cell_members WHERE business_id = ? ORDER BY cell_id", [
+            businessId,
+          ])
+        ).map(memberRow),
+    },
+  };
+}
+
+export type OutboundStorage = ReturnType<typeof outboundStorage>;

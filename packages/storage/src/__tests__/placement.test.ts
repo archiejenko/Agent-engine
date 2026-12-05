@@ -198,6 +198,7 @@ describe("data layer migrations run up, down and up again", () => {
     ["core", "0043_outbound_touches.sql"],
     ["core", "0044_outbound_customers.sql"],
     ["facts", "0007_outbound_facts.sql"],
+    ["facts", "0008_outbound_cell_members.sql"],
     ["telemetry", "0006_outbound_audit.sql"],
   ] as const)("%s %s", async (store, n) => {
     const all = loadMigrations(migrationsDirFor(store)).filter((m) => m.name <= n);
