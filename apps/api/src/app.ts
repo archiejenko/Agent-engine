@@ -57,6 +57,7 @@ import { CACHED_ROUTES, type CacheStore, cacheMiddleware } from "./cache.ts";
 import { claimWebhook, mountClaims } from "./claim-route.ts";
 import { type AskQuestion, mountIdeas } from "./ideas-routes.ts";
 import { mountLetters } from "./letters-route.ts";
+import { mountLive } from "./live-routes.ts";
 import { mountPanels } from "./panels.ts";
 import { mountV3 } from "./v3-routes.ts";
 import { mountX402, type X402Deps } from "./x402-route.ts";
@@ -90,6 +91,12 @@ export interface AppDeps {
   ask?: (env: unknown) => AskQuestion;
   /** Data layer step 4: a 60-second cache for heavy aggregates (KV on Cloudflare). Absent = no cache. */
   cache?: (env: unknown) => CacheStore | null;
+  /**
+   * Local test hook (missions plan §9, forced-failure test): these panel queries answer with an error,
+   * so the browser test can check every other panel still renders. Set from AE_FAIL_PANEL by the Node
+   * server only; the Worker never passes it (tested).
+   */
+  failPanels?: string[];
 }
 
 const Decision = z.object({ decision: z.enum(["approve", "reject"]) });
@@ -628,7 +635,10 @@ export function createApp(deps: AppDeps) {
     keys: deps.keys ?? (() => fallbackKeys),
     vault: deps.vault ?? (async () => BRAIN_NOTES),
     ...(deps.cache ? { cache: deps.cache } : {}),
+    ...(deps.failPanels?.length ? { failPanels: deps.failPanels } : {}),
   });
+  // Agent Engine OS M0: the live feed (server-sent events + polling fallback), behind Access, never cached.
+  mountLive(app, { storage: deps.storage });
   mountClaims(app, {
     storage: deps.storage,
     ...(deps.payments ? { payments: deps.payments } : {}),

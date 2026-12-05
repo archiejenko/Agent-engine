@@ -72,7 +72,11 @@ const gbp = (n: number | null | undefined) =>
   n === null || n === undefined
     ? "—"
     : `£${n.toLocaleString("en-GB", { maximumFractionDigits: 4 })}`;
-const COLOUR = { agent: "#dbe8fb", deterministic: "#e9ecef", needs_you: "#fff0c2" } as const;
+const COLOUR = {
+  agent: "var(--raised)",
+  deterministic: "var(--panel)",
+  needs_you: "var(--raised)",
+} as const;
 
 /**
  * The graph, drawn from the compiler's own layers: one row per layer, top to bottom (graph plan §6, no
@@ -107,12 +111,17 @@ export function GraphView({ graph }: { graph: NonNullable<PlanData["graph"]> }) 
                   ? `M${a.x + 40},${a.y} C${a.x + 90},${a.y} ${b.x + 90},${b.y} ${b.x + 40},${b.y}`
                   : `M${a.x},${a.y + 14} L${b.x},${b.y - 14}`
               }
-              stroke={back ? "#b06000" : "#8a96a3"}
+              stroke={back ? "var(--needs-you)" : "var(--muted)"}
               strokeDasharray={back ? "4 3" : undefined}
               fill="none"
             />
             {e.loop && (
-              <text x={Math.max(a.x, b.x) + 70} y={(a.y + b.y) / 2} fontSize="9" fill="#b06000">
+              <text
+                x={Math.max(a.x, b.x) + 70}
+                y={(a.y + b.y) / 2}
+                fontSize="11"
+                fill="var(--needs-you)"
+              >
                 ≤{e.loop.maxIterations}×
               </text>
             )}
@@ -131,10 +140,10 @@ export function GraphView({ graph }: { graph: NonNullable<PlanData["graph"]> }) 
               height={28}
               rx={6}
               fill={COLOUR[n.category]}
-              stroke={n.external ? "#c0392b" : "#8a96a3"}
+              stroke={n.external ? "var(--broken)" : "var(--muted)"}
               strokeWidth={n.external ? 2 : 1}
             />
-            <text x={p.x} y={p.y + 4} fontSize="10" textAnchor="middle">
+            <text x={p.x} y={p.y + 4} fontSize="11" textAnchor="middle" fill="var(--text)">
               {id.length > 14 ? `${id.slice(0, 13)}…` : id}
               {n.external ? " ↗" : ""}
             </text>

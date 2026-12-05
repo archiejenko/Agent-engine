@@ -70,7 +70,9 @@ export function storageSuite(adapter: string, makeHarness: () => Promise<Harness
       expect(applied).toContain("0001_baseline.sql");
       s = new SqlStorage(routedDriver(h.drivers));
       runId = (await s.runs.start({ kind: "test", config_versions: { universe: "v1" } })).run_id;
-    });
+      // Every test starts from empty and applies every migration to three databases (≈6 s on
+      // Miniflare alone, more under a full parallel run), so the default 10 s is too tight.
+    }, 60_000);
 
     afterEach(async () => {
       await h.dispose();
@@ -84,7 +86,7 @@ export function storageSuite(adapter: string, makeHarness: () => Promise<Harness
         migrations: n("core"),
         databases: { core: n("core"), facts: n("facts"), telemetry: n("telemetry") },
       });
-    });
+    }, 60_000);
 
     it("records runs with config versions", async () => {
       const run = await s.runs.get(runId);

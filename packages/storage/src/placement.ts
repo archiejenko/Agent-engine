@@ -56,6 +56,8 @@ const TELEMETRY = [
   "dead_letters",
   // v4: append-only audit of external actions (PLAN.md §2.3)
   "audit_log",
+  // Missions plan M0: the live feed of agent actions (os-missions-plan.md §2.5)
+  "agent_actions",
 ] as const;
 
 const LOCAL = ["workflow_steps", "workflow_events"] as const;

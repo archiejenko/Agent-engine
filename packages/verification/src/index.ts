@@ -15,6 +15,7 @@ export * from "./resolve.ts";
 export * from "./reverify.ts";
 export * from "./rollback.ts";
 export * from "./sanity.ts";
+export * from "./sector-place.ts";
 export * from "./sources/companies-house/bulk.ts";
 export * from "./sources/companies-house/client.ts";
 export * from "./sources/companies-house/ixbrl.ts";

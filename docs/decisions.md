@@ -1352,3 +1352,152 @@ Choices made while building:
   `pnpm gate:v4`); each now has a CI-sized test. Those, the paid-lane test and the prod-rehearsal test
   call `useFixedClock()`. The 29 test files that run gate code pass with the machine clock at
   2026-01-15 and 2028-03-01.
+
+## 2026-11-30 — Agent Engine OS, missions plan M0 (Foundations), built; gate passed, waiting for Archie
+
+Plan: `brain/build-reports/os-missions-plan.md` (approved 2026-11-30, D1–D5). Gate: `docs/gates/os-m0.md`.
+
+- **No missions table (D1).** A mission is a read model (`packages/infra/src/missions.ts`) over v4
+  `opportunities` in approved/running/paused/scaled, plus running `experiments` (D3), each read from its
+  own store and joined in code. Definitions, in plain words:
+  - a step's **count** = distinct companies an agent *finished* that step for, on this mission;
+  - **spend** = real cost events against the mission (live, not dry run); dry-run spend is shown apart;
+  - **result** = real revenue only. With none, it says "none": no £0 "estimate" is shown as a result;
+  - **tag** priority: earning > needs you > live > paused/running;
+  - **targets** come from the `mission` block of a signed config; without one they're the
+    `missions.json` defaults, labelled **assumed**.
+- **The mission block** (`MissionBlock` contract: title, bet, targets, optional SIC and LAD codes) is
+  read from `opportunities.config.mission`. v4's config is untyped until its Phase 4 spec, which takes
+  this block in. No column was added.
+- **One new table, `agent_actions` (telemetry).** Graph nodes write a start row and an end/fail row.
+  - **Where:** role nodes in `runGraphNodeJob`; function nodes inside their durable workflow step.
+  - **No duplicates:** action ids are built from run, node, iteration and phase, and a repeat id is
+    ignored, so a replayed step or re-delivered job adds nothing (tested on a real `sme_outreach` run).
+  - **The "why":** 2–3 short `{code, text}` reasons built in code from the node's structured output,
+    capped at 90 characters, codes from a fixed list. Never raw model text.
+  - **A refused row** (too many reasons, unknown code, too long, key-shaped text) is logged and
+    skipped. The node carries on.
+  - **Not covered:** frozen paths' nodes aren't in `mission-steps.json`, so they write nothing.
+- **"Acting now"** = a start with no end or fail for the same run and node, within 120 s. That one rule
+  drives the pill count and pulses.
+- **Sector and place** live on `entities` only (facts `0006`). v4 `businesses` is derived from entities
+  by id, so they're read through it rather than copied.
+  - **Sector:** set at ingest (same function as the backfill), from the first matching 5-digit SIC.
+  - **Place:** from the registered office's LAD, never guessed. Only the 10 GM boroughs are named today
+    because every entity is in GM. Counties come from the ONS LAD-to-county lookup when the universe
+    grows.
+- **The Companies House SIC list** is checked in as `packages/config/src/ch-sic-codes.json` (731 codes)
+  by `pnpm sources:sic`.
+  - All nine mission codes are on it (test).
+  - This session's environment was allowed `resources.companieshouse.gov.uk` (Archie approved the
+    change) to fetch it.
+- **Live feed:** `/api/live` (server-sent events) polls the feed every 3 s and closes after 55 s with
+  a `retry` hint. The browser reconnects with `Last-Event-ID`.
+  - **Fallback:** `/api/live/recent` takes over with 30 s polling when the stream never opens or fails
+    3 times.
+  - **Why this works on Workers:** their docs (checked 2026-11-30) say an HTTP Worker has no wall-time
+    limit while the client is connected.
+  - Never cached; simulated rows only with the setting on.
+- **Engine sheet.**
+  - **Dry run:** sets the global kill switch on.
+  - **Pause queue:** uses the existing queue switch.
+  - **Stop everything:** kill switch on and queue paused.
+  - Each sits behind a confirm.
+  - **Deviation from the plan:** Go live is a disabled button that says why (rule 9: dry run is enforced
+    in this build; going live is a recorded decision at v4 Phase 4's first real send). The plan said it
+    would raise a `go_live` decision that can't be approved; a decision that can never be approved
+    would only clutter the queue.
+- **Old pages** live under Engine › More at `/more/<page>`, unchanged and re-themed navy. Every old
+  path redirects once (tested). `/` shows the old cockpit inside the new shell until M1 builds Command.
+- **Theme:** tokens compile to CSS variables and a TS object (`pnpm gen:tokens`, freshness test).
+  - Fonts are self-hosted (`@fontsource/*` 5.3.0, OFL), so there's no font call behind Access.
+  - Old chart series that aren't sectors use a neutral grey ramp, so no sector ink or status colour is
+    borrowed.
+  - Dark only.
+- **Home screen:** manifest, icons and `apple-mobile-web-app-*` tags. The manifest link uses
+  `crossorigin="use-credentials"` so the Access cookie goes with it. Only Archie's iPhone can confirm
+  the install (live pending).
+- **Forced-failure hook:** `AE_FAIL_PANEL` (Node server only; a test checks the Worker never sets it).
+- **Gate test isolation:** the M0 browser test saves screenshots with `AE_OS_SCREENS`, so the older
+  layout test's `AE_SCREENS` doesn't add every page twice.
+
+## 2026-12-01 — Country-aware sector and place (Archie approved C1–C5; C2 with the Census check)
+
+Plan: `brain/build-reports/os-country-aware-plan.md`. Gate: `docs/gates/os-m0b.md`.
+
+- **C1: on `businesses`, not `entities`.** Facts migration `0006` was rewritten in place (M0 was never
+  merged or deployed) to add the columns to v4's `businesses` instead:
+  - `sector`, `sector_source`, `sector_lane`, `sector_map_version`;
+  - `place`, `place_kind`, `place_code`, `place_source`, `place_approximate`.
+
+  `entities` is unchanged from v4. UK ingest now runs v4's own `businessesFromEntities` and classifies
+  the companies it wrote in the same step. v4's refresh never touches the sector columns (tested).
+- **C2: NAICS 2022, pinned.**
+  - Every industry code carries its system and version (`IndustryCode`: `sic:2007` or `naics:2022`)
+    and is stored as `system:version:code`.
+  - US map: Dental 621210; Joinery 321911, 321918, 238350; Plumbing 238220; Electrical 238210; Cafes
+    722515; Accountants 541211, 541213, 541219. All 13 drafted codes are on the Census NAICS 2022 list.
+    Payroll (541214) and restaurants (722511, 722513) stay out.
+  - The sector map version went to 2, so the backfill redoes everyone, with the same UK answers.
+- **C3: counties as 5-digit FIPS (2020).** ZIP → county uses the Census 2020 ZCTA–county relationship
+  file:
+  - a ZIP is read as its 5 digits;
+  - a ZIP with no matching ZCTA gets no place (`zip-without-zcta:<zip>`);
+  - a ZCTA across county lines takes the largest land overlap and is flagged approximate
+    (`zcta-majority:<zip>`).
+
+  The code never treats a ZCTA as the ZIP. Only enabled states are loaded (`places.json us_states`:
+  FL).
+- **C4: "unclassified" is not "other".** A business with no industry codes is "unclassified". A UK
+  company with no SIC codes was "other" in M0; that's the only intended UK change, and the synthetic
+  world has none.
+- **C5: Census files as versioned fixtures.**
+  - `packages/config/sources/census/` holds the three downloads (NAICS 2022 xlsx; ZCTA–county 2020,
+    stored gzipped; 2020 county gazetteer), with `manifest.json` giving each one's URL, date and the
+    sha256 of the file as downloaded.
+  - `pnpm sources:census` generates `naics-2022.json` and `us-places.json` from them with no network.
+  - Tests check the hashes and never fetch.
+  - This environment was allowed `www.census.gov` and `www2.census.gov` (the files live on the
+    second).
+- **US inputs.** US codes and ZIP come through a `UsInputSource` (from v4 Phase 6's sources, read as
+  verified facts). Until then US businesses are "unclassified" with no place.
+  - A sector from `paid_own_use` facts carries that lane in `sector_lane`.
+  - x402 and the human report never read sector or place (static test).
+- **Missions:** each mission has a `market` (UK or US), and the read model takes a market filter. The
+  mission block now uses versioned `industry_codes` and `place_codes` (LAD or FIPS). A whole state's
+  counties name the state.
+- **UK parity test** (`tests/os-country.test.ts`): M0's rule is written out independently in the test.
+  On a 2,000-row synthetic Companies House world every company keeps its M0 sector and place. The
+  `M0b` gate runs it first and stops if it fails.
+- **Branch protection: not set from here.** The cloud session's GitHub proxy refuses the
+  branch-protection API path. The steps, and a bot identity so bypass can be off, are in
+  `docs/runbooks/bot-identity.md`.
+
+## 2026-12-01 — Before v4 Phase 3: the backfill dry run, Census hosts removed, branch rename prep
+
+- **Production has no company data yet.** Read-only queries (SELECT only, through the Cloudflare API
+  connection) found:
+  - **facts database:** 0 entities, claims, facts and universe members, and no ingest runs;
+  - **core database:** 0 tasks, leads and decisions; last migration `0030`.
+
+  The Phase 1 import has never been run against production, so the backfill would change 0 real
+  companies today.
+- **Dry-run comparison with M0:**
+  - `pnpm backfill:sector-place --compare-m0` (and `compareWithM0`) reads every Companies House
+    company and reports what the country-aware classifier would change versus M0, by reason: no SIC
+    code → "unclassified"; dormant (only SIC 99999), reported whether or not it changes; any other
+    reason, which should be 0. It writes nothing and exits non-zero if any "other" change or place
+    change appears.
+  - On a 20,000-row synthetic rehearsal it compared 18,061 companies: 0 sector and 0 place changes. The
+    synthetic files never produce a company with no SIC code or a dormant-only one, so real data is
+    needed for those counts.
+- **Census hosts removed** from the environment's allowed hosts (the fixtures are committed).
+- **Branch rename to `main` (Archie renames it).**
+  - The live docs now say `main`: the deploy runbook, and the branch-setup runbook (rewritten in
+    Archie's order: rename → lock production to `main` with Archie as reviewer → machine account with
+    Write only → branch protection with bypass off).
+  - The CI and Deploy workflows and CODEOWNERS name no branch, so they need no change. `.github/` is
+    in the safety layer, which agents can't edit anyway (rule 14).
+  - Dated records (build reports, gate reports, older decisions) keep the old name as history.
+- **Backlog started** (`docs/backlog.md`): migrate test databases once per suite instead of before
+  every test.

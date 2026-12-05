@@ -1,0 +1,77 @@
+{
+  "_note": "Missions plan \u00a73, country-aware (Archie 2026-12-01). UK: ONS local authority district (LAD) \u2192 borough (Greater Manchester) or county name. US: places come from us-places.json (generated from committed Census files by `pnpm sources:census`) for the states listed in us_states: counties by 5-digit FIPS, and ZCTA \u2192 county by largest land overlap (flagged approximate when a ZCTA crosses county lines). A place that isn't known shows as 'Place unknown' and is counted; it is never guessed.",
+  "version": 1,
+  "places": [
+    {
+      "lad": "E08000001",
+      "name": "Bolton",
+      "kind": "borough"
+    },
+    {
+      "lad": "E08000002",
+      "name": "Bury",
+      "kind": "borough"
+    },
+    {
+      "lad": "E08000003",
+      "name": "Manchester",
+      "kind": "borough"
+    },
+    {
+      "lad": "E08000004",
+      "name": "Oldham",
+      "kind": "borough"
+    },
+    {
+      "lad": "E08000005",
+      "name": "Rochdale",
+      "kind": "borough"
+    },
+    {
+      "lad": "E08000006",
+      "name": "Salford",
+      "kind": "borough"
+    },
+    {
+      "lad": "E08000007",
+      "name": "Stockport",
+      "kind": "borough"
+    },
+    {
+      "lad": "E08000008",
+      "name": "Tameside",
+      "kind": "borough"
+    },
+    {
+      "lad": "E08000009",
+      "name": "Trafford",
+      "kind": "borough"
+    },
+    {
+      "lad": "E08000010",
+      "name": "Wigan",
+      "kind": "borough"
+    }
+  ],
+  "regions": [
+    {
+      "name": "Greater Manchester",
+      "lads": [
+        "E08000001",
+        "E08000002",
+        "E08000003",
+        "E08000004",
+        "E08000005",
+        "E08000006",
+        "E08000007",
+        "E08000008",
+        "E08000009",
+        "E08000010"
+      ]
+    }
+  ],
+  "us_states": ["FL"],
+  "us_state_names": {
+    "FL": "Florida"
+  }
+}
