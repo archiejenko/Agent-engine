@@ -60,7 +60,7 @@ Plan: `PLAN-outbound.md` §7 and §9, §11 Phase 3 (approved 2026-12-05). Checks
 | End-to-end smoke on fakes | n/a until Phase 4 (the plan → approve → allocation path runs end to end in `plan-generate.test.ts` and the browser test) |
 | Cost on fakes ≤ 1.5× estimate | pass: plan_generate costs £0 against an estimate of £0 (no tool, no model) |
 | UI at 390 px | seeded, Needs you, edited, approved, empty and error states: no sideways scroll. Screens are in `docs/screens/outbound-3/` |
-| CI | CI_RESULT |
+| CI | green: https://github.com/archiejenko/Agent-engine/actions/runs/47517208006 (commit 6442afb) |
 
 ## Changed old tests (why)
 Since this phase, nothing is sent to a business outside an approved campaign, so every old test that
