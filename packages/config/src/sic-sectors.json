@@ -204,5 +204,115 @@
       ["Works on every phone", "Fast, readable and easy to tap: most visitors arrive on a mobile."],
       ["Easy to contact", "One obvious button to call, email or ask for a quote."]
     ]
+  },
+  "mission_sectors": {
+    "_note": "Missions plan D2 + country-aware plan C2 (approved by Archie 2026-11-30 and 2026-12-01). The six mission sectors, with codes per classification system and pinned version: UK SIC 2007 (5-digit; every code is on the Companies House condensed list, ch-sic-codes.json) and US NAICS 2022 (6-digit; every code is on the Census list, naics-2022.json). A company takes the sector of its first industry code that matches; codes that match nothing give 'other'; no codes at all give 'unclassified'. Keys are stable forever (inks in tokens.json). Bump version when the map changes so the backfill redoes every company.",
+    "version": 2,
+    "sectors": [
+      {
+        "key": "dental",
+        "label": "Dental",
+        "codes": [
+          {
+            "system": "sic",
+            "version": "2007",
+            "codes": ["86230"]
+          },
+          {
+            "system": "naics",
+            "version": "2022",
+            "codes": ["621210"]
+          }
+        ]
+      },
+      {
+        "key": "joinery",
+        "label": "Joinery",
+        "codes": [
+          {
+            "system": "sic",
+            "version": "2007",
+            "codes": ["16230", "43320"]
+          },
+          {
+            "system": "naics",
+            "version": "2022",
+            "codes": ["321911", "321918", "238350"]
+          }
+        ]
+      },
+      {
+        "key": "plumbing",
+        "label": "Plumbing",
+        "codes": [
+          {
+            "system": "sic",
+            "version": "2007",
+            "codes": ["43220"]
+          },
+          {
+            "system": "naics",
+            "version": "2022",
+            "codes": ["238220"]
+          }
+        ]
+      },
+      {
+        "key": "electrical",
+        "label": "Electrical",
+        "codes": [
+          {
+            "system": "sic",
+            "version": "2007",
+            "codes": ["43210"]
+          },
+          {
+            "system": "naics",
+            "version": "2022",
+            "codes": ["238210"]
+          }
+        ]
+      },
+      {
+        "key": "cafes",
+        "label": "Cafes",
+        "codes": [
+          {
+            "system": "sic",
+            "version": "2007",
+            "codes": ["56102"]
+          },
+          {
+            "system": "naics",
+            "version": "2022",
+            "codes": ["722515"]
+          }
+        ]
+      },
+      {
+        "key": "accountants",
+        "label": "Accountants",
+        "codes": [
+          {
+            "system": "sic",
+            "version": "2007",
+            "codes": ["69201", "69202", "69203"]
+          },
+          {
+            "system": "naics",
+            "version": "2022",
+            "codes": ["541211", "541213", "541219"]
+          }
+        ]
+      }
+    ],
+    "other": {
+      "key": "other",
+      "label": "Other"
+    },
+    "unclassified": {
+      "key": "unclassified",
+      "label": "Not classified yet"
+    }
   }
 }

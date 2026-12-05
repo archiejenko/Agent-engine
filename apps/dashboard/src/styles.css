@@ -1,32 +1,32 @@
-/* Shared dashboard styles. Light only (no dark theme yet). Mobile: under 600px tables become stacked
+/* Shared dashboard styles. Navy theme (Agent Engine OS, M0): every colour is a token from theme/tokens.css. Mobile: under 600px tables become stacked
    cards (labels come from each table's header row, see useTableLabels) and nothing scrolls sideways. */
-/* Colour tokens (cockpit UI plan §3.3). Light theme only for now; a dark theme later only has to
-   redefine these on :root. Kit components use only these variables, never raw colours. */
+/* The cockpit kit's colour variables, now mapped onto the OS tokens (theme/tokens.css). Old chart
+   series that aren't sectors use a neutral grey ramp, so no sector ink or status colour is borrowed. */
 :root {
-  --c-bg: #fff;
-  --c-surface: #fafbfc;
-  --c-text: #1b1f24;
-  --c-muted: #5b6470;
-  --c-border: #e1e4e8;
-  --c-grid: #eef0f2;
-  --c-accent: #2f5ed8;
-  --c-revenue: #2e8b57;
-  --c-spend: #d0632a;
-  --c-success: #1f8a4c;
-  --c-warning: #b7791f;
-  --c-danger: #c53030;
-  --c-info: #5b6470;
-  --c-kind-real: #1f8a4c;
-  --c-kind-estimated: #2f5ed8;
-  --c-kind-assumed: #8a5a00;
-  --c-kind-dry-run: #6b46c1;
-  --c-kind-synthetic: #c53030;
-  --c-seg-0: #2f5ed8;
-  --c-seg-1: #d0632a;
-  --c-seg-2: #2e8b57;
-  --c-seg-3: #8a5a00;
-  --c-seg-4: #6b46c1;
-  --c-seg-5: #0f7c8c;
+  --c-bg: var(--ink);
+  --c-surface: var(--panel);
+  --c-text: var(--text);
+  --c-muted: var(--muted);
+  --c-border: var(--line);
+  --c-grid: var(--line);
+  --c-accent: var(--text);
+  --c-revenue: var(--earning);
+  --c-spend: #c9d3de;
+  --c-success: var(--earning);
+  --c-warning: var(--needs-you);
+  --c-danger: var(--broken);
+  --c-info: var(--muted);
+  --c-kind-real: var(--earning);
+  --c-kind-estimated: var(--text);
+  --c-kind-assumed: var(--muted);
+  --c-kind-dry-run: var(--dry-run);
+  --c-kind-synthetic: var(--muted);
+  --c-seg-0: #e6ecf2;
+  --c-seg-1: #8fa1b5;
+  --c-seg-2: #5b6f87;
+  --c-seg-3: #c9d3de;
+  --c-seg-4: #a8b6c6;
+  --c-seg-5: #6e8097;
 }
 * {
   box-sizing: border-box;
@@ -34,15 +34,14 @@
 html,
 body {
   margin: 0;
-  background: #fff;
-  color: #1b1f24;
+  background: var(--ink);
+  color: var(--text);
+}
+a {
+  color: var(--text);
 }
 body {
-  font:
-    15px / 1.5 system-ui,
-    -apple-system,
-    "Segoe UI",
-    sans-serif;
+  font: var(--fs-16) / 1.5 var(--font-ui);
 }
 main.app {
   max-width: 1100px;
@@ -54,7 +53,7 @@ nav.top {
   flex-wrap: wrap;
   align-items: baseline;
   gap: 6px 18px;
-  border-bottom: 1px solid #ddd;
+  border-bottom: 1px solid var(--line);
   margin-bottom: 1rem;
   padding-bottom: 8px;
 }
@@ -114,15 +113,15 @@ button {
 button {
   padding: 6px 12px;
   border-radius: 6px;
-  border: 1px solid #b8c0ca;
-  background: #f6f8fa;
+  border: 1px solid var(--line);
+  background: var(--raised);
   cursor: pointer;
   min-height: 34px;
 }
 button.primary {
-  background: #1f5fbf;
-  border-color: #1f5fbf;
-  color: #fff;
+  background: var(--text);
+  border-color: var(--text);
+  color: var(--ink);
 }
 button:disabled {
   opacity: 0.5;
@@ -133,16 +132,16 @@ input:not([type]),
 select,
 textarea {
   padding: 6px 8px;
-  border: 1px solid #b8c0ca;
+  border: 1px solid var(--line);
   border-radius: 6px;
 }
 .empty {
-  color: #5b6470;
+  color: var(--muted);
   font-style: italic;
   padding: 6px 0;
 }
 .muted {
-  color: #5b6470;
+  color: var(--muted);
 }
 ul.facts-list {
   margin: 0;
@@ -155,9 +154,9 @@ ul.facts-list {
   margin: 0.5rem 0 1rem;
 }
 .tabs button[aria-selected="true"] {
-  background: #1f5fbf;
-  border-color: #1f5fbf;
-  color: #fff;
+  background: var(--text);
+  border-color: var(--text);
+  color: var(--ink);
 }
 /* Home's tabs are links (so each tab has an address). */
 nav.tabs a {
@@ -169,7 +168,7 @@ nav.tabs a {
 nav.tabs a[aria-current="page"] {
   background: var(--c-accent);
   border-color: var(--c-accent);
-  color: #fff;
+  color: var(--ink);
 }
 .pager {
   display: flex;
@@ -179,7 +178,7 @@ nav.tabs a[aria-current="page"] {
   margin: 0.8rem 0;
 }
 .card {
-  border: 1px solid #ddd;
+  border: 1px solid var(--line);
   border-radius: 8px;
   padding: 0.7rem;
   margin-bottom: 0.7rem;
@@ -197,14 +196,14 @@ nav.tabs a[aria-current="page"] {
   justify-content: space-between;
 }
 .banner.off {
-  background: #fff4e5;
-  border: 2px solid #e8a33a;
-  color: #6b3d00;
+  background: var(--raised);
+  border: 2px solid var(--needs-you);
+  color: var(--needs-you);
 }
 .banner.live {
-  background: #e7f6ec;
-  border: 2px solid #2e9d5b;
-  color: #11502c;
+  background: var(--raised);
+  border: 2px solid var(--earning);
+  color: var(--earning);
 }
 .banner small {
   font-weight: 400;
@@ -220,16 +219,16 @@ nav.tabs a[aria-current="page"] {
   font-weight: 600;
 }
 .pill.on {
-  background: #e7f6ec;
-  color: #11502c;
+  background: var(--raised);
+  color: var(--earning);
 }
 .pill.off {
-  background: #fdecea;
-  color: #8a1c13;
+  background: var(--raised);
+  color: var(--broken);
 }
 details > summary {
   cursor: pointer;
-  color: #1f5fbf;
+  color: var(--text);
 }
 
 @media (max-width: 600px) {
@@ -256,7 +255,7 @@ details > summary {
     clip: rect(0 0 0 0);
   }
   tr {
-    border: 1px solid #ddd;
+    border: 1px solid var(--line);
     border-radius: 8px;
     margin: 0 0 8px;
     padding: 6px 4px;
@@ -277,7 +276,7 @@ details > summary {
     font-weight: 600;
     text-align: left;
     flex: 0 0 38%;
-    color: #3b4450;
+    color: var(--muted);
   }
   td:not([data-label]) {
     justify-content: flex-start;
@@ -304,19 +303,19 @@ details > summary {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  border: 1px solid #ddd;
+  border: 1px solid var(--line);
   border-radius: 10px;
   padding: 12px;
   color: inherit;
   text-decoration: none;
-  background: #fafbfc;
+  background: var(--raised);
 }
 .tile:hover {
-  border-color: #1f5fbf;
+  border-color: var(--text);
 }
 .tile.attention {
-  border-color: #e8a33a;
-  background: #fff8ec;
+  border-color: var(--needs-you);
+  background: var(--raised);
 }
 .tile-value {
   font-size: 1.6rem;
@@ -325,11 +324,11 @@ details > summary {
 }
 .tile-label {
   font-size: 0.85rem;
-  color: #3b4450;
+  color: var(--muted);
 }
 .tile-note {
   font-size: 0.78rem;
-  color: #5b6470;
+  color: var(--muted);
 }
 
 /* v3: filters row, kind badges on figures, tab links. */
@@ -352,29 +351,29 @@ details > summary {
   border-radius: 4px;
   padding: 1px 5px;
   margin-left: 4px;
-  background: #e8f0e8;
-  color: #285c2c;
+  background: var(--raised);
+  color: var(--earning);
 }
 .kind-estimated,
 .kind-assumed {
-  background: #fff3d6;
-  color: #6b4b00;
+  background: var(--raised);
+  color: var(--needs-you);
 }
 .kind-dry_run,
 .kind-synthetic {
-  background: #f1e4f7;
-  color: #5b2b72;
+  background: var(--raised);
+  color: var(--dry-run);
 }
 div.tabs a {
-  border: 1px solid #ccd3db;
+  border: 1px solid var(--line);
   border-radius: 6px;
   padding: 4px 10px;
   text-decoration: none;
 }
 div.tabs a.active {
-  background: #1f5fbf;
-  border-color: #1f5fbf;
-  color: #fff;
+  background: var(--text);
+  border-color: var(--text);
+  color: var(--ink);
 }
 details > summary {
   cursor: pointer;
@@ -382,7 +381,7 @@ details > summary {
   font-weight: 600;
 }
 .card.decision {
-  border: 1px solid #ccd3db;
+  border: 1px solid var(--line);
   border-radius: 8px;
   padding: 0.7rem;
   margin-bottom: 0.7rem;
@@ -403,7 +402,7 @@ button.link {
   background: none;
   border: none;
   padding: 0;
-  color: #1f5fbf;
+  color: var(--text);
   text-align: left;
   cursor: pointer;
   font: inherit;
@@ -412,14 +411,14 @@ pre.mail-body {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   font: inherit;
-  background: #f6f7f9;
+  background: var(--raised);
   padding: 0.5rem;
   border-radius: 6px;
   margin: 0.3rem 0;
 }
 .kind-failing {
-  background: #fde2e2;
-  color: #8a1c1c;
+  background: var(--raised);
+  color: var(--broken);
 }
 form.keyform {
   display: flex;
@@ -435,7 +434,7 @@ div.scroll {
   max-width: 100%;
 }
 p.error {
-  color: #8a1c1c;
+  color: var(--broken);
 }
 
 .small {

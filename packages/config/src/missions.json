@@ -1,0 +1,23 @@
+{
+  "_note": "Missions plan (os-missions-plan.md). A mission is a v4 opportunity in one of mission_statuses, or a running experiment (D3). default_targets are placeholders, labelled 'assumed' on screen until a signed config sets them (rule 23). Every figure here is a config choice, not a measured value.",
+  "version": 1,
+  "mission_statuses": ["approved", "running", "paused", "scaled"],
+  "default_targets": {
+    "reply_rate": 0.04,
+    "reply_to_customer": 0.3333,
+    "max_cost_per_reply_gbp": 25
+  },
+  "live_window_seconds": 120,
+  "reason_max_chars": 90,
+  "retention_days": 30,
+  "live": {
+    "sse_poll_seconds": 3,
+    "sse_window_seconds": 55,
+    "poll_fallback_seconds": 30,
+    "batch": 50
+  },
+  "radar_max_dots": 4000,
+  "best_sector_min_spend_gbp": 50,
+  "runway_warn_days": 14,
+  "spend_warn_share": 0.9
+}

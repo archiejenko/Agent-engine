@@ -76,7 +76,9 @@ export function Outcomes() {
           <input type="checkbox" checked={sim} onChange={(e) => setSim(e.target.checked)} /> Include
           simulated rows
         </label>
-        {lift.label !== "real" && <b style={{ marginLeft: 8, color: "#a15c00" }}>{lift.label}</b>}
+        {lift.label !== "real" && (
+          <b style={{ marginLeft: 8, color: "var(--needs-you)" }}>{lift.label}</b>
+        )}
       </p>
       <p>
         {lift.cohorts} cohort(s). Ranked: {lift.arms.ranked.assigned} companies assigned (
@@ -122,7 +124,7 @@ export function Outcomes() {
       <p className={lift.supported_by_paid ? "" : "empty"}>{lift.note}</p>
 
       <h2>Unit economics ({econ.days} days)</h2>
-      {econ.label !== "real" && <b style={{ color: "#a15c00" }}>{econ.label}</b>}
+      {econ.label !== "real" && <b style={{ color: "var(--needs-you)" }}>{econ.label}</b>}
       <table>
         <thead>
           <tr>

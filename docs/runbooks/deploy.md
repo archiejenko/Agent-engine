@@ -27,7 +27,7 @@ and `CLOUDFLARE_ACCOUNT_ID` (done 2026-11-26; see "API token" below for the toke
 Each deploy:
 
 1. **Start it.** GitHub app → the `Agent-engine` repo → **Actions** → **Deploy** → **Run workflow**
-   → branch `claude/nifty-curie-91l1nq` → **Run workflow**. (On github.com it's the same path: Actions
+   → branch `main` → **Run workflow**. (On github.com it's the same path: Actions
    tab → Deploy in the left list → the **Run workflow** button.)
 2. **Wait** about 5–10 minutes. The run goes through: install → typecheck → lint → build → tests →
    **Deploy to Cloudflare** → **Check the site is still behind Access**.
@@ -63,7 +63,7 @@ first and its id pinned in `apps/api/wrangler.jsonc`.
 
 Use this only if the GitHub route isn't working.
 
-1. **Get the code.** `git pull` on `claude/nifty-curie-91l1nq`, then `pnpm install` (Node 22; run
+1. **Get the code.** `git pull` on `main`, then `pnpm install` (Node 22; run
    `corepack enable` if `pnpm` is missing).
 2. **Log in.** `pnpm --filter @ae/api exec wrangler login`, approve it in the browser, then check
    with `pnpm --filter @ae/api exec wrangler whoami`.

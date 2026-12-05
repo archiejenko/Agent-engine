@@ -28,6 +28,8 @@ const service = new AgentService({
 });
 const app = createApp({
   runtime: "node",
+  // Local test hook only (forced-failure browser test): AE_FAIL_PANEL=brief,kpis makes those panels fail.
+  ...(process.env.AE_FAIL_PANEL ? { failPanels: process.env.AE_FAIL_PANEL.split(",") } : {}),
   storage: () => storage,
   // The Vault reads brain/ live from disk locally.
   vault: fsBrain(resolve(import.meta.dirname, "../../..")),

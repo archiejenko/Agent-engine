@@ -1,0 +1,32 @@
+{
+  "_note": "US Census reference files, downloaded once and committed as versioned fixtures (Archie, 2026-12-01). Nothing fetches them at run time or in tests. sha256 is of the file as downloaded; the ZCTA file is stored gzipped (decompress and check the hash). Regenerate the derived config with `pnpm sources:census` after replacing a file here and updating this manifest.",
+  "files": [
+    {
+      "id": "naics_2022",
+      "stored_as": "naics-2022-2-6-digit-codes.xlsx",
+      "url": "https://www.census.gov/naics/2022NAICS/2-6%20digit_2022_Codes.xlsx",
+      "retrieved": "2026-12-01",
+      "version": "NAICS 2022",
+      "sha256": "be12ba41002803359f49181c9bf33a03fbd08578f4f4a4c0bbad7aadaaea0316",
+      "compressed": false
+    },
+    {
+      "id": "zcta_county_2020",
+      "stored_as": "tab20-zcta520-county20-natl.txt.gz",
+      "url": "https://www2.census.gov/geo/docs/maps-data/data/rel2020/zcta520/tab20_zcta520_county20_natl.txt",
+      "retrieved": "2026-12-01",
+      "version": "2020 ZCTA to 2020 county relationship file",
+      "sha256": "3ed41278d637dc249e0323306f68be8a6c234e3090f4de88ef328dee71aeaaaf",
+      "compressed": "gzip"
+    },
+    {
+      "id": "gazetteer_counties_2020",
+      "stored_as": "2020-gaz-counties-national.zip",
+      "url": "https://www2.census.gov/geo/docs/maps-data/data/gazetteer/2020_Gazetteer/2020_Gaz_counties_national.zip",
+      "retrieved": "2026-12-01",
+      "version": "2020 Gazetteer, counties",
+      "sha256": "02ef546e4c4f9c032c19616eabb9526caa016f778f41ede3b8c9755dacce20ef",
+      "compressed": false
+    }
+  ]
+}

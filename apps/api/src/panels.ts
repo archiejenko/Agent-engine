@@ -9,7 +9,7 @@ import type {
   PanelStage,
   ValueKind,
 } from "@ae/contracts";
-import { PANEL_QUERIES } from "@ae/contracts";
+import { PANEL_QUERIES, SECRET_VALUE } from "@ae/contracts";
 import {
   buildDigest,
   type DecisionDeps,
@@ -1003,8 +1003,7 @@ export class PanelRefused extends Error {}
 export const SECRET_FIELD =
   /secret|token|passw|api_?key|private_?key|credential|authori[sz]ation|bearer|signature/i;
 /** A value shaped like a key (Stripe, GitHub, Slack, AWS, PEM, JWT) is refused outright (rule 20). */
-export const SECRET_VALUE =
-  /\b(?:sk|rk|pk|whsec)_(?:live|test)_[A-Za-z0-9]{6,}|\bgh[pousr]_[A-Za-z0-9]{20,}|\bxox[abprs]-[A-Za-z0-9-]{10,}|-----BEGIN [A-Z ]*PRIVATE KEY|\bAKIA[0-9A-Z]{16}\b|\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\./;
+export { SECRET_VALUE };
 /**
  * Assignment details that would reveal the holdout (rule 22). Rule 22 means blind, not drop: rows about
  * holdout companies stay (their drafts must reach Archie, unlabelled, like any other), and only the
@@ -1140,6 +1139,8 @@ export function mountPanels(
     vault: () => Promise<GitNote[]>;
     cache?: (env: unknown) => CacheStore | null;
     now?: () => Date;
+    /** Local test hook: these panels answer 500 (forced-failure test). Never set on the Worker. */
+    failPanels?: string[];
   },
 ) {
   // Cacheable panels only: budgets, caps, controls and the decisions queue are always live.
@@ -1153,6 +1154,8 @@ export function mountPanels(
   app.get("/api/panels/:name", async (c) => {
     const name = c.req.param("name") as PanelQuery;
     if (!PANEL_QUERIES.includes(name)) return c.json({ error: "unknown_panel" }, 404);
+    if (deps.failPanels?.includes(name))
+      return c.json({ error: "forced_failure", panel: name }, 500);
     const q = Filters.safeParse(c.req.query());
     if (!q.success) return c.json({ error: "bad_request", issues: q.error.issues }, 400);
     if (!PANELS[name].cacheable) c.header("cache-control", "no-store");

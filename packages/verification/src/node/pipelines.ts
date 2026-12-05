@@ -9,6 +9,7 @@ import type { Claim, UniverseConfig } from "@ae/contracts";
 import type { EntityRow, Storage } from "@ae/storage";
 import type { VerificationContext } from "../context.ts";
 import { ingestClaims } from "../ingest.ts";
+import { classifyUkAtIngest } from "../sector-place.ts";
 import {
   bulkEntityClaims,
   bulkRowToEntity,
@@ -100,10 +101,19 @@ export async function buildUniverse(
     const reasons: Record<string, number> = {};
     const claims: Claim[] = [];
     let candidates = 0;
+    const ingested: Pick<EntityRow, "entity_id" | "sic_codes" | "lad_code">[] = [];
     const writeEntities = async () => {
       const batch = entities.splice(0);
       if (!batch.length) return;
       await storage.entities.upsertMany(batch, run.run_id);
+      // Missions plan §3: sector and place are set at ingest (same classifier as the backfill).
+      ingested.push(
+        ...batch.map((e) => ({
+          entity_id: e.entity_id,
+          sic_codes: e.sic_codes,
+          lad_code: e.lad_code,
+        })),
+      );
       const members = batch.map((e) => ({
         universe: universe.name,
         entity_id: e.entity_id,
@@ -159,6 +169,7 @@ export async function buildUniverse(
       },
     );
     await writeEntities();
+    await classifyUkAtIngest(storage, ingested, fetchedAt);
     await flush(storage, ctx, run.run_id, fetchedAt, claims);
     await storage.runs.finish(run.run_id, "succeeded");
     log(

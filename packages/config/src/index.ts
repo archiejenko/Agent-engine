@@ -1253,3 +1253,4 @@ export function tagCost<
 >(e: T & { cost_kind?: CostKind | null }, cfg?: AllocatorConfig): T & { cost_kind: CostKind } {
   return { ...e, cost_kind: e.cost_kind ?? classifyCost(e, cfg) };
 }
+export * from "./os.ts";

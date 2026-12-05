@@ -106,7 +106,7 @@ const businessRow = (r: Record<string, unknown>): Business => ({
   source_run_id: (r.source_run_id as string | null) ?? null,
 });
 
-const opportunityRow = (r: Record<string, unknown>): OpportunityRow => ({
+export const opportunityRow = (r: Record<string, unknown>): OpportunityRow => ({
   opportunity_id: r.opportunity_id as string,
   version: Number(r.version),
   problem_id: r.problem_id as string,

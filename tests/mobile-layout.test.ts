@@ -26,9 +26,15 @@ useFixedClock();
  */
 const ROOT = join(import.meta.dirname, "..");
 const DIST = join(ROOT, "apps/dashboard/dist");
-// Every page and tab in the v3 navigation (the nav list is checked against App.tsx below).
+// Every page and tab in the v3 navigation (the nav list is checked against App.tsx below). Since
+// Agent Engine OS M0 the old paths redirect under /more/ (os/routes.ts); visiting them checks that too.
 const PAGES = [
   "/",
+  // Agent Engine OS M0: the bottom-bar tabs, More, and the placeholders for later phases.
+  "/missions",
+  "/map",
+  "/agents",
+  "/more",
   // Home's tabs (cockpit U2): the full decisions queue and Quality (the old collapsed sections).
   "/?tab=queue",
   "/?tab=quality",
@@ -144,7 +150,8 @@ async function sidewaysScroll(base: string, hash: string, width: number) {
         const main = document.querySelector("main.app");
         return (
           main &&
-          main.children.length > 1 &&
+          main.children.length > 0 &&
+          (main.textContent ?? "").trim().length > 0 &&
           !/Loading/.test(main.lastElementChild?.textContent ?? "")
         );
       },
@@ -177,12 +184,16 @@ async function sidewaysScroll(base: string, hash: string, width: number) {
       "/inbox": "inbox",
       "/controls": "controls",
       "/vault": "vault",
+      "/missions": "missions",
+      "/map": "map",
+      "/agents": "agents",
+      "/more": "more",
     }[hash];
     if (process.env.AE_SCREENS && shot) {
       const tag = process.env.AE_SCREENS_TAG ? `-${process.env.AE_SCREENS_TAG}` : "";
       const kind = `${shot}${tag}${base === emptyUrl ? "-empty" : ""}`;
       await page.screenshot({
-        path: join(ROOT, process.env.AE_SCREENS, `dashboard-${kind}-${width}-light.png`),
+        path: join(ROOT, process.env.AE_SCREENS, `dashboard-${kind}-${width}-dark.png`),
         fullPage: true,
       });
     }
@@ -203,7 +214,7 @@ describe("no sideways scroll on any page", () => {
   it("the measurement catches overflow (negative control)", async () => {
     const page = await browser.newPage({ viewport: { width: 390, height: 800 } });
     await page.goto(`${seededUrl}/#/`);
-    await page.waitForSelector("main.app nav");
+    await page.waitForSelector("main.app");
     await page.evaluate(() => {
       const wide = document.createElement("div");
       wide.style.width = "2000px";

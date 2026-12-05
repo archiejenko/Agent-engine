@@ -7,7 +7,9 @@
     ".": "./src/index.ts",
     "./sqlite": "./src/sqlite.ts",
     "./fs": "./src/fs.ts",
-    "./migrations-fs": "./src/migrations-fs.ts"
+    "./migrations-fs": "./src/migrations-fs.ts",
+    "./first-load": "./src/first-load.ts",
+    "./d1-remote": "./src/d1-remote.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json"

@@ -24,7 +24,7 @@ describe("GET /api/health", () => {
     expect(body.storage).toEqual({
       ok: true,
       migrations: 39,
-      databases: { core: 39, facts: 5, telemetry: 4 },
+      databases: { core: 39, facts: 6, telemetry: 5 },
     });
   });
 

@@ -95,7 +95,7 @@
 /* Kind badges: every number says what it is. */
 .kind-badge {
   display: inline-block;
-  font-size: 0.68rem;
+  font-size: var(--fs-11);
   line-height: 1.4;
   padding: 0 5px;
   border-radius: 999px;
@@ -446,7 +446,7 @@
 .chips button.on {
   background: var(--c-accent);
   border-color: var(--c-accent);
-  color: #fff;
+  color: var(--ink);
 }
 .chips {
   display: flex;
@@ -503,7 +503,7 @@ fieldset.chips {
   padding: 0 7px;
   border-radius: 999px;
   background: var(--c-accent);
-  color: #fff;
+  color: var(--ink);
   font-size: 0.75rem;
   vertical-align: middle;
 }
@@ -782,7 +782,7 @@ fieldset.chips {
 .autonomy-steps li.on {
   background: var(--c-accent);
   border-color: var(--c-accent);
-  color: #fff;
+  color: var(--ink);
 }
 
 /* Stat strip (Inbox) */

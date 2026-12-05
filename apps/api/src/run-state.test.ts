@@ -77,5 +77,32 @@ describe("graph run state (data layer plan, step 1)", () => {
         .length,
     ).toBe(events.length);
     expect(await runs.latest(run.run_id)).toEqual([]);
+
+    // Missions plan §2.5: every mapped node wrote a start and an end to the live feed, with 2–3 short
+    // structured reasons at the end; the re-delivered job above added nothing.
+    const feed = (await storage.agentActions.since(0, 500, { includeSynthetic: true })).filter(
+      (a) => a.run_id === run.run_id,
+    );
+    const started = feed.filter((a) => a.phase === "start").map((a) => a.node_id);
+    const ended = feed.filter((a) => a.phase === "end").map((a) => a.node_id);
+    expect(started).toEqual(
+      expect.arrayContaining(["research", "draft", "check", "suppression", "cooldown", "send"]),
+    );
+    expect([...ended].sort()).toEqual([...started].sort());
+    expect(new Set(feed.map((a) => a.action_id)).size).toBe(feed.length);
+    const name = (await storage.entities.get(entity))?.name as string;
+    for (const a of feed) {
+      expect(a.entity_id).toBe(entity);
+      expect(a.graph_id).toBe("pb-sme-outreach");
+      expect(a.dry_run).toBe(true);
+      if (a.phase === "end") {
+        expect(a.reasons.length).toBeGreaterThanOrEqual(2);
+        expect(a.reasons.length).toBeLessThanOrEqual(3);
+        for (const r of a.reasons) expect(r.text.length).toBeLessThanOrEqual(90);
+      }
+    }
+    expect(feed.find((a) => a.node_id === "research")?.action).toContain(name.slice(0, 20));
+    expect(feed.find((a) => a.node_id === "research")?.step).toBe("read");
+    expect(feed.find((a) => a.node_id === "send")?.step).toBe("contact_email");
   });
 });

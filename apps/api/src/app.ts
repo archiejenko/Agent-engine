@@ -61,6 +61,7 @@ import { claimWebhook, mountClaims } from "./claim-route.ts";
 import { type AskQuestion, mountIdeas } from "./ideas-routes.ts";
 import { mountInboxes } from "./inboxes-route.ts";
 import { mountLetters } from "./letters-route.ts";
+import { mountLive } from "./live-routes.ts";
 import { mountPanels } from "./panels.ts";
 import { claimRateLimit, defaultClaimLimiter, hostGate, type RateLimiter } from "./public-host.ts";
 import { mountV3 } from "./v3-routes.ts";
@@ -107,6 +108,12 @@ export interface AppDeps {
   hosts?: { public: string | null };
   /** Rate limiter for the public claim pages (the Workers binding); absent = an in-memory one. */
   claimLimiter?: (env: unknown) => RateLimiter;
+  /**
+   * Local test hook (missions plan §9, forced-failure test): these panel queries answer with an error,
+   * so the browser test can check every other panel still renders. Set from AE_FAIL_PANEL by the Node
+   * server only; the Worker never passes it (tested).
+   */
+  failPanels?: string[];
 }
 
 const Decision = z.object({ decision: z.enum(["approve", "reject"]) });
@@ -664,7 +671,10 @@ export function createApp(deps: AppDeps) {
     keys: deps.keys ?? (() => fallbackKeys),
     vault: deps.vault ?? (async () => BRAIN_NOTES),
     ...(deps.cache ? { cache: deps.cache } : {}),
+    ...(deps.failPanels?.length ? { failPanels: deps.failPanels } : {}),
   });
+  // Agent Engine OS M0: the live feed (server-sent events + polling fallback), behind Access, never cached.
+  mountLive(app, { storage: deps.storage });
   mountClaims(app, {
     storage: deps.storage,
     ...(deps.payments ? { payments: deps.payments } : {}),

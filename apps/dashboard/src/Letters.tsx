@@ -78,14 +78,18 @@ export function Letters() {
   return (
     <section>
       <h2>Letters</h2>
-      <p style={{ background: "#fff7d6", padding: "0.6rem" }}>
+      <p style={{ background: "var(--raised)", padding: "0.6rem" }}>
         <strong>Known bias:</strong> {data.known_bias}
       </p>
       {msg && <p>{msg}</p>}
       {data.legal_placeholders && (
         <p
           role="alert"
-          style={{ background: "#fdecea", border: "1px solid #f5c2c0", padding: "0.6rem" }}
+          style={{
+            background: "var(--raised)",
+            border: "1px solid var(--broken)",
+            padding: "0.6rem",
+          }}
         >
           <strong>Don't print yet:</strong> EJTECH's company number and registered office are still
           placeholders in the settings, and every letter prints them in its footer.
@@ -95,8 +99,8 @@ export function Letters() {
         <div
           role="alert"
           style={{
-            background: "#fdecea",
-            border: "1px solid #f5c2c0",
+            background: "var(--raised)",
+            border: "1px solid var(--broken)",
             padding: "0.6rem",
             margin: "0.6rem 0",
           }}
@@ -135,7 +139,7 @@ export function Letters() {
         </p>
       )}
       {data.batches.map((b) => (
-        <div key={b.id} style={{ borderTop: "1px solid #ddd", marginTop: "1rem" }}>
+        <div key={b.id} style={{ borderTop: "1px solid var(--line)", marginTop: "1rem" }}>
           <h3>
             {b.week}: {b.letter_count} letters, {b.flagged_count} flagged ({b.status}) · print and
             post about £{(b.letter_count * data.cost_per_letter_gbp).toFixed(2)}{" "}
@@ -153,7 +157,10 @@ export function Letters() {
             </thead>
             <tbody>
               {b.letters.map((l) => (
-                <tr key={l.task_id} style={{ background: l.flags.length ? "#fdecea" : undefined }}>
+                <tr
+                  key={l.task_id}
+                  style={{ background: l.flags.length ? "var(--raised)" : undefined }}
+                >
                   {b === pending && (
                     <td>
                       <input

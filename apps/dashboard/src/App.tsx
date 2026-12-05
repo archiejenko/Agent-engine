@@ -8,13 +8,17 @@ import { Ideas } from "./Ideas.tsx";
 import { Inbox } from "./Inbox.tsx";
 import { Inboxes } from "./Inboxes.tsx";
 import { ControlsTabs, Keys } from "./Keys.tsx";
+import { engineOpen, legacyRoute, redirectOf, tabOf } from "./os/routes.ts";
+import { EmptyState, MorePage, PlaceholderPage, Shell } from "./os/Shell.tsx";
 import { Plan } from "./Plan.tsx";
 import { Vault } from "./Vault.tsx";
+
+export { redirectOf };
 
 // The cockpit kit (and its chart library) loads only when a page that uses it opens.
 const KitPage = lazy(() => import("./kit/KitPage.tsx").then((m) => ({ default: m.KitPage })));
 
-/** Tiny hash router. v3: seven pages; old links redirect to where their content moved. */
+/** Tiny hash router. */
 function useRoute() {
   const [hash, setHash] = useState(window.location.hash || "#/");
   useEffect(() => {
@@ -25,6 +29,10 @@ function useRoute() {
   return hash.slice(1);
 }
 
+/**
+ * The seven v3 pages. Since Agent Engine OS M0 they live under Engine › More (their old paths redirect
+ * there, see os/routes.ts); the v3 gate and the layout test still read this list.
+ */
 export const NAV: [string, string][] = [
   ["/", "Home"],
   ["/ideas", "Ideas"],
@@ -35,49 +43,11 @@ export const NAV: [string, string][] = [
   ["/controls", "Controls"],
 ];
 
-/** Old (v2) routes → new homes. */
-export function redirectOf(route: string): string | null {
-  const company = route.match(/^\/company\/([A-Za-z0-9]{8})/)?.[1];
-  if (company) return `/crm/${company}`;
-  const map: Record<string, string> = {
-    "/overview": "/",
-    "/metrics": "/",
-    "/facts": "/crm/facts",
-    "/golden": "/crm/verify",
-    "/review": "/inbox",
-    "/letters": "/inbox/letters",
-  };
-  return map[route] ?? null;
-}
-
-export function App() {
-  const raw = useRoute();
-  useTableLabels();
-  const to = redirectOf(raw);
-  useEffect(() => {
-    if (to) window.location.replace(`#${to}`);
-  }, [to]);
-  const route = to ?? raw;
-  // The part before "?" is the page; after it come Home's tab and the cockpit's filters.
-  const page = route.split("?")[0] ?? "";
-  const active = (path: string) =>
-    path === "/" ? page === "/" || page === "" : page.startsWith(path);
+/** An old page, rendered unchanged inside the new shell. */
+function Legacy({ route }: { route: string }) {
   return (
-    <main className="app">
-      <nav className="top" aria-label="Main">
-        <h1>Agent Engine</h1>
-        {NAV.map(([path, name]) => (
-          <a key={path} href={`#${path}`} className={active(path) ? "active" : undefined}>
-            {name}
-          </a>
-        ))}
-      </nav>
-      {route.startsWith("/kit") ? (
-        // Hidden: the cockpit component kit (not in the navigation).
-        <Suspense fallback={<p className="muted">Loading the kit…</p>}>
-          <KitPage />
-        </Suspense>
-      ) : route.startsWith("/crm") ? (
+    <div className="legacy">
+      {route.startsWith("/crm") ? (
         <Crm route={route} />
       ) : route.startsWith("/inbox") ? (
         <Inbox route={route} />
@@ -90,8 +60,6 @@ export function App() {
           <ControlsTabs tab="controls" />
           <Controls />
         </>
-      ) : route.startsWith("/plans/") ? (
-        <Plan id={route.slice(7)} />
       ) : route.startsWith("/ideas") ? (
         <Ideas route={route} />
       ) : route.startsWith("/board") ? (
@@ -101,6 +69,71 @@ export function App() {
       ) : (
         <Home route={route} />
       )}
-    </main>
+    </div>
+  );
+}
+
+export function App() {
+  const raw = useRoute();
+  useTableLabels();
+  const to = redirectOf(raw);
+  useEffect(() => {
+    if (to) window.location.replace(`#${to}`);
+  }, [to]);
+  const route = to ?? raw;
+  const page = route.split("?")[0] || "/";
+  const [sheet, setSheet] = useState(false);
+  useEffect(() => {
+    if (engineOpen(route)) setSheet(true);
+  }, [route]);
+  const legacy = legacyRoute(route);
+  return (
+    <Shell tab={tabOf(route)} sheetOpen={sheet} onSheet={setSheet}>
+      {page.startsWith("/kit") ? (
+        // Hidden: the cockpit component kit (not in the navigation).
+        <Suspense fallback={<p className="muted">Loading the kit…</p>}>
+          <KitPage />
+        </Suspense>
+      ) : page.startsWith("/plans/") ? (
+        <Plan id={page.slice(7)} />
+      ) : legacy ? (
+        <Legacy route={legacy} />
+      ) : page === "/more" ? (
+        <MorePage />
+      ) : page === "/missions" || page.startsWith("/missions/") ? (
+        <PlaceholderPage
+          title="Missions"
+          coming="Every approved bet as a mission: its challenge, the bet, the scorecard against its targets and the agents working it, step by step. Arrives in M2."
+          links={[
+            { label: "Proposed bets (Ideas)", href: "#/more/ideas" },
+            { label: "Inbox", href: "#/more/inbox" },
+          ]}
+        />
+      ) : page === "/map" ? (
+        <PlaceholderPage
+          title="Map"
+          coming="Every company on the map by sector and place, and where each one sits in the funnel. A later phase."
+          links={[
+            { label: "Companies", href: "#/more/crm" },
+            { label: "Board", href: "#/more/board" },
+          ]}
+        />
+      ) : page === "/agents" ? (
+        <PlaceholderPage
+          title="Agents"
+          coming="One row per agent: what it produced and spent today, what it's doing now, and its spend against its cap. A later phase."
+          links={[{ label: "Playbooks and autonomy (Controls)", href: "#/more/controls" }]}
+        />
+      ) : page === "/" ? (
+        // Until M1 builds Command, the landing page is the old cockpit inside the new shell.
+        <Legacy route="/" />
+      ) : (
+        <EmptyState
+          title="Nothing here"
+          text={`There's no page at ${page}.`}
+          action={{ label: "Back to Command", href: "#/", cost: "£0 (opens a page)" }}
+        />
+      )}
+    </Shell>
   );
 }

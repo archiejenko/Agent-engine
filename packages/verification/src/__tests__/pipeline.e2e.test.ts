@@ -35,6 +35,10 @@ describe("Phase 1 pipeline end to end (synthetic)", () => {
     expect(r.in_region).toBe(set.expected.in_region);
     expect(r.candidates).toBe(set.expected.candidates);
     expect(await storage.entities.count()).toBe(set.expected.in_region);
+    // Missions plan §3: sector and place are set at ingest, so nothing is left for the backfill.
+    const cov = await storage.sectorPlace.coverage();
+    expect(cov.with_sector).toBe(cov.total);
+    expect(cov.with_place).toBe(cov.total); // every company here is in a GM borough
   });
 
   it("step 2: applies the 5-100 staff rule from filed accounts; unknown kept and flagged", async () => {

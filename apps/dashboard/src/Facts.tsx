@@ -82,7 +82,7 @@ export function Facts() {
           </p>
           <table style={{ width: "100%", fontSize: "0.9rem" }}>
             <thead>
-              <tr style={{ textAlign: "left", borderBottom: "1px solid #ccc" }}>
+              <tr style={{ textAlign: "left", borderBottom: "1px solid var(--line)" }}>
                 <th>Company</th>
                 <th>Field</th>
                 <th>Value</th>
@@ -101,7 +101,10 @@ export function Facts() {
                 </EmptyRow>
               )}
               {data.rows.map((f) => (
-                <tr key={`${f.entity_id}.${f.field}`} style={{ borderBottom: "1px solid #eee" }}>
+                <tr
+                  key={`${f.entity_id}.${f.field}`}
+                  style={{ borderBottom: "1px solid var(--line)" }}
+                >
                   <td>
                     <a href={`#/crm/${f.entity_id}`}>{f.entity_id}</a>
                   </td>
