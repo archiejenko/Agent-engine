@@ -239,20 +239,21 @@ Live run
 Keys and accounts (Stripe in **test mode only**: a live key switches card payments off, v2 rule 9)
 - [ ] Stripe test-mode secret key → Worker secret `STRIPE_SECRET_KEY`; webhook signing secret →
   `STRIPE_WEBHOOK_SECRET`; var `PUBLIC_BASE_URL` (the claim-sites host)
-- [ ] Webhook endpoint `https://<public host>/webhooks/stripe` with events `checkout.session.completed`,
-  `invoice.paid`, `customer.subscription.deleted`, `charge.refunded`
+- [ ] Webhook endpoint `https://<public host>/webhooks/stripe`, **API version `2026-11-18.endive`**
+  (Stripe dashboard → Developers → Webhooks → Add destination → choose the version), events
+  `checkout.session.completed`, `invoice.paid`, `customer.subscription.deleted`, `charge.refunded`.
+  An event at any other version is refused with an alert ("stripe_api_version"), never misread
 - [ ] Your prices → `products.json` → `claim_site.setup_fee_gbp`, `monthly_gbp`; the claim-sites host →
   `claim_site.base_url` (a subdomain of ejtech.co.uk that never sends email, D6)
 - [ ] Route `/claim/*`, `/public/claim/*` and `/s/*` on that host to the Worker **without** Access
 
-Verify against live docs (not possible from the build environment: Stripe's docs were blocked)
-- [ ] **Build** `StripeCheckout.createSubscriptionCheckout` (`packages/ports/src/payments.ts`): Checkout
-  Session in subscription mode with a recurring monthly price plus a one-off setup line item. It refuses
-  to run until this is done
-- [ ] Check every field in `toSubscriptionEvent` (same file, marked UNVERIFIED): `mode`, `subscription`,
-  `amount_total`, `invoice.amount_paid`, `billing_reason` (`subscription_create` for the first invoice),
-  how a refunded charge links back to its subscription (we use `metadata.subscription_id`; Stripe may
-  need the invoice/payment intent instead)
+Built from Stripe's current docs (checked 2026-12-05, `packages/ports/src/payments.ts`)
+- [x] Checkout Session in subscription mode: a monthly recurring price plus a one-off setup line (first
+  invoice only); claim metadata on the session and on the subscription (`subscription_data[metadata]`),
+  so every renewal invoice carries it; `Stripe-Version` pinned; an idempotency key per claim
+- [x] Webhook fields at that version: a paid checkout needs `payment_status = paid`; a renewal's
+  subscription is read from `invoice.parent.subscription_details`; a refund is traced payment →
+  invoice payment → invoice → subscription; test or live is read from `livemode`
 
 Live runs (test mode)
 - [ ] Turn the kill switch off for `sme_letter` and `claim_site`; open a sample page, "Claim this site",

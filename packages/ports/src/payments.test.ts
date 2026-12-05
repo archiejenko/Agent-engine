@@ -3,8 +3,12 @@ import {
   FakeStripe,
   guardedPayments,
   PaymentsPausedError,
+  STRIPE_API_VERSION,
   StripeCheckout,
+  StripeVersionError,
   signStripePayload,
+  subscriptionCheckoutForm,
+  toSubscriptionEvent,
   verifyStripeWebhook,
   WebhookSignatureError,
 } from "./payments.ts";
@@ -75,5 +79,136 @@ describe("guardedPayments (kill switch)", () => {
     await expect(p.createCheckout(req)).rejects.toBeInstanceOf(PaymentsPausedError);
     allowed = true;
     await expect(p.createCheckout(req)).resolves.toHaveProperty("url");
+  });
+});
+
+describe("Stripe subscription checkout (Stage 6b, API 2026-11-18.endive, test mode only)", () => {
+  const req = {
+    product: "claim_site" as const,
+    setup_fee_gbp: 49,
+    monthly_gbp: 15,
+    description: "Your website",
+    success_url: "https://pay.example/thanks",
+    cancel_url: "https://pay.example/cancelled",
+    customer_email: "owner@example.com",
+    metadata: { claim_id: "claim_1", slug: "acme" },
+    idempotency_key: "claim-checkout:claim_1",
+  };
+
+  it("builds a monthly recurring line, a one-off setup line, and metadata on the session and subscription", () => {
+    const f = subscriptionCheckoutForm(req);
+    expect(f.get("mode")).toBe("subscription");
+    expect(f.get("line_items[0][price_data][unit_amount]")).toBe("1500");
+    expect(f.get("line_items[0][price_data][recurring][interval]")).toBe("month");
+    expect(f.get("line_items[0][price_data][currency]")).toBe("gbp");
+    expect(f.get("line_items[1][price_data][unit_amount]")).toBe("4900");
+    expect(f.has("line_items[1][price_data][recurring][interval]")).toBe(false);
+    expect(f.get("metadata[claim_id]")).toBe("claim_1");
+    expect(f.get("subscription_data[metadata][claim_id]")).toBe("claim_1");
+    expect(f.get("subscription_data[metadata][product]")).toBe("claim_site");
+    expect(f.get("customer_email")).toBe("owner@example.com");
+    // No setup fee → no second line.
+    expect(
+      subscriptionCheckoutForm({ ...req, setup_fee_gbp: 0 }).has("line_items[1][quantity]"),
+    ).toBe(false);
+    expect(() => subscriptionCheckoutForm({ ...req, monthly_gbp: 0 })).toThrow(/monthly/);
+    expect(() => subscriptionCheckoutForm({ ...req, metadata: { "bad[key]": "x" } })).toThrow(
+      /bad key/,
+    );
+    expect(() => subscriptionCheckoutForm({ ...req, metadata: { k: "x".repeat(501) } })).toThrow(
+      /500/,
+    );
+  });
+
+  it("sends the pinned Stripe-Version, the idempotency key and the test key; refuses live keys before any call", async () => {
+    const calls: { url: string; init?: RequestInit }[] = [];
+    const fetchFn = (async (url: string, init?: RequestInit) => {
+      calls.push({ url, init });
+      return Response.json({ id: "cs_test_1", url: "https://checkout.stripe.com/c/pay/cs_test_1" });
+    }) as unknown as typeof fetch;
+    const s = new StripeCheckout("sk_test_x", fetchFn);
+    expect(await s.createSubscriptionCheckout(req)).toEqual({
+      id: "cs_test_1",
+      url: "https://checkout.stripe.com/c/pay/cs_test_1",
+    });
+    const h = calls[0]?.init?.headers as Record<string, string>;
+    expect(calls[0]?.url).toBe("https://api.stripe.com/v1/checkout/sessions");
+    expect(h["Stripe-Version"]).toBe(STRIPE_API_VERSION);
+    expect(h["Idempotency-Key"]).toBe("claim-checkout:claim_1");
+    expect(h.Authorization).toBe("Bearer sk_test_x");
+    expect(String(calls[0]?.init?.body)).toContain("mode=subscription");
+
+    const live = new StripeCheckout("sk_live_x", fetchFn);
+    await expect(live.createSubscriptionCheckout(req)).rejects.toThrow(/test mode only/);
+    expect(calls).toHaveLength(1);
+  });
+
+  it("traces a refunded payment to its subscription: invoice_payments → invoice.parent", async () => {
+    const urls: string[] = [];
+    const fetchFn = (async (url: string) => {
+      urls.push(url);
+      if (url.includes("/v1/invoice_payments"))
+        return Response.json({ object: "list", data: [{ invoice: "in_9" }] });
+      return Response.json({
+        id: "in_9",
+        parent: {
+          type: "subscription_details",
+          subscription_details: { subscription: "sub_9", metadata: { claim_id: "claim_9" } },
+        },
+      });
+    }) as unknown as typeof fetch;
+    const ref = await new StripeCheckout("sk_test_x", fetchFn).subscriptionForPayment("pi_9");
+    expect(ref).toEqual({ subscription_id: "sub_9", metadata: { claim_id: "claim_9" } });
+    const q = new URL(urls[0] ?? "").searchParams;
+    expect(q.get("payment[type]")).toBe("payment_intent");
+    expect(q.get("payment[payment_intent]")).toBe("pi_9");
+    expect(urls[1]).toBe("https://api.stripe.com/v1/invoices/in_9");
+    // No invoice for the payment → null, not a guess.
+    const none = new StripeCheckout("sk_test_x", (async () =>
+      Response.json({ data: [] })) as unknown as typeof fetch);
+    expect(await none.subscriptionForPayment("pi_x")).toBeNull();
+  });
+
+  it("maps events at the pinned version, refuses any other version, and reads test mode from livemode", async () => {
+    const stripe = new FakeStripe("whsec_t");
+    const { id } = await stripe.createSubscriptionCheckout(req);
+    const done = await stripe.completeSubscription(id);
+    expect(toSubscriptionEvent(done.body)).toMatchObject({
+      kind: "checkout_completed",
+      subscription_id: done.subscription,
+      amount_gbp: 64,
+      metadata: { claim_id: "claim_1", product: "claim_site" },
+      livemode: false,
+    });
+    const inv = await stripe.invoicePaid(done.subscription, 15);
+    expect(toSubscriptionEvent(inv.body)).toMatchObject({
+      kind: "invoice_paid",
+      subscription_id: done.subscription,
+      first_invoice: false,
+      metadata: { claim_id: "claim_1" },
+    });
+    const refund = await stripe.chargeRefunded(done.subscription, 15);
+    const rev = toSubscriptionEvent(refund.body);
+    expect(rev).toMatchObject({ kind: "charge_refunded", subscription_id: null });
+    if (rev?.kind !== "charge_refunded" || !rev.payment_intent)
+      throw new Error("no payment intent");
+    expect(await stripe.subscriptionForPayment(rev.payment_intent)).toMatchObject({
+      subscription_id: done.subscription,
+      metadata: { claim_id: "claim_1" },
+    });
+
+    // An endpoint left at another version is refused loudly, not misread.
+    const other = done.body.replace(STRIPE_API_VERSION, "2025-03-31.basil");
+    expect(() => toSubscriptionEvent(other)).toThrow(StripeVersionError);
+    // A live-mode event says so (an invoice id carries no test marker).
+    expect(
+      toSubscriptionEvent(inv.body.replace('"livemode":false', '"livemode":true')),
+    ).toMatchObject({ livemode: true });
+    // An unpaid checkout (e.g. a delayed payment method) isn't a sale yet.
+    expect(
+      toSubscriptionEvent(
+        done.body.replace('"payment_status":"paid"', '"payment_status":"unpaid"'),
+      ),
+    ).toBeNull();
   });
 });

@@ -41,6 +41,8 @@ import {
   type KeyStore,
   type PaymentProvider,
   PaymentsPausedError,
+  STRIPE_API_VERSION,
+  StripeVersionError,
   verifyStripeWebhook,
   WebhookSignatureError,
 } from "@ae/ports";
@@ -750,6 +752,7 @@ export function createApp(deps: AppDeps) {
         raw,
         c.req.header("stripe-signature") ?? null,
         deps.payments.webhookSecret,
+        deps.payments.provider,
       );
       if (claimed) return c.json({ received: true, ...claimed });
       const ev = await verifyStripeWebhook(
@@ -769,6 +772,17 @@ export function createApp(deps: AppDeps) {
       return c.json({ received: true, ...r });
     } catch (e) {
       if (e instanceof WebhookSignatureError) return c.json({ error: "bad_signature" }, 400);
+      if (e instanceof StripeVersionError) {
+        // The endpoint must be pinned to the version this code reads; Stripe retries, so say why once.
+        const st = deps.storage(c.env);
+        const open = await st.alerts.list({ unacknowledged: true, limit: 200 });
+        if (!open.some((a) => a.kind === "stripe_api_version"))
+          await st.alerts.raise(
+            "stripe_api_version",
+            `Stripe sent an event at API version ${e.got}; this build reads ${STRIPE_API_VERSION} only. Set the webhook endpoint's version (docs/live-cutover.md Stage 6b).`,
+          );
+        return c.json({ error: "stripe_api_version" }, 400);
+      }
       throw e;
     }
   });

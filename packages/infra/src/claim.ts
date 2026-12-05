@@ -82,6 +82,7 @@ export async function startClaim(
     cancel_url: `${o.publicBaseUrl}/claim/${encodeURIComponent(o.slug)}`,
     customer_email: o.email,
     metadata: { claim_id: id, slug: o.slug, entity_id: demo.entity_id },
+    idempotency_key: `claim-checkout:${id}`,
   });
   await storage.siteClaims.create({
     id,
@@ -226,6 +227,7 @@ export async function startOfferClaim(
         version: String(link.version),
         price_arm: link.price_arm ?? "",
       },
+      idempotency_key: `claim-checkout:${id}`,
     });
   } catch (e) {
     // No checkout session exists, so nothing can be paid: the link is still unused.
@@ -278,7 +280,8 @@ export async function handleClaimEvent(
       (await storage.siteClaims.bySession(ev.session_id));
     if (!claim) return { claim_id: null, action: "unknown claim" };
     const source = claim.source_task_id ? await storage.tasks.get(claim.source_task_id) : null;
-    const testMode = ev.session_id.startsWith("cs_test_");
+    // Stripe's own flag (an invoice or charge id carries no test marker; `livemode` does).
+    const testMode = !ev.livemode;
     // The payment and its sale, linked to the opportunity touch the checkout carried (an offer link),
     // else the paying task's touch, else the business's latest touch (sales-link.ts).
     const first = await recordPayment(
@@ -337,12 +340,13 @@ export async function handleClaimEvent(
     );
     return { claim_id: claim.id, action: first ? "paid; fulfilment started" : "replay ignored" };
   }
+  // A refund or renewal names its claim through the subscription's metadata (set at checkout), else
+  // through the subscription id the checkout recorded.
+  const metaClaim =
+    ev.kind === "charge_refunded" || ev.kind === "invoice_paid" ? ev.metadata.claim_id : undefined;
   const claim =
-    ev.kind === "charge_refunded" && ev.metadata.claim_id
-      ? await storage.siteClaims.get(ev.metadata.claim_id)
-      : ev.subscription_id
-        ? await storage.siteClaims.bySubscription(ev.subscription_id)
-        : null;
+    (metaClaim ? await storage.siteClaims.get(metaClaim) : null) ??
+    (ev.subscription_id ? await storage.siteClaims.bySubscription(ev.subscription_id) : null);
   if (!claim) return { claim_id: null, action: "unknown subscription" };
   const source = claim.source_task_id ? await storage.tasks.get(claim.source_task_id) : null;
   if (ev.kind === "invoice_paid") {
@@ -357,7 +361,7 @@ export async function handleClaimEvent(
         payer: claim.email,
         amount_gbp: ev.amount_gbp,
         currency_amount: `${ev.amount_gbp.toFixed(2)} GBP`,
-        dry_run: ev.invoice_id.startsWith("in_test_"),
+        dry_run: !ev.livemode,
         task_id: claim.source_task_id,
       },
       {
@@ -374,7 +378,7 @@ export async function handleClaimEvent(
       source: "stripe",
       dedupe_key: `paid:${ev.invoice_id}`,
       value_gbp: ev.amount_gbp,
-      dry_run: ev.invoice_id.startsWith("in_test_"),
+      dry_run: !ev.livemode,
     });
     if (first && source) await storage.tasks.addRevenue(source.task_id, ev.amount_gbp);
     return { claim_id: claim.id, action: first ? "renewal paid" : "replay ignored" };
@@ -389,10 +393,7 @@ export async function handleClaimEvent(
     amount_gbp: ev.kind === "charge_refunded" ? ev.amount_refunded_gbp : 0,
     entity_id: claim.entity_id,
     follows: claim.session_id ? { rail: "stripe", reference: claim.session_id } : null,
-    test_mode:
-      ev.kind === "charge_refunded"
-        ? ev.charge_id.startsWith("ch_test_")
-        : (claim.session_id ?? "").startsWith("cs_test_"),
+    test_mode: !ev.livemode,
     synthetic: claim.synthetic,
     at: new Date().toISOString(),
   });

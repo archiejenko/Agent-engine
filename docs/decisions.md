@@ -1700,7 +1700,7 @@ Choices made while building:
 
 - **What (Archie):** if fewer than half of the Sample review cards that closed (answered or defaulted) in
   the last 7 days were answered, the send node drops back to D1 on the next ladder tick, with one
-  `autonomy_demoted` alert saying why. He also kept the "approved without edit ≥ 90%" rule.
+  `autonomy_demoted` alert saying why. They also kept the "approved without edit ≥ 90%" rule.
 - **Choices:**
   - "Answered" = any choice Archie made, "Skip" included; "unanswered" = the card defaulted. Cards still
     open don't count yet; cards that closed before the window don't count.
@@ -1709,3 +1709,27 @@ Choices made while building:
   - The window reads each card's `decided_at` (when it was answered or defaulted). `decisions.close`
     takes an optional time so tests can place cards in and out of the window; production still stamps
     the current time.
+
+## 2026-12-05 — Stage 6b: the real Stripe subscription checkout, from Stripe's current docs
+
+- **What (Archie):** build the Stripe subscription checkout for Stage 6b from the current docs
+  (docs.stripe.com was added to the allowlist first), test mode only.
+- **Choices:**
+  - **Pinned API version `2026-11-18.endive`.** Every request sends `Stripe-Version`; the webhook endpoint
+    must be created at the same version. An event at any other version is refused (400) with one
+    `stripe_api_version` alert, because field names move between versions and a misread payment is worse
+    than a retried one (Stripe retries failed webhooks).
+  - **One Checkout Session, mode `subscription`:** a monthly recurring `price_data` line plus a one-off setup
+    line, which Stripe bills on the first invoice only. Prices are sent inline (`price_data`), so there are
+    no Stripe Price objects to keep in step with `products.json`.
+  - **Metadata on the session and on the subscription** (`subscription_data[metadata]`), so every renewal
+    invoice carries the claim id at `parent.subscription_details.metadata`.
+  - **Refunds:** a subscription's charge has no metadata of its own, so a refund is traced payment →
+    invoice payment (`GET /v1/invoice_payments`) → invoice → subscription. If that finds nothing, the refund
+    isn't matched to a claim (no guessing).
+  - **Test mode is read from Stripe's `livemode` flag**, not from id prefixes (invoice and charge ids carry no
+    test marker, so the old check would have counted test renewals and refunds as real money).
+  - A checkout counts as paid only when `payment_status = paid`.
+  - **Idempotency key per claim** (`claim-checkout:<claim id>`, no personal data) on the create call, so a
+    retried request can't open two sessions.
+  - `assertStripeTestMode` still runs before every call: live keys are refused (rule 9).

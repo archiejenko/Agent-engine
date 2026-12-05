@@ -1,5 +1,10 @@
 import { loadInfraConfig } from "@ae/config";
-import { InMemoryQueue, signStripePayload, toSubscriptionEvent } from "@ae/ports";
+import {
+  InMemoryQueue,
+  STRIPE_API_VERSION,
+  signStripePayload,
+  toSubscriptionEvent,
+} from "@ae/ports";
 import type { Storage } from "@ae/storage";
 import { openSqliteStorage } from "@ae/storage/sqlite";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -59,28 +64,43 @@ describe("claim this site", () => {
     expect(bad.join()).toMatch(/1998/);
   });
 
-  it("maps Stripe subscription events to provider-neutral ones (UNVERIFIED field names)", async () => {
+  it("maps Stripe subscription events (API 2026-11-18.endive) to provider-neutral ones", async () => {
     const body = JSON.stringify({
       id: "evt_1",
+      object: "event",
+      api_version: STRIPE_API_VERSION,
+      livemode: false,
       type: "invoice.paid",
       data: {
         object: {
           id: "in_1",
-          subscription: "sub_1",
+          object: "invoice",
           amount_paid: 1500,
           currency: "gbp",
           billing_reason: "subscription_cycle",
+          parent: {
+            type: "subscription_details",
+            subscription_details: { subscription: "sub_1", metadata: { claim_id: "c1" } },
+          },
         },
       },
     });
     expect(toSubscriptionEvent(body)).toMatchObject({
       kind: "invoice_paid",
+      subscription_id: "sub_1",
       amount_gbp: 15,
       first_invoice: false,
+      metadata: { claim_id: "c1" },
+      livemode: false,
     });
     expect(
       toSubscriptionEvent(
-        JSON.stringify({ id: "e", type: "customer.created", data: { object: {} } }),
+        JSON.stringify({
+          id: "e",
+          api_version: STRIPE_API_VERSION,
+          type: "customer.created",
+          data: { object: {} },
+        }),
       ),
     ).toBeNull();
     expect(await signStripePayload(body, "s")).toMatch(/^t=\d+,v1=[0-9a-f]{64}$/);

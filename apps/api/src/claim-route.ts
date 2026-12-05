@@ -386,10 +386,23 @@ export async function claimWebhook(
   raw: string,
   signature: string | null,
   secret: string,
+  provider?: PaymentProvider,
 ) {
   await verifyStripeSignature(raw, signature, secret);
-  const ev = toSubscriptionEvent(raw);
+  let ev = toSubscriptionEvent(raw);
   if (!ev || !workflows) return null;
+  // A subscription's charge carries no metadata of its own; trace the refund to its subscription
+  // through the payment's invoice (Stripe 2026-11-18.endive: invoice_payments → invoice.parent).
+  if (
+    ev.kind === "charge_refunded" &&
+    !ev.metadata.claim_id &&
+    !ev.subscription_id &&
+    ev.payment_intent &&
+    provider?.subscriptionForPayment
+  ) {
+    const ref = await provider.subscriptionForPayment(ev.payment_intent);
+    if (ref) ev = { ...ev, subscription_id: ref.subscription_id, metadata: ref.metadata };
+  }
   if (ev.kind === "checkout_completed" && ev.metadata.product !== "claim_site") return null;
   return handleClaimEvent(storage, loadInfraConfig(), await loadBundledPlaybooks(), workflows, ev);
 }

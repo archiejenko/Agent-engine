@@ -1,8 +1,23 @@
 /**
  * Card payments port (Stripe Checkout). The webhook signature check is REAL code used by both the fake
  * and the real provider: Stripe-Signature "t=<unix>,v1=<hex HMAC-SHA256 of `${t}.${rawBody}`>",
- * 5-minute tolerance. ASSUMPTIONS TO VERIFY at cutover: Checkout Session params and event shape.
+ * 5-minute tolerance.
+ *
+ * Checked against Stripe's docs (docs.stripe.com, 2026-12-05) at API version `STRIPE_API_VERSION`: every
+ * request pins it with the `Stripe-Version` header, and a webhook event at any other version is refused
+ * (`StripeVersionError`), because event shapes change between major versions. The webhook endpoint in
+ * Stripe's dashboard must be created at this version (docs/live-cutover.md, Stage 6b).
  */
+export const STRIPE_API_VERSION = "2026-11-18.endive";
+
+/** A webhook event at a different API version than the one this code was written against. */
+export class StripeVersionError extends Error {
+  constructor(readonly got: string | null) {
+    super(
+      `Stripe event at API version ${got ?? "(none)"}, expected ${STRIPE_API_VERSION}: set the webhook endpoint's API version in Stripe`,
+    );
+  }
+}
 export interface CheckoutRequest {
   product: "human_report" | "monitoring_monthly";
   amount_gbp: number;
@@ -18,6 +33,17 @@ export interface PaymentProvider {
   createCheckout(r: CheckoutRequest): Promise<{ id: string; url: string }>;
   /** Setup fee now + a monthly subscription (v2 "claim this site"). */
   createSubscriptionCheckout?(r: SubscriptionCheckoutRequest): Promise<{ id: string; url: string }>;
+  /**
+   * Which subscription a payment belongs to. A refunded charge doesn't name its invoice, so a refund is
+   * traced PaymentIntent → invoice payment → invoice → `parent.subscription_details`.
+   */
+  subscriptionForPayment?(paymentIntent: string): Promise<SubscriptionRef | null>;
+}
+
+export interface SubscriptionRef {
+  subscription_id: string;
+  /** The subscription's metadata (set at checkout through `subscription_data.metadata`). */
+  metadata: Record<string, string>;
 }
 
 export interface SubscriptionCheckoutRequest {
@@ -29,13 +55,15 @@ export interface SubscriptionCheckoutRequest {
   cancel_url: string;
   customer_email: string;
   metadata: Record<string, string>;
+  /** Sent as Stripe's Idempotency-Key, so a retried create never makes a second session. */
+  idempotency_key?: string;
 }
 
 /**
  * Provider-neutral subscription events. The claim flow only ever sees these, so the Stripe-specific
  * mapping (`toSubscriptionEvent`) is the one place to check against Stripe's docs.
  */
-export type SubscriptionEvent =
+export type SubscriptionEvent = (
   | {
       kind: "checkout_completed";
       event_id: string;
@@ -53,18 +81,27 @@ export type SubscriptionEvent =
       amount_gbp: number;
       /** The first invoice is paid in the checkout; only renewals add revenue here. */
       first_invoice: boolean;
+      /** The subscription's metadata snapshot on the invoice. */
+      metadata: Record<string, string>;
     }
   | { kind: "subscription_deleted"; event_id: string; subscription_id: string }
   | {
       kind: "charge_refunded";
       event_id: string;
       charge_id: string;
+      /** Cumulative: everything refunded on this charge so far. */
       amount_refunded_gbp: number;
+      /** Filled by the webhook from `subscriptionForPayment` when the charge doesn't say. */
       subscription_id: string | null;
+      payment_intent: string | null;
       metadata: Record<string, string>;
-    };
+    }
+) & {
+  /** Stripe's own flag: false for every test-mode event. The only test-mode signal we trust. */
+  livemode: boolean;
+};
 
-/** The Stripe-specific code isn't checked against current docs yet; it refuses to call Stripe until it is. */
+/** A provider without a subscription checkout. */
 export class NotVerifiedError extends Error {}
 
 export interface CheckoutCompleted {
@@ -120,6 +157,13 @@ export function guardedPayments(
       if (!inner.createSubscriptionCheckout) throw new NotVerifiedError("no subscription checkout");
       return inner.createSubscriptionCheckout(r);
     },
+    // A lookup, not a charge: allowed while delivery is paused, so refunds still reach their claim.
+    ...(inner.subscriptionForPayment
+      ? {
+          subscriptionForPayment: async (pi: string) =>
+            (await inner.subscriptionForPayment?.(pi)) ?? null,
+        }
+      : {}),
   };
 }
 
@@ -151,22 +195,31 @@ export async function verifyStripeSignature(
 }
 
 /**
- * Maps a (signature-checked) Stripe event to a SubscriptionEvent, or null for anything else.
- * UNVERIFIED: field names follow the shape this codebase already assumes for Checkout; Stripe's docs
- * were unreachable from the build environment. Check every field here before the first test-mode run.
+ * Maps a (signature-checked) Stripe event to a SubscriptionEvent, or null for anything else. Field names
+ * checked against Stripe's docs at `STRIPE_API_VERSION` (2026-12-05): Checkout Session (`mode`,
+ * `payment_status`, `subscription`, `amount_total`, `currency`, `customer_email`, `customer_details.email`,
+ * `metadata`), Invoice (`amount_paid`, `currency`, `billing_reason`, and the subscription under
+ * `parent.subscription_details`; there is no top-level `subscription` at this version), Charge
+ * (`amount_refunded`, `currency`, `payment_intent`; a charge doesn't name its invoice), Event (`livemode`,
+ * `api_version`). An event at another API version throws `StripeVersionError`.
  */
 export function toSubscriptionEvent(rawBody: string): SubscriptionEvent | null {
   const ev = JSON.parse(rawBody) as {
     id: string;
     type: string;
+    livemode?: boolean;
+    api_version?: string | null;
     data: { object: Record<string, unknown> };
   };
+  if (ev.api_version !== STRIPE_API_VERSION) throw new StripeVersionError(ev.api_version ?? null);
+  const livemode = ev.livemode === true;
   const o = ev.data?.object ?? {};
   const meta = (o.metadata as Record<string, string> | undefined) ?? {};
   const gbp = (pence: unknown) => (typeof pence === "number" ? pence / 100 : 0);
   switch (ev.type) {
     case "checkout.session.completed":
-      if (o.mode !== "subscription" || o.currency !== "gbp") return null;
+      if (o.mode !== "subscription" || o.currency !== "gbp" || o.payment_status !== "paid")
+        return null;
       return {
         kind: "checkout_completed",
         event_id: ev.id,
@@ -178,27 +231,51 @@ export function toSubscriptionEvent(rawBody: string): SubscriptionEvent | null {
           (o.customer_details as { email?: string } | undefined)?.email ??
           null,
         metadata: meta,
+        livemode,
       };
-    case "invoice.paid":
-      if (o.currency !== "gbp" || !o.subscription) return null;
+    case "invoice.paid": {
+      const sd = (
+        o.parent as {
+          subscription_details?: {
+            subscription?: string | { id: string };
+            metadata?: Record<string, string> | null;
+          } | null;
+        } | null
+      )?.subscription_details;
+      const sub = typeof sd?.subscription === "string" ? sd.subscription : sd?.subscription?.id;
+      if (o.currency !== "gbp" || !sub) return null;
       return {
         kind: "invoice_paid",
         event_id: ev.id,
         invoice_id: String(o.id),
-        subscription_id: String(o.subscription),
+        subscription_id: sub,
         amount_gbp: gbp(o.amount_paid),
         first_invoice: o.billing_reason === "subscription_create",
+        metadata: sd?.metadata ?? {},
+        livemode,
       };
+    }
     case "customer.subscription.deleted":
-      return { kind: "subscription_deleted", event_id: ev.id, subscription_id: String(o.id) };
+      return {
+        kind: "subscription_deleted",
+        event_id: ev.id,
+        subscription_id: String(o.id),
+        livemode,
+      };
     case "charge.refunded":
+      if (o.currency !== "gbp") return null;
       return {
         kind: "charge_refunded",
         event_id: ev.id,
         charge_id: String(o.id),
         amount_refunded_gbp: gbp(o.amount_refunded),
         subscription_id: (meta.subscription_id as string | undefined) ?? null,
+        payment_intent:
+          typeof o.payment_intent === "string"
+            ? o.payment_intent
+            : ((o.payment_intent as { id?: string } | null)?.id ?? null),
         metadata: meta,
+        livemode,
       };
     default:
       return null;
@@ -263,6 +340,9 @@ export class FakeStripe implements PaymentProvider {
   readonly name = "fake-stripe";
   sessions = new Map<string, CheckoutRequest>();
   subscriptionSessions = new Map<string, SubscriptionCheckoutRequest>();
+  /** subscription → its metadata; payment intent → subscription (what Stripe's lookups would answer). */
+  private subscriptions = new Map<string, Record<string, string>>();
+  private paymentIntents = new Map<string, string>();
   constructor(private readonly webhookSecret: string) {}
 
   async createSubscriptionCheckout(r: SubscriptionCheckoutRequest) {
@@ -271,9 +351,18 @@ export class FakeStripe implements PaymentProvider {
     return { id, url: `https://checkout.stripe.test/pay/${id}` };
   }
 
+  async subscriptionForPayment(paymentIntent: string): Promise<SubscriptionRef | null> {
+    const sub = this.paymentIntents.get(paymentIntent);
+    return sub ? { subscription_id: sub, metadata: this.subscriptions.get(sub) ?? {} } : null;
+  }
+
+  /** Events shaped as Stripe sends them at STRIPE_API_VERSION, in test mode. */
   private async signed(type: string, object: Record<string, unknown>) {
     const body = JSON.stringify({
       id: `evt_fake_${crypto.randomUUID().replace(/-/g, "")}`,
+      object: "event",
+      api_version: STRIPE_API_VERSION,
+      livemode: false,
       type,
       data: { object },
     });
@@ -284,38 +373,63 @@ export class FakeStripe implements PaymentProvider {
   async completeSubscription(sessionId: string) {
     const r = this.subscriptionSessions.get(sessionId);
     if (!r) throw new Error("unknown session");
-    const subscription = `sub_test_fake_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
+    const subscription = `sub_fake_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
+    this.subscriptions.set(subscription, { ...r.metadata, product: r.product });
     return {
       subscription,
       ...(await this.signed("checkout.session.completed", {
         id: sessionId,
+        object: "checkout.session",
         mode: "subscription",
         subscription,
         amount_total: Math.round((r.setup_fee_gbp + r.monthly_gbp) * 100),
         currency: "gbp",
         customer_email: r.customer_email,
+        customer_details: { email: r.customer_email },
         metadata: { ...r.metadata, product: r.product },
         payment_status: "paid",
+        livemode: false,
       })),
     };
   }
+  /** An invoice paid on the subscription: the subscription sits under `parent` at this API version. */
   invoicePaid(subscription: string, amountGbp: number, first = false) {
     return this.signed("invoice.paid", {
-      id: `in_test_fake_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`,
-      subscription,
+      id: `in_fake_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`,
+      object: "invoice",
+      parent: {
+        type: "subscription_details",
+        subscription_details: {
+          subscription,
+          metadata: this.subscriptions.get(subscription) ?? {},
+        },
+      },
       amount_paid: Math.round(amountGbp * 100),
       currency: "gbp",
       billing_reason: first ? "subscription_create" : "subscription_cycle",
+      livemode: false,
     });
   }
   subscriptionDeleted(subscription: string) {
-    return this.signed("customer.subscription.deleted", { id: subscription, status: "canceled" });
+    return this.signed("customer.subscription.deleted", {
+      id: subscription,
+      object: "subscription",
+      status: "canceled",
+    });
   }
+  /** A refund on one of the subscription's charges: like Stripe's, the charge names only its payment. */
   chargeRefunded(subscription: string, amountGbp: number) {
+    const pi = `pi_fake_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
+    this.paymentIntents.set(pi, subscription);
     return this.signed("charge.refunded", {
-      id: `ch_test_fake_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`,
+      id: `ch_fake_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`,
+      object: "charge",
       amount_refunded: Math.round(amountGbp * 100),
-      metadata: { subscription_id: subscription },
+      currency: "gbp",
+      payment_intent: pi,
+      metadata: {},
+      refunded: true,
+      livemode: false,
     });
   }
   async createCheckout(r: CheckoutRequest) {
@@ -331,6 +445,9 @@ export class FakeStripe implements PaymentProvider {
     if (!r) throw new Error("unknown session");
     const body = JSON.stringify({
       id: `evt_fake_${crypto.randomUUID().replace(/-/g, "")}`,
+      object: "event",
+      api_version: STRIPE_API_VERSION,
+      livemode: false,
       type: "checkout.session.completed",
       data: {
         object: {
@@ -347,13 +464,49 @@ export class FakeStripe implements PaymentProvider {
   }
 }
 
-/** REAL Stripe Checkout via the REST API (cutover; not yet run live). Secret key = Worker secret. */
+/**
+ * REAL Stripe via the REST API (form-encoded, `Stripe-Version` pinned). Secret key = Worker secret; test
+ * mode only (v2 rule 9: `assertStripeTestMode` runs before every call). Request shapes checked against
+ * docs.stripe.com on 2026-12-05 (Create a Checkout Session; List invoice payments; Retrieve an invoice).
+ */
 export class StripeCheckout implements PaymentProvider {
   readonly name = "stripe";
   constructor(
     private readonly secretKey: string,
     private readonly fetchFn: typeof fetch = fetch,
   ) {}
+
+  private headers(extra: Record<string, string> = {}) {
+    assertStripeTestMode(this.secretKey);
+    return {
+      Authorization: `Bearer ${this.secretKey}`,
+      "Stripe-Version": STRIPE_API_VERSION,
+      ...extra,
+    };
+  }
+
+  private async post(path: string, form: URLSearchParams, idempotencyKey?: string) {
+    const res = await this.fetchFn(`https://api.stripe.com${path}`, {
+      method: "POST",
+      headers: this.headers({
+        "Content-Type": "application/x-www-form-urlencoded",
+        ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {}),
+      }),
+      body: form,
+    });
+    return { res, j: (await res.json()) as Record<string, unknown> };
+  }
+
+  private async get(path: string, query?: URLSearchParams) {
+    const res = await this.fetchFn(
+      `https://api.stripe.com${path}${query ? `?${query.toString()}` : ""}`,
+      { method: "GET", headers: this.headers() },
+    );
+    const j = (await res.json()) as Record<string, unknown>;
+    if (!res.ok) throw new Error(`Stripe: ${stripeError(j) ?? res.status}`);
+    return j;
+  }
+
   async createCheckout(r: CheckoutRequest) {
     const f = new URLSearchParams({
       mode: "payment",
@@ -367,31 +520,96 @@ export class StripeCheckout implements PaymentProvider {
     });
     for (const [k, v] of Object.entries(r.metadata)) f.set(`metadata[${k}]`, v);
     if (r.customer_email) f.set("customer_email", r.customer_email);
-    const res = await this.fetchFn("https://api.stripe.com/v1/checkout/sessions", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${this.secretKey}`,
-        "Content-Type": "application/x-www-form-urlencoded",
-      },
-      body: f,
-    });
-    const j = (await res.json()) as { id?: string; url?: string; error?: { message?: string } };
-    if (!res.ok || !j.id || !j.url) throw new Error(`Stripe: ${j.error?.message ?? res.status}`);
-    return { id: j.id, url: j.url };
+    const { res, j } = await this.post("/v1/checkout/sessions", f);
+    if (!res.ok || !j.id || !j.url) throw new Error(`Stripe: ${stripeError(j) ?? res.status}`);
+    return { id: String(j.id), url: String(j.url) };
   }
 
   /**
-   * NOT BUILT YET: subscription-mode Checkout (setup fee + recurring price) must be written against
-   * Stripe's current docs, which were unreachable from the build environment. Until then this refuses,
-   * so nothing unverified ever reaches Stripe. See the Milestone A report.
+   * Subscription-mode Checkout: a recurring monthly price plus a one-time setup fee (one-time line items
+   * in subscription mode are on the first invoice only). Prices are inline (`price_data`), in pence, GBP.
+   * The metadata goes on the session AND the subscription (`subscription_data.metadata`), so every later
+   * invoice carries it under `parent.subscription_details.metadata`.
    */
-  async createSubscriptionCheckout(
-    _r: SubscriptionCheckoutRequest,
-  ): Promise<{ id: string; url: string }> {
-    throw new NotVerifiedError(
-      "subscription Checkout isn't built against Stripe's current docs yet (blocked from the build environment)",
-    );
+  async createSubscriptionCheckout(r: SubscriptionCheckoutRequest) {
+    const f = subscriptionCheckoutForm(r);
+    const { res, j } = await this.post("/v1/checkout/sessions", f, r.idempotency_key);
+    if (!res.ok || !j.id || !j.url) throw new Error(`Stripe: ${stripeError(j) ?? res.status}`);
+    return { id: String(j.id), url: String(j.url) };
   }
+
+  /** PaymentIntent → its invoice payment → the invoice → `parent.subscription_details`. */
+  async subscriptionForPayment(paymentIntent: string): Promise<SubscriptionRef | null> {
+    const list = await this.get(
+      "/v1/invoice_payments",
+      new URLSearchParams({
+        "payment[type]": "payment_intent",
+        "payment[payment_intent]": paymentIntent,
+        limit: "1",
+      }),
+    );
+    const invoice = (list.data as { invoice?: string }[] | undefined)?.[0]?.invoice;
+    if (!invoice) return null;
+    const inv = await this.get(`/v1/invoices/${encodeURIComponent(invoice)}`);
+    const sd = (
+      inv.parent as {
+        subscription_details?: {
+          subscription?: string | { id: string };
+          metadata?: Record<string, string> | null;
+        } | null;
+      } | null
+    )?.subscription_details;
+    const sub = typeof sd?.subscription === "string" ? sd.subscription : sd?.subscription?.id;
+    return sub ? { subscription_id: sub, metadata: sd?.metadata ?? {} } : null;
+  }
+}
+
+const stripeError = (j: Record<string, unknown>) =>
+  (j.error as { message?: string } | undefined)?.message;
+
+/** Stripe's metadata limits (docs): ≤ 50 keys, names ≤ 40 characters without brackets, values ≤ 500. */
+function checkMetadata(m: Record<string, string>) {
+  const keys = Object.keys(m);
+  if (keys.length > 50) throw new Error("Stripe metadata: more than 50 keys");
+  for (const k of keys) {
+    if (k.length > 40 || /[[\]]/.test(k)) throw new Error(`Stripe metadata: bad key ${k}`);
+    if ((m[k] ?? "").length > 500)
+      throw new Error(`Stripe metadata: value of ${k} over 500 characters`);
+  }
+}
+
+/** The form for a subscription-mode Checkout Session (exported for tests). */
+export function subscriptionCheckoutForm(r: SubscriptionCheckoutRequest): URLSearchParams {
+  const pence = (gbp: number) => {
+    const p = Math.round(gbp * 100);
+    if (!Number.isInteger(p) || p < 0) throw new Error(`bad amount £${gbp}`);
+    return String(p);
+  };
+  if (!(r.monthly_gbp > 0)) throw new Error("a subscription needs a monthly price above £0");
+  const meta = { ...r.metadata, product: r.product };
+  checkMetadata(meta);
+  const f = new URLSearchParams({
+    mode: "subscription",
+    success_url: r.success_url,
+    cancel_url: r.cancel_url,
+    customer_email: r.customer_email,
+    "line_items[0][quantity]": "1",
+    "line_items[0][price_data][currency]": "gbp",
+    "line_items[0][price_data][unit_amount]": pence(r.monthly_gbp),
+    "line_items[0][price_data][recurring][interval]": "month",
+    "line_items[0][price_data][product_data][name]": r.description,
+  });
+  if (r.setup_fee_gbp > 0) {
+    f.set("line_items[1][quantity]", "1");
+    f.set("line_items[1][price_data][currency]", "gbp");
+    f.set("line_items[1][price_data][unit_amount]", pence(r.setup_fee_gbp));
+    f.set("line_items[1][price_data][product_data][name]", `Setup: ${r.description}`);
+  }
+  for (const [k, v] of Object.entries(meta)) {
+    f.set(`metadata[${k}]`, v);
+    f.set(`subscription_data[metadata][${k}]`, v);
+  }
+  return f;
 }
 
 /** v2 rule 9: Stripe runs in test mode only. Live keys are refused until Archie lifts this in code review. */
