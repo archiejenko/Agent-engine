@@ -1,5 +1,5 @@
 import { rawOpportunity1 } from "@ae/config";
-import { decide, localWorkflowPort } from "@ae/infra";
+import { decide, expireDecisions, localWorkflowPort } from "@ae/infra";
 import { lifecycleTick, salesLinkage } from "@ae/opportunity";
 import { FakeStripe, signStripePayload } from "@ae/ports";
 import type { DecisionRow, StoredTask } from "@ae/storage";
@@ -350,5 +350,105 @@ describe("sales linked to opportunities, end to end", () => {
     });
     expect(r.status).toBe(404);
     expect(stripe.subscriptionSessions.size).toBe(before);
+  });
+});
+
+/**
+ * Refunds only move money; a site comes down only when the subscription ends (Archie, 2026-12-05).
+ * Each test starts from a paid claim whose site is live (status "published", what /s/<slug> serves).
+ */
+describe("refunds and the live site", () => {
+  async function liveSite(i: number) {
+    const w = await world();
+    await w.h.sign();
+    const touch = await sentTouch(w.h, i);
+    const made = (await (
+      await w.json("/api/sales/offer-links", { touch_id: touch.touch_id })
+    ).json()) as {
+      url: string;
+    };
+    const go = await w.app.request(`/public${new URL(made.url).pathname}`, {
+      method: "POST",
+      body: new URLSearchParams({ name: "Sam", email: "sam@buyer.example", accept: "1" }),
+    });
+    const paid = await w.stripe.completeSubscription(
+      go.headers.get("location")?.split("/").pop() ?? "",
+    );
+    expect((await w.webhook(paid)).status).toBe(200);
+    const claim = await w.h.storage.siteClaims.bySubscription(paid.subscription);
+    if (!claim) throw new Error("no claim");
+    await w.h.storage.siteClaims.update(claim.id, { status: "published" });
+    const status = async () => (await w.h.storage.siteClaims.get(claim.id))?.status;
+    const cards = async () =>
+      (await w.h.storage.decisions.list({ type: "refund_site", limit: 50 })).filter((x) =>
+        x.source_ref.startsWith(`refund:${claim.id}:`),
+      );
+    return { ...w, paid, claim, status, cards };
+  }
+
+  it("a partial refund only adjusts money: the site stays up and no card opens", async () => {
+    const w = await liveSite(7);
+    const r = await w.stripe.chargeRefunded(w.paid.subscription, 40);
+    expect((await w.webhook(r)).status).toBe(200);
+    expect(await w.status()).toBe("published");
+    expect(await w.cards()).toHaveLength(0);
+    expect(await w.h.storage.sales.refundedForCharge("stripe", r.charge_id)).toBe(40);
+    expect(w.stripe.cancelled.size).toBe(0);
+  });
+
+  it("subscription deleted takes the site down; so does unpaid after Stripe's retries", async () => {
+    const a = await liveSite(8);
+    expect((await a.webhook(await a.stripe.subscriptionDeleted(a.paid.subscription))).status).toBe(
+      200,
+    );
+    expect(await a.status()).toBe("cancelled");
+
+    const b = await liveSite(9);
+    expect((await b.webhook(await b.stripe.subscriptionUnpaid(b.paid.subscription))).status).toBe(
+      200,
+    );
+    expect(await b.status()).toBe("cancelled");
+    const alerts = await b.h.storage.alerts.list({ unacknowledged: true, limit: 50 });
+    expect(
+      alerts.some((x) => /unpaid after Stripe's retries; .* site is down/.test(x.message)),
+    ).toBe(true);
+  });
+
+  it("a full refund on a running subscription opens one card and changes nothing until Archie answers", async () => {
+    const w = await liveSite(10);
+    const full = await w.stripe.chargeRefunded(w.paid.subscription, 199, undefined, { full: true });
+    expect((await w.webhook(full)).status).toBe(200);
+    expect((await w.webhook(full)).status).toBe(200); // a replay opens no second card
+    const [card, ...more] = await w.cards();
+    expect(more).toHaveLength(0);
+    expect(card).toMatchObject({
+      status: "open",
+      safe_default: "leave_up",
+      options: [{ key: "cancel_and_take_down" }, { key: "leave_up" }],
+    });
+    // Nothing has changed: the site is up and Stripe was not asked to cancel.
+    expect(await w.status()).toBe("published");
+    expect(w.stripe.cancelled.size).toBe(0);
+
+    // Unanswered: the default leaves the site up, and is recorded as defaulted (rule 19).
+    await expireDecisions({ ...w.h.dd, now: () => new Date(Date.now() + 73 * 3_600_000) });
+    expect((await w.h.storage.decisions.get(card?.id ?? ""))?.status).toBe("defaulted");
+    expect(await w.status()).toBe("published");
+    expect(w.stripe.cancelled.size).toBe(0);
+  });
+
+  it("answering 'cancel and take the site down' cancels in Stripe; the site comes down on Stripe's deletion", async () => {
+    const w = await liveSite(11);
+    await w.webhook(
+      await w.stripe.chargeRefunded(w.paid.subscription, 199, undefined, { full: true }),
+    );
+    const [card] = await w.cards();
+    const r = await w.json(`/api/decisions/${card?.id}/decide`, { option: "cancel_and_take_down" });
+    expect(r.status).toBe(200);
+    expect([...w.stripe.cancelled]).toEqual([w.paid.subscription]);
+    // Still up until Stripe confirms: the deletion event is the one path that takes it down.
+    expect(await w.status()).toBe("published");
+    await w.webhook(await w.stripe.subscriptionDeleted(w.paid.subscription));
+    expect(await w.status()).toBe("cancelled");
   });
 });

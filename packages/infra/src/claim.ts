@@ -1,5 +1,5 @@
 import type { InfraConfig, ProductsConfig } from "@ae/config";
-import { legalDetailsArePlaceholders, tradingDisclosure } from "@ae/config";
+import { legalDetailsArePlaceholders, loadDecisionsConfig, tradingDisclosure } from "@ae/config";
 import type { OpportunityConfig } from "@ae/contracts";
 import { configHash, OFFER_TOKEN, offerPrice, recordPayment, recordSale } from "@ae/opportunity";
 import type {
@@ -431,16 +431,15 @@ export async function handleClaimEvent(
     if (first && source) await storage.tasks.addRevenue(source.task_id, ev.amount_gbp);
     return { claim_id: claim.id, action: first ? "renewal paid" : "replay ignored" };
   }
-  // Cancelled or refunded: stop fulfilment at its next step and take the site down.
-  const status = ev.kind === "charge_refunded" ? "refunded" : "cancelled";
   const follows = claim.session_id
     ? { rail: "stripe" as const, reference: claim.session_id }
     : null;
   if (ev.kind === "charge_refunded") {
-    // Stripe's `amount_refunded` is the charge's running total. Record only what's new: the total
-    // minus what this charge already has on the ledger. Each total is recorded once (keyed
+    // Refunds of any size only move money (Archie, 2026-12-05): the site stays up. Stripe's
+    // `amount_refunded` is the charge's running total; record only what's new (the total minus what
+    // this charge already has on the ledger). Each total is recorded once (keyed
     // `<charge>#<total in pence>`), so a replayed event changes nothing, and an older event arriving
-    // late (total at or below what's recorded) adds nothing.
+    // late adds nothing.
     const already = await storage.sales.refundedForCharge("stripe", ev.charge_id);
     const delta = Math.round((ev.amount_refunded_gbp - already) * 100) / 100;
     if (delta > 0) {
@@ -465,19 +464,32 @@ export async function handleClaimEvent(
           value_gbp: delta,
         });
     }
-  } else {
-    // The cancellation (0) goes to the same opportunity as the first payment.
-    await recordSale(storage, {
-      rail: "stripe",
-      reference: ev.subscription_id ?? claim.id,
-      event: "churned",
-      amount_gbp: 0,
-      entity_id: claim.entity_id,
-      follows,
-      test_mode: !ev.livemode,
-      synthetic: claim.synthetic,
-      at: new Date().toISOString(),
-    });
+    // A full refund while the subscription is still running: one card asks Archie whether to cancel
+    // it (and so take the site down) or leave it. Unanswered, the site stays up (rule 19).
+    if (ev.fully_refunded && !STOPPED.includes(claim.status) && claim.subscription_id) {
+      const opened = await openRefundSiteCard(storage, claim, ev.charge_id, ev.amount_refunded_gbp);
+      return {
+        claim_id: claim.id,
+        action: opened ? "refunded in full; asked Archie (site stays up)" : "refund recorded",
+      };
+    }
+    return { claim_id: claim.id, action: delta > 0 ? "refund recorded" : "replay ignored" };
+  }
+  // The subscription ended (deleted, or unpaid after Stripe's retries): stop fulfilment at its next
+  // step and take the site down. These are the only two ways a claimed site comes down.
+  const why = ev.kind === "subscription_unpaid" ? "unpaid after Stripe's retries" : "cancelled";
+  const { first: firstChurn } = await recordSale(storage, {
+    rail: "stripe",
+    reference: ev.subscription_id ?? claim.id,
+    event: "churned",
+    amount_gbp: 0,
+    entity_id: claim.entity_id,
+    follows,
+    test_mode: !ev.livemode,
+    synthetic: claim.synthetic,
+    at: new Date().toISOString(),
+  });
+  if (firstChurn)
     await recordOutcome(storage, cfg, {
       event: "churned",
       entity_id: claim.entity_id,
@@ -486,19 +498,77 @@ export async function handleClaimEvent(
       dedupe_key: `cancelled:${ev.subscription_id}`,
       value_gbp: claim.monthly_gbp,
     });
-  }
   if (!STOPPED.includes(claim.status)) {
-    await storage.siteClaims.update(claim.id, { status });
+    await storage.siteClaims.update(claim.id, { status: "cancelled" });
     if (claim.workflow_id) {
       // Wake any waiting step so it notices straight away.
       for (const type of ["details", "publish_decision"])
         await workflows.sendEvent(claim.workflow_id, type, { cancelled: true });
     }
-    await storage.alerts.raise("claim", `${claim.entity_id}: claim ${status}; fulfilment stopped`, {
-      claim_id: claim.id,
-    });
+    await storage.alerts.raise(
+      "claim",
+      `${claim.entity_id}: subscription ${why}; fulfilment stopped and the site is down`,
+      { claim_id: claim.id },
+    );
   }
-  return { claim_id: claim.id, action: status };
+  return { claim_id: claim.id, action: `cancelled (${why})` };
+}
+
+/** The card's type and options (used by decisions.ts to apply the answer). */
+export const REFUND_SITE_CARD = "refund_site";
+export const REFUND_TAKE_DOWN = "cancel_and_take_down";
+export const REFUND_LEAVE_UP = "leave_up";
+
+/**
+ * One "Full refund: cancel or leave the site?" card per refunded charge. Never opened twice for the
+ * same charge (open, answered or defaulted). Returns whether it opened one now.
+ */
+async function openRefundSiteCard(
+  storage: Storage,
+  claim: ClaimRow,
+  chargeId: string,
+  refundedGbp: number,
+): Promise<boolean> {
+  const source_ref = `refund:${claim.id}:${chargeId}`;
+  if (await storage.decisions.openFor(REFUND_SITE_CARD, source_ref)) return false;
+  const earlier = (await storage.decisions.list({ type: REFUND_SITE_CARD, limit: 1000 })).some(
+    (x) => x.source_ref === source_ref,
+  );
+  if (earlier) return false;
+  const hours = loadDecisionsConfig().deadline_hours[REFUND_SITE_CARD] ?? 72;
+  const name = (await storage.entities.get(claim.entity_id))?.name ?? claim.entity_id;
+  await storage.decisions.open({
+    type: REFUND_SITE_CARD,
+    source_ref,
+    summary: `${name} was refunded in full (£${refundedGbp.toFixed(2)}) but their subscription is still running: cancel it and take the site down, or leave it?`,
+    money_at_stake_gbp: Number((12 * claim.monthly_gbp).toFixed(2)),
+    money_kind: "real",
+    options: [
+      {
+        key: REFUND_TAKE_DOWN,
+        label: "Cancel and take the site down",
+        effect:
+          "the subscription is cancelled in Stripe now; the site comes down when Stripe confirms the cancellation",
+      },
+      {
+        key: REFUND_LEAVE_UP,
+        label: "Leave it",
+        effect: "nothing changes: the subscription keeps billing and the site stays up",
+      },
+    ],
+    recommended: REFUND_LEAVE_UP,
+    safe_default: REFUND_LEAVE_UP,
+    deadline: new Date(Date.now() + hours * 3_600_000).toISOString(),
+    context: {
+      claim_id: claim.id,
+      subscription_id: claim.subscription_id,
+      charge_id: chargeId,
+      refunded_gbp: refundedGbp,
+      monthly_gbp: claim.monthly_gbp,
+    },
+    synthetic: claim.synthetic,
+  });
+  return true;
 }
 
 // ---- Tools (operator only, external, recorded before they run).

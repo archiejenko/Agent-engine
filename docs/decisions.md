@@ -1757,3 +1757,20 @@ Choices made while building:
   the link stays unused, and one `sales` alert says why. `products.json` prices are for the legacy
   claim flow (a letter's demo page) only.
 
+## 2026-12-05 — Refunds only move money; a site comes down only when the subscription ends
+
+- **What (Archie):** refunds of any size only adjust money (sales ledger, outcome ledger, revenue,
+  margin). A claimed site comes down only on `customer.subscription.deleted`, or when the subscription
+  goes `unpaid` after Stripe's retries (`customer.subscription.updated` with status `unpaid`; Stripe docs
+  checked 2026-12-05). A full refund (Stripe's `charge.refunded = true`) on a still-running subscription
+  opens one card: "Cancel and take the site down" or "Leave it". Safe default: leave it (rule 19).
+- **Choices:**
+  - One card per refunded charge, ever (open, answered or defaulted); a replayed event opens none.
+    Deadline 72 hours (`decisions.json`).
+  - "Cancel and take the site down" cancels the subscription in Stripe (`DELETE /v1/subscriptions/{id}`,
+    test mode only). The site comes down when Stripe's deletion event arrives, so there is still exactly
+    one path that takes a site down, and a failed cancel leaves it up.
+  - "Still running" means our claim isn't already cancelled.
+  - Other subscription updates (e.g. `past_due` during retries) change nothing. Archie sets Stripe's
+    failed-payment setting to "mark unpaid" or "cancel" (cutover checklist).
+

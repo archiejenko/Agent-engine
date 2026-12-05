@@ -224,6 +224,8 @@ export async function runV2Phase4Gate(storage: Storage, root: string, o: { count
   const refundedRow = (await storage.outcomeLedger.list({ limit: 10_000 })).some(
     (r) => r.event === "refunded" && r.entity_id === claim1?.entity_id,
   );
+  // Refunds only move money (Archie, 2026-12-05): the published site stays up.
+  const upAfterRefund = (await storage.siteClaims.get(claim1?.id ?? ""))?.status;
   await storage.controls.set(K.global, true, "gate"); // back to the default
 
   // ---- 4. post_reply: a reply to our outreach gets a drafted answer at L0 (nothing sent).
@@ -343,7 +345,8 @@ export async function runV2Phase4Gate(storage: Storage, root: string, o: { count
       evidence: `replayed payment event → "${replayBody.action}"; 1 fulfilment task, 1 workflow, ${mailAfterReplay.length} customer emails (unchanged); every external action recorded once`,
     },
     {
-      criterion: "Cancellation (opt-out) stops fulfilment within one step; refund recorded",
+      criterion:
+        "Cancellation (opt-out) stops fulfilment within one step; a refund is recorded and leaves the site up",
       status:
         cancelled?.status === "cancelled" &&
         inst2?.status === "complete" &&
@@ -352,10 +355,11 @@ export async function runV2Phase4Gate(storage: Storage, root: string, o: { count
         mailAfterCancel === mailBeforeCancel &&
         churned &&
         refund.status === 200 &&
-        refundedRow
+        refundedRow &&
+        upAfterRefund === "published"
           ? "passed (synthetic)"
           : "failed",
-      evidence: `subscription cancelled while waiting for details → workflow stopped ("${(inst2?.output as { stopped?: string })?.stopped}"), no further emails, details link closed (${lateDetails.status}); churned recorded; refund on the first claim recorded`,
+      evidence: `subscription cancelled while waiting for details → workflow stopped ("${(inst2?.output as { stopped?: string })?.stopped}"), no further emails, details link closed (${lateDetails.status}); churned recorded; refund on the first claim recorded and its site still ${upAfterRefund} (refunds only move money)`,
     },
     {
       criterion:

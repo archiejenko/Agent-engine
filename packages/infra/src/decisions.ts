@@ -1,10 +1,12 @@
 import type { DecisionsConfig, InfraConfig } from "@ae/config";
+import type { PaymentProvider } from "@ae/ports";
 import type { DecisionOption, DecisionRow, Storage } from "@ae/storage";
 import { defaultContext, resolveConflict, type VerificationContext } from "@ae/verification";
 import { applyAllocationAnswer } from "./allocation.ts";
 import { promotePlaybook } from "./autonomy.ts";
 import { BACKFILL } from "./backfill.ts";
 import { type SpendTier, setSpendTier } from "./budget.ts";
+import { REFUND_SITE_CARD, REFUND_TAKE_DOWN } from "./claim.ts";
 import { contactStatus } from "./contact.ts";
 import { K } from "./controls.ts";
 import { estimatePaid } from "./ev.ts";
@@ -63,6 +65,8 @@ export interface DecisionDeps {
   workflows?: WorkflowPort;
   vctx?: VerificationContext;
   now?: () => Date;
+  /** Stripe (test mode only): used when Archie chooses to cancel a refunded customer's subscription. */
+  payments?: PaymentProvider;
 }
 
 const opt = (key: string, label: string, effect: string): DecisionOption => ({
@@ -878,6 +882,21 @@ async function apply(
         now: d.now?.() ?? new Date(),
       });
       return;
+    case REFUND_SITE_CARD: {
+      // A full refund on a running subscription. Leaving it (also the safe default) changes nothing.
+      if (o.defaulted || option !== REFUND_TAKE_DOWN) return;
+      const ctx = x.context as { claim_id: string; subscription_id: string };
+      if (!d.payments?.cancelSubscription)
+        throw new Error("payments aren't configured: cancel the subscription in Stripe instead");
+      // Only Stripe's customer.subscription.deleted takes the site down (claim.ts).
+      const r = await d.payments.cancelSubscription(ctx.subscription_id);
+      await storage.alerts.raise(
+        "claim",
+        `Subscription ${ctx.subscription_id} cancelled at Archie's request (Stripe says ${r.status}); the site comes down when Stripe confirms`,
+        { claim_id: ctx.claim_id },
+      );
+      return;
+    }
     case "sample_review":
       // source_ref "spot:<task id>". Record-only: the ladder reads the answer on its next tick; a failed
       // sample raises an alert at once. A defaulted card is not a review (rule 19).

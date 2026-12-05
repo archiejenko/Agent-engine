@@ -211,4 +211,41 @@ describe("Stripe subscription checkout (Stage 6b, API 2026-11-18.endive, test mo
       ),
     ).toBeNull();
   });
+
+  it("maps 'unpaid after retries' and a full refund; other subscription updates are ignored", async () => {
+    const stripe = new FakeStripe("whsec_t");
+    expect(toSubscriptionEvent((await stripe.subscriptionUnpaid("sub_1")).body)).toMatchObject({
+      kind: "subscription_unpaid",
+      subscription_id: "sub_1",
+    });
+    const pastDue = (await stripe.subscriptionUnpaid("sub_1")).body.replace(
+      '"status":"unpaid"',
+      '"status":"past_due"',
+    );
+    expect(toSubscriptionEvent(pastDue)).toBeNull();
+    const partial = await stripe.chargeRefunded("sub_1", 5);
+    expect(toSubscriptionEvent(partial.body)).toMatchObject({ fully_refunded: false });
+    const full = await stripe.chargeRefunded("sub_1", 64, undefined, { full: true });
+    expect(toSubscriptionEvent(full.body)).toMatchObject({ fully_refunded: true });
+  });
+
+  it("cancels a subscription with DELETE at the pinned version; live keys are refused first", async () => {
+    const calls: { url: string; init?: RequestInit }[] = [];
+    const fetchFn = (async (url: string, init?: RequestInit) => {
+      calls.push({ url, init });
+      return Response.json({ id: "sub_9", status: "canceled" });
+    }) as unknown as typeof fetch;
+    expect(await new StripeCheckout("sk_test_x", fetchFn).cancelSubscription("sub_9")).toEqual({
+      status: "canceled",
+    });
+    expect(calls[0]?.url).toBe("https://api.stripe.com/v1/subscriptions/sub_9");
+    expect(calls[0]?.init?.method).toBe("DELETE");
+    expect(((calls[0]?.init?.headers ?? {}) as Record<string, string>)["Stripe-Version"]).toBe(
+      STRIPE_API_VERSION,
+    );
+    await expect(
+      new StripeCheckout("sk_live_x", fetchFn).cancelSubscription("sub_9"),
+    ).rejects.toThrow(/test mode only/);
+    expect(calls).toHaveLength(1);
+  });
 });

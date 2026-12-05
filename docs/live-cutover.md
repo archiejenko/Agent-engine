@@ -241,11 +241,15 @@ Keys and accounts (Stripe in **test mode only**: a live key switches card paymen
   `STRIPE_WEBHOOK_SECRET`; var `PUBLIC_BASE_URL` (the claim-sites host)
 - [ ] Webhook endpoint `https://<public host>/webhooks/stripe`, **API version `2026-11-18.endive`**
   (Stripe dashboard → Developers → Webhooks → Add destination → choose the version), events
-  `checkout.session.completed`, `invoice.paid`, `customer.subscription.deleted`, `charge.refunded`.
+  `checkout.session.completed`, `invoice.paid`, `customer.subscription.deleted`,
+  `customer.subscription.updated`, `charge.refunded`.
   An event at any other version is refused with an alert ("stripe_api_version"), never misread
 - [ ] Your prices → `products.json` → `claim_site.setup_fee_gbp`, `monthly_gbp`; the claim-sites host →
   `claim_site.base_url` (a subdomain of ejtech.co.uk that never sends email, D6)
 - [ ] Route `/claim/*`, `/public/claim/*` and `/s/*` on that host to the Worker **without** Access
+- [ ] In Stripe's Billing settings for failed payments (where the retry schedule is set), choose what
+  happens when all retries fail: **mark the subscription as unpaid** (or cancel it). Either one takes the site down; leaving it
+  `past_due` keeps the site up indefinitely
 
 Built from Stripe's current docs (checked 2026-12-05, `packages/ports/src/payments.ts`)
 - [x] Checkout Session in subscription mode: a monthly recurring price plus a one-off setup line (first
@@ -263,6 +267,9 @@ Live runs (test mode)
   the domain-proposal email
 - [ ] Replay the payment webhook from the Stripe dashboard: no second fulfilment
 - [ ] Cancel the test subscription: the claim shows cancelled, fulfilment stops, the site comes down
+- [ ] Refund part of a test payment from the Stripe dashboard: only the money changes; the site stays up
+- [ ] Refund a test payment in full while the subscription runs: one "Full refund" card appears and the
+  site stays up; answer "Cancel and take the site down" and check it comes down once Stripe confirms
 - [ ] Your minutes for that claim vs the 30-minute target (Claimed sites)
 
 ## Stage 7 — x402 (paid checks for AI agents)

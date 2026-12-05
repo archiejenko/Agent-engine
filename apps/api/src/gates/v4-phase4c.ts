@@ -97,10 +97,14 @@ const CHECKS: { criterion: string; tests: string[] }[] = [
   },
   {
     criterion:
-      "Before cutover (Archie, 2026-12-05): an opportunity's checkout charges only its signed config's price (setup fee + that email's price arm); a link whose amount doesn't match, or whose opportunity isn't signed, is refused before any checkout is made; partial refunds on one charge are each recorded once, and a replayed refund adds nothing",
+      "Before cutover (Archie, 2026-12-05): an opportunity's checkout charges only its signed config's price (setup fee + that email's price arm); a link whose amount doesn't match, or whose opportunity isn't signed, is refused before any checkout is made; partial refunds on one charge are each recorded once, and a replayed refund adds nothing; refunds only move money, a site comes down only when the subscription is deleted or goes unpaid, and a full refund on a running subscription asks Archie (default: leave the site up)",
     tests: [
       "a checkout charges only the signed config's price: a link whose amount doesn't match is refused",
       "a checkout link for an opportunity that isn't signed can't be paid",
+      "a partial refund only adjusts money: the site stays up and no card opens",
+      "subscription deleted takes the site down; so does unpaid after Stripe's retries",
+      "a full refund on a running subscription opens one card and changes nothing until Archie answers",
+      "answering 'cancel and take the site down' cancels in Stripe; the site comes down on Stripe's deletion",
       "checkout link → test payment → the sale is linked to the touch, and distribute unlocks",
     ],
   },

@@ -34,6 +34,11 @@ export interface PaymentProvider {
   /** Setup fee now + a monthly subscription (v2 "claim this site"). */
   createSubscriptionCheckout?(r: SubscriptionCheckoutRequest): Promise<{ id: string; url: string }>;
   /**
+   * Cancel a subscription now (`DELETE /v1/subscriptions/{id}`). The site comes down when Stripe's
+   * `customer.subscription.deleted` arrives, never on this call's answer alone.
+   */
+  cancelSubscription?(subscriptionId: string): Promise<{ status: string }>;
+  /**
    * Which subscription a payment belongs to. A refunded charge doesn't name its invoice, so a refund is
    * traced PaymentIntent → invoice payment → invoice → `parent.subscription_details`.
    */
@@ -85,12 +90,16 @@ export type SubscriptionEvent = (
       metadata: Record<string, string>;
     }
   | { kind: "subscription_deleted"; event_id: string; subscription_id: string }
+  /** `customer.subscription.updated` with status `unpaid`: Stripe's retries ended without payment. */
+  | { kind: "subscription_unpaid"; event_id: string; subscription_id: string }
   | {
       kind: "charge_refunded";
       event_id: string;
       charge_id: string;
       /** Cumulative: everything refunded on this charge so far. */
       amount_refunded_gbp: number;
+      /** Stripe's `refunded`: true only once the whole charge has been refunded. */
+      fully_refunded: boolean;
       /** Filled by the webhook from `subscriptionForPayment` when the charge doesn't say. */
       subscription_id: string | null;
       payment_intent: string | null;
@@ -158,6 +167,13 @@ export function guardedPayments(
       return inner.createSubscriptionCheckout(r);
     },
     // A lookup, not a charge: allowed while delivery is paused, so refunds still reach their claim.
+    // Cancelling stops charging, so it's allowed while payments are paused.
+    ...(inner.cancelSubscription
+      ? {
+          cancelSubscription: async (id: string) =>
+            (await inner.cancelSubscription?.(id)) ?? { status: "unknown" },
+        }
+      : {}),
     ...(inner.subscriptionForPayment
       ? {
           subscriptionForPayment: async (pi: string) =>
@@ -262,6 +278,15 @@ export function toSubscriptionEvent(rawBody: string): SubscriptionEvent | null {
         subscription_id: String(o.id),
         livemode,
       };
+    case "customer.subscription.updated":
+      // Only one change matters here: the subscription went `unpaid` after Stripe's retries.
+      if (o.status !== "unpaid") return null;
+      return {
+        kind: "subscription_unpaid",
+        event_id: ev.id,
+        subscription_id: String(o.id),
+        livemode,
+      };
     case "charge.refunded":
       if (o.currency !== "gbp") return null;
       return {
@@ -269,6 +294,7 @@ export function toSubscriptionEvent(rawBody: string): SubscriptionEvent | null {
         event_id: ev.id,
         charge_id: String(o.id),
         amount_refunded_gbp: gbp(o.amount_refunded),
+        fully_refunded: o.refunded === true,
         subscription_id: (meta.subscription_id as string | undefined) ?? null,
         payment_intent:
           typeof o.payment_intent === "string"
@@ -352,6 +378,21 @@ export class FakeStripe implements PaymentProvider {
     return { id, url: `https://checkout.stripe.test/pay/${id}` };
   }
 
+  /** Subscriptions cancelled through `cancelSubscription` (the fake's record of the DELETE call). */
+  cancelled = new Set<string>();
+  async cancelSubscription(subscriptionId: string) {
+    this.cancelled.add(subscriptionId);
+    return { status: "canceled" };
+  }
+  /** Stripe's retries ended without payment and the dashboard setting marks it unpaid. */
+  subscriptionUnpaid(subscription: string) {
+    return this.signed("customer.subscription.updated", {
+      id: subscription,
+      object: "subscription",
+      status: "unpaid",
+    });
+  }
+
   async subscriptionForPayment(paymentIntent: string): Promise<SubscriptionRef | null> {
     const sub = this.paymentIntents.get(paymentIntent);
     return sub ? { subscription_id: sub, metadata: this.subscriptions.get(sub) ?? {} } : null;
@@ -422,7 +463,12 @@ export class FakeStripe implements PaymentProvider {
    * A refund on one of the subscription's charges: like Stripe's, the charge names only its payment, and
    * `amount_refunded` is the charge's running total. Pass `chargeId` to refund the same charge again.
    */
-  async chargeRefunded(subscription: string, totalRefundedGbp: number, chargeId?: string) {
+  async chargeRefunded(
+    subscription: string,
+    totalRefundedGbp: number,
+    chargeId?: string,
+    opts: { full?: boolean } = {},
+  ) {
     const charge_id = chargeId ?? `ch_fake_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
     let pi = this.chargeIntents.get(charge_id);
     if (!pi) {
@@ -439,7 +485,7 @@ export class FakeStripe implements PaymentProvider {
         currency: "gbp",
         payment_intent: pi,
         metadata: {},
-        refunded: true,
+        refunded: opts.full === true,
         livemode: false,
       })),
     };
@@ -548,6 +594,17 @@ export class StripeCheckout implements PaymentProvider {
     const { res, j } = await this.post("/v1/checkout/sessions", f, r.idempotency_key);
     if (!res.ok || !j.id || !j.url) throw new Error(`Stripe: ${stripeError(j) ?? res.status}`);
     return { id: String(j.id), url: String(j.url) };
+  }
+
+  /** Cancel now: `DELETE /v1/subscriptions/{id}` (Stripe docs, 2026-12-05). Test mode only. */
+  async cancelSubscription(subscriptionId: string): Promise<{ status: string }> {
+    const res = await this.fetchFn(
+      `https://api.stripe.com/v1/subscriptions/${encodeURIComponent(subscriptionId)}`,
+      { method: "DELETE", headers: this.headers() },
+    );
+    const j = (await res.json()) as Record<string, unknown>;
+    if (!res.ok) throw new Error(`Stripe: ${stripeError(j) ?? res.status}`);
+    return { status: String(j.status ?? "unknown") };
   }
 
   /** PaymentIntent → its invoice payment → the invoice → `parent.subscription_details`. */

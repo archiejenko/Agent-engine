@@ -181,6 +181,7 @@ export function createApp(deps: AppDeps) {
     dcfg: loadDecisionsConfig(),
     ...(deps.decide ? { decideTask: deps.decide } : {}),
     ...(deps.workflows ? { workflows: deps.workflows(env) } : {}),
+    ...(deps.payments ? { payments: deps.payments.provider } : {}),
   });
   // biome-ignore lint/suspicious/noExplicitAny: Hono context type is generic across runtimes.
   const accessUser = (c: any): string =>
