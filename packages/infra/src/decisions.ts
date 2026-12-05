@@ -547,7 +547,7 @@ export async function expireDecisions(d: DecisionDeps): Promise<number> {
 
 /** What Archie can ask for on the dashboard; each opens a decision he then decides like any other. */
 export type DashboardRequest = {
-  type: "spend_tier" | "autonomy" | "board" | "pool_topup";
+  type: "spend_tier" | "autonomy" | "board" | "pool_topup" | "icp_research";
   source_ref: string;
   summary: string;
   /** The option the dashboard will choose (shown as the recommendation). */
@@ -894,6 +894,19 @@ async function apply(
         now: d.now?.() ?? new Date(),
       });
       return;
+    case "icp_research": {
+      // source_ref "research:<url hash>"; context.url. Only Archie's "research" queues the paid Gemini
+      // run (outbound Phase 4, decision D3); a default or "cancel" queues nothing (rule 19).
+      if (o.defaulted || option !== "research" || !o.approvalId) return;
+      const c = x.context as { url: string };
+      await storage.offerResearch.create({
+        offer_research_id: `res_${x.id}`.slice(0, 64),
+        url: c.url,
+        run_id: null,
+        synthetic: x.synthetic,
+      });
+      return;
+    }
     case "outbound_capacity":
     case "outbound_overallocation":
       // Record-only: Archie buys the inboxes, the engine buys nothing; an over-allocated send was already refused.

@@ -443,3 +443,60 @@ describe("outbound Phase 3: no lead is touched outside an approved campaign (PLA
     );
   });
 });
+
+describe("outbound Phase 4: the three origins (PLAN-outbound.md §4)", () => {
+  const read = (f: string) => readFileSync(join(ROOT, f), "utf8");
+  const TESTS = [
+    /__tests__\//,
+    /\.test\.tsx?$/,
+    /^apps\/api\/src\/gates\//,
+    /^apps\/agent-runner\/src\/gates\//,
+  ];
+  const outside = (allowed: RegExp[], pattern: RegExp) =>
+    files.filter((f) => !allowed.some((a) => a.test(f))).filter((f) => pattern.test(read(f)));
+
+  it("only icp_research and list_build call the Gemini port (decision D3)", () => {
+    expect(
+      outside(
+        [/^packages\/nodes\/src\/(icp-research|list-build)\.ts$/, ...TESTS],
+        /\.gemini\.complete\(/,
+      ),
+    ).toEqual([]);
+  });
+
+  it("the grounded nodes hold no registry tool: they can read, never act", () => {
+    for (const f of ["packages/nodes/src/icp-research.ts", "packages/nodes/src/list-build.ts"])
+      expect(read(f)).not.toMatch(/\btools\.call\(|ToolRegistry/);
+    expect(read("packages/nodes/src/types.ts")).toMatch(
+      /interface GroundedEnv extends NodeEnv \{\s*gemini: ModelClient;\s*web\?: WebFetcher;\s*meter\?: CostMeter;\s*\}/,
+    );
+  });
+
+  it("research is queued only by Archie's recorded answer (infra/decisions.ts) or run by the node itself", () => {
+    expect(
+      outside(
+        [
+          /^packages\/storage\//,
+          /^packages\/infra\/src\/decisions\.ts$/,
+          /^packages\/nodes\/src\/icp-research\.ts$/,
+          ...TESTS,
+        ],
+        /offerResearch\.create\(/,
+      ),
+    ).toEqual([]);
+  });
+
+  it("origin rows are written only by the shared resolver, the mapper and the signal cross-feed", () => {
+    expect(
+      outside(
+        [
+          /^packages\/storage\//,
+          /^packages\/nodes\/src\/(origins|map-cell)\.ts$/,
+          /^packages\/nodes\/src\/testing\.ts$/,
+          ...TESTS,
+        ],
+        /origins\.addMany\(/,
+      ),
+    ).toEqual([]);
+  });
+});

@@ -101,3 +101,28 @@ export const NODE_FAKE_HANDLERS: Record<string, (req: ModelRequest) => string> =
     return JSON.stringify({ class: "question", confidence: 0.4 });
   },
 };
+
+/**
+ * Outbound Phase 4: fake Gemini for icp_research and list_build. Google reads the page for the real
+ * model (URL context); the fake can't, so each fake page carries what "the model would say" about it in
+ * a `<script type="application/x-fake-answer">` block (the page text check never sees scripts). The
+ * fake hands that answer back as is, planted fields and invented quotes included, so the CODE around the
+ * model (schema stripping, the evidence-span check, the call cap, resolution) is what a test measures.
+ */
+export function fakeGeminiHandlers(o: {
+  pages?: Map<string, string>;
+  lists?: Record<string, unknown[]>;
+}): Record<string, (req: ModelRequest) => string> {
+  return {
+    icp_research: (req) => {
+      const url = req.user.match(/^URL: (\S+)/)?.[1] ?? "";
+      const html = o.pages?.get(url) ?? "";
+      const m = html.match(/<script type="application\/x-fake-answer">([\s\S]*?)<\/script>/);
+      return m ? (m[1] as string).trim() : "I couldn't read that page.";
+    },
+    list_build: (req) => {
+      const ask = JSON.parse(req.user) as { profile: string; want: number };
+      return JSON.stringify({ candidates: (o.lists?.[ask.profile] ?? []).slice(0, ask.want) });
+    },
+  };
+}

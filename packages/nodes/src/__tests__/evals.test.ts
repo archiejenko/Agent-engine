@@ -8,6 +8,6 @@ it("every node eval set passes in the sandbox setup, within 1.5x of its expected
   const results = await runAllNodeEvals(join(import.meta.dirname, "../../../.."), () =>
     openSqliteStorage(":memory:"),
   );
-  expect(results).toHaveLength(12);
+  expect(results).toHaveLength(14);
   for (const r of results) expect(r.passed, `${r.node}: ${r.failures.join(" | ")}`).toBe(true);
 }, 300_000);

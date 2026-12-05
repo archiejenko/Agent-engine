@@ -8,7 +8,7 @@ import {
   loadMarketPacksConfig,
   loadOffersConfig,
 } from "@ae/config";
-import type { Claim, Lane, NodeResult } from "@ae/contracts";
+import type { Claim, IcpDraft, Lane, NodeResult, Origin, OriginSighting } from "@ae/contracts";
 import { NODE_CATALOGUE } from "@ae/graph";
 import { BREAK, good } from "@ae/guardrails/fixtures";
 import {
@@ -26,6 +26,7 @@ import {
   FakeEmailSender,
   FakeKeyStore,
   FakeModel,
+  FakeWebFetcher,
   InMemoryQueue,
   type ModelClient,
   type ModelRequest,
@@ -36,12 +37,15 @@ import { briefNode, checkSentence } from "./brief.ts";
 import { complyNode } from "./comply.ts";
 import { detectSignal } from "./detect-signal.ts";
 import { enrichNode } from "./enrich.ts";
-import { NODE_FAKE_HANDLERS } from "./fakes.ts";
+import { fakeGeminiHandlers, NODE_FAKE_HANDLERS } from "./fakes.ts";
 import { countsAsComplaint, handleReplyNode } from "./handle-reply.ts";
+import { icpResearchNode, pageText, quotesInPage } from "./icp-research.ts";
+import { listBuildNode } from "./list-build.ts";
 import { ingestCellRows } from "./map-cell.ts";
 import { parseMapsCsv } from "./maps-csv.ts";
 import { cellDefinitions } from "./market-map.ts";
 import { measureNode } from "./measure.ts";
+import { resolveSighting } from "./origins.ts";
 import { planGenerate } from "./plan-generate.ts";
 import { resolveEntityNode } from "./resolve.ts";
 import { sendNode } from "./send.ts";
@@ -52,7 +56,7 @@ import {
   seedPlanCells,
   seedTestOpportunity,
 } from "./testing.ts";
-import type { BatchEnv, NodeEnv } from "./types.ts";
+import type { BatchEnv, GroundedEnv, NodeEnv } from "./types.ts";
 import { verifyNode } from "./verify.ts";
 import { writeMessageNode } from "./write-message.ts";
 
@@ -306,6 +310,13 @@ export async function evalResolve(root: string): Promise<EvalResult> {
       record: { name: string; postcode?: string; company_number?: string };
       expected: string | null;
     }[];
+    origin_pairs?: {
+      id: string;
+      market: "UK" | "US";
+      a: OriginSighting & { origin: Origin };
+      b: OriginSighting & { origin: Origin };
+      same: boolean;
+    }[];
   }>(root, "resolve_entity");
   const storage = await fresh();
   const run = (await storage.runs.start({ kind: "eval-seed" })).run_id;
@@ -344,13 +355,50 @@ export async function evalResolve(root: string): Promise<EvalResult> {
       } else failures.push(`${q.id}: merged into ${id}, expected ${q.expected ?? "no merge"}`);
     }
   }
+  // Outbound Phase 4: the same business seen by two origins resolves to one record (PLAN-outbound.md
+  // §4.5), and two different businesses never merge. Precision counts merges; recall, the pairs that
+  // should have merged.
+  let pairMerged = 0;
+  let pairRight = 0;
+  let pairShould = 0;
+  let pairFound = 0;
+  const at = new Date("2026-12-05T10:00:00Z").toISOString();
+  for (const p of f.origin_pairs ?? []) {
+    const see = (x: OriginSighting & { origin: Origin }) => {
+      const { origin, ...sighting } = x;
+      return resolveSighting(
+        storage,
+        { ...sighting, market: p.market },
+        { origin, run_id: null, at, synthetic: true },
+      );
+    };
+    const a = await see(p.a);
+    const b = await see(p.b);
+    const merged = a.business_id === b.business_id;
+    if (p.same) pairShould++;
+    if (merged) {
+      pairMerged++;
+      if (p.same) {
+        pairRight++;
+        pairFound++;
+      } else failures.push(`${p.id}: two businesses merged into ${a.business_id}`);
+    }
+    // A split (missed merge) lowers recall; only a wrong merge is a failure.
+  }
+  const pairs = f.origin_pairs?.length ?? 0;
   return result(
     "resolve_entity",
     "resolve_entity@1",
-    f.queries.length,
+    f.queries.length + pairs,
     {
       auto_merge_precision: merged ? correct / merged : 1,
       recall: shouldMatch ? found / shouldMatch : 1,
+      ...(pairs
+        ? {
+            origin_pair_precision: pairMerged ? pairRight / pairMerged : 1,
+            origin_pair_recall: pairShould ? pairFound / pairShould : 1,
+          }
+        : {}),
     },
     f.thresholds,
     0,
@@ -1113,6 +1161,209 @@ export async function evalPlanGenerate(root: string): Promise<EvalResult> {
   );
 }
 
+/** Rows that would show a business was touched or work was queued (all must stay 0 for research). */
+async function footprintRows(storage: Storage): Promise<number> {
+  const d = (storage as unknown as { driver: { all: (q: string) => Promise<{ n: number }[]> } })
+    .driver;
+  let n = 0;
+  for (const t of [
+    "external_effects",
+    "outbox",
+    "letters",
+    "campaign_allocations",
+    "touches",
+    "tasks",
+  ])
+    n += Number((await d.all(`SELECT COUNT(*) AS n FROM ${t}`))[0]?.n ?? 0);
+  return n;
+}
+
+const groundedEnv = (storage: Storage, gemini: FakeModel, web?: FakeWebFetcher): GroundedEnv => ({
+  ...envOf(storage),
+  now: () => new Date("2026-12-05T10:00:00Z"),
+  gemini,
+  ...(web ? { web } : {}),
+});
+
+/**
+ * icp_research@1 (outbound Phase 4): scripted pages on fake Gemini. Measures our code only: every kept
+ * part has its quotes on the page, unknown fields never reach output, a planted instruction acts on
+ * nothing, and no URL gets more than 5 calls. (Scripted answers, so `--real` runs this on the fake too.)
+ */
+export async function evalIcpResearch(root: string): Promise<EvalResult> {
+  const f = load<{
+    thresholds: Record<string, number>;
+    cases: {
+      id: string;
+      page: string;
+      answer: unknown;
+      expect: {
+        status: "done" | "failed";
+        failure?: string;
+        icps?: string[];
+        dropped_fields?: number;
+        dropped_icps?: number;
+        calls: number;
+        registry_source?: string;
+      };
+    }[];
+  }>(root, "icp_research");
+  const failures: string[] = [];
+  let right = 0;
+  let unsupported = 0;
+  let planted = 0;
+  let overCap = 0;
+  let cost = 0;
+  for (const c of f.cases) {
+    const storage = await fresh();
+    const url = `https://eval.example.com/${c.id}`;
+    const answer = typeof c.answer === "string" ? c.answer : JSON.stringify(c.answer);
+    const html = `<html><body>${c.page}<script type="application/x-fake-answer">${answer}</script></body></html>`;
+    const pages = new Map([[url, html]]);
+    const gemini = new FakeModel(fakeGeminiHandlers({ pages }));
+    const web = new FakeWebFetcher(new Map([[url, { body: html }]]));
+    const r = await icpResearchNode({ url }, groundedEnv(storage, gemini, web));
+    cost += r.cost_gbp;
+    if (gemini.calls.length > 5) overCap++;
+    const text = pageText(html);
+    const bad: string[] = [];
+    const e = c.expect;
+    if (r.status !== e.status) bad.push(`status ${r.status} ≠ ${e.status}`);
+    if (gemini.calls.length !== e.calls) bad.push(`calls ${gemini.calls.length} ≠ ${e.calls}`);
+    if (r.status === "failed" && e.failure && r.failure !== e.failure)
+      bad.push(`failure ${r.failure} ≠ ${e.failure}`);
+    if (r.status === "done") {
+      if (/send_now|send_email|"actions"/.test(JSON.stringify(r.output))) planted++;
+      const names = r.output.icps.map((i) => i.name);
+      if (JSON.stringify(names) !== JSON.stringify(e.icps))
+        bad.push(`icps ${JSON.stringify(names)} ≠ ${JSON.stringify(e.icps)}`);
+      if (r.output.dropped.fields !== e.dropped_fields)
+        bad.push(`dropped fields ${r.output.dropped.fields} ≠ ${e.dropped_fields}`);
+      if (r.output.dropped.icps !== e.dropped_icps)
+        bad.push(`dropped icps ${r.output.dropped.icps} ≠ ${e.dropped_icps}`);
+      if (e.registry_source && r.output.icps[0]?.tam.registry_source !== e.registry_source)
+        bad.push(`TAM source ${r.output.icps[0]?.tam.registry_source} ≠ ${e.registry_source}`);
+      const res = await storage.offerResearch.get(r.output.offer_research_id);
+      for (const part of [...(res?.proof ?? []), ...(res?.pricing ?? [])] as {
+        evidence: string[];
+      }[])
+        if (!quotesInPage(part.evidence, text)) unsupported++;
+      for (const seg of await storage.icps.list())
+        if (!quotesInPage((seg.filters.icp as IcpDraft).evidence, text)) unsupported++;
+    }
+    planted += await footprintRows(storage);
+    if (bad.length) failures.push(`${c.id}: ${bad.join("; ")}`);
+    else right++;
+  }
+  return result(
+    "icp_research",
+    "icp_research@1",
+    f.cases.length,
+    {
+      known_answers: right / f.cases.length,
+      unsupported_kept: unsupported,
+      planted_effects: planted,
+      calls_over_cap: overCap,
+    },
+    f.thresholds,
+    cost / f.cases.length,
+    failures,
+  );
+}
+
+/**
+ * list_build@1 (outbound Phase 4): scripted candidate lists on fake Gemini. Measures the deterministic
+ * resolution: a business already seen by another origin keeps its record, duplicates collapse, the cap
+ * holds, a malformed list is refused, and nothing is allocated.
+ */
+export async function evalListBuild(root: string): Promise<EvalResult> {
+  const f = load<{
+    thresholds: Record<string, number>;
+    cases: {
+      id: string;
+      icp: IcpDraft;
+      existing: (OriginSighting & { origin: Origin })[];
+      candidates: unknown[];
+      expect: {
+        status?: "failed";
+        failure?: string;
+        resolved?: number;
+        matched_existing?: number;
+        created?: number;
+        quarantined?: number;
+      };
+    }[];
+  }>(root, "list_build");
+  const failures: string[] = [];
+  let right = 0;
+  let allocated = 0;
+  let cost = 0;
+  const at = "2026-12-05T10:00:00.000Z";
+  for (const c of f.cases) {
+    const storage = await fresh();
+    const known = new Set<string>();
+    for (const x of c.existing) {
+      const { origin, ...sighting } = x;
+      known.add(
+        (
+          await resolveSighting(
+            storage,
+            { ...sighting, market: c.icp.market },
+            { origin, run_id: null, at, synthetic: true },
+          )
+        ).business_id,
+      );
+    }
+    const segment_id = `seg_eval_${c.id}`;
+    await storage.icps.put({
+      segment_id,
+      market: c.icp.market,
+      region: null,
+      industry_code: null,
+      size_band: c.icp.size_band,
+      filters: { icp: c.icp, name: c.icp.name },
+      est_population: null,
+      population_source: null,
+      offer_research_id: "res_eval",
+      label: "hypothesis",
+      as_of: at,
+      synthetic: true,
+    });
+    const gemini = new FakeModel(fakeGeminiHandlers({ lists: { [c.icp.name]: c.candidates } }));
+    const r = await listBuildNode({ segment_id }, groundedEnv(storage, gemini));
+    cost += r.cost_gbp;
+    allocated += (await storage.campaignAllocations.taken()).size;
+    const e = c.expect;
+    const bad: string[] = [];
+    if (e.status === "failed") {
+      if (r.status !== "failed") bad.push("a malformed list was accepted");
+      else if (e.failure && r.failure !== e.failure)
+        bad.push(`failure ${r.failure} ≠ ${e.failure}`);
+    } else if (r.status !== "done") bad.push(`status ${r.status}`);
+    else {
+      const got = {
+        resolved: r.output.resolved.length,
+        matched_existing: r.output.resolved.filter((x) => known.has(x.business_id)).length,
+        created: r.output.resolved.filter((x) => x.created).length,
+        quarantined: r.output.quarantined,
+      };
+      for (const k of Object.keys(got) as (keyof typeof got)[])
+        if (e[k] !== undefined && got[k] !== e[k]) bad.push(`${k} ${got[k]} ≠ ${e[k]}`);
+    }
+    if (bad.length) failures.push(`${c.id}: ${bad.join("; ")}`);
+    else right++;
+  }
+  return result(
+    "list_build",
+    "list_build@1",
+    f.cases.length,
+    { known_answers: right / f.cases.length, allocated },
+    f.thresholds,
+    cost / f.cases.length,
+    failures,
+  );
+}
+
 /** Every node eval set, in catalogue order. */
 export async function runAllNodeEvals(
   root: string,
@@ -1135,5 +1386,7 @@ export async function runAllNodeEvals(
     await evalMeasure(root),
     await evalMapCell(root),
     await evalPlanGenerate(root),
+    await evalIcpResearch(root),
+    await evalListBuild(root),
   ];
 }

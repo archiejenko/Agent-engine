@@ -6,6 +6,8 @@ import { complyNode } from "./comply.ts";
 import { detectSignal } from "./detect-signal.ts";
 import { enrichNode } from "./enrich.ts";
 import { handleReplyNode } from "./handle-reply.ts";
+import { icpResearchNode } from "./icp-research.ts";
+import { listBuildNode } from "./list-build.ts";
 import { mapCellNode } from "./map-cell.ts";
 import { measureNode } from "./measure.ts";
 import { planGenerateNode } from "./plan-generate.ts";
@@ -20,7 +22,21 @@ import { writeMessageNode } from "./write-message.ts";
  * handle_reply alone gets a real-time model; send alone gets the tool registry.
  */
 /** `map`: map_cell's env, the tool registry (for its four mapping tools only) and no model. */
-export type NodeEnvKind = "deterministic" | "batch" | "enrich" | "realtime" | "send" | "map";
+/**
+ * `grounded`: the Gemini port with Google grounding and a page fetcher (outbound Phase 4, decision D3),
+ * and no tool registry. Only the nodes in GROUNDED_NODES may hold it.
+ */
+export type NodeEnvKind =
+  | "deterministic"
+  | "batch"
+  | "enrich"
+  | "realtime"
+  | "send"
+  | "map"
+  | "grounded";
+
+/** Decision D3: Gemini runs icp_research and list_build only. */
+export const GROUNDED_NODES = ["icp_research", "list_build"] as const;
 // biome-ignore lint/suspicious/noExplicitAny: each node checks its own input type.
 type Run = (input: any, env: any) => Promise<NodeResult<unknown>>;
 
@@ -38,6 +54,8 @@ export const NODE_IMPLS: Record<string, { env: NodeEnvKind; run: Run }> = {
   "handle_reply@1": { env: "realtime", run: handleReplyNode },
   "map_cell@1": { env: "map", run: mapCellNode },
   "plan_generate@1": { env: "deterministic", run: planGenerateNode },
+  "icp_research@1": { env: "grounded", run: icpResearchNode },
+  "list_build@1": { env: "grounded", run: listBuildNode },
 };
 
 /** Every catalogued node has an implementation whose env matches its contract. */
@@ -47,6 +65,14 @@ export function implProblems(): string[] {
     const ref = `${c.node_id}@${c.version}`;
     const impl = NODE_IMPLS[ref];
     if (!impl) out.push(`${ref} has no implementation`);
+    else if (
+      (impl.env === "grounded") !==
+      (GROUNDED_NODES as readonly string[]).includes(c.node_id)
+    )
+      out.push(`${ref}: only ${GROUNDED_NODES.join(" and ")} run on the grounded (Gemini) env`);
+    else if (impl.env === "grounded" && !c.uses_llm)
+      out.push(`${ref} is deterministic but its env (grounded) can reach a model`);
+    else if (impl.env === "grounded") continue;
     else if (!c.uses_llm && !["deterministic", "send", "map"].includes(impl.env))
       out.push(`${ref} is deterministic but its env (${impl.env}) can reach a model`);
     else if (c.urgency === "batch" && !["batch", "enrich"].includes(impl.env))

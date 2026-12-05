@@ -25,11 +25,14 @@ export type * from "./ideas.ts";
 export type * from "./letters.ts";
 export { type Migration, migrate, rollback, splitSqlStatements } from "./migrate.ts";
 export type {
+  CandidateIcpRow,
   CellDefinition,
   CellMeasurement,
   CellMember,
   CellRun,
   CellRunStatus,
+  IcpSegmentRow,
+  OfferResearchRow,
   PlanRow,
   StoredCell,
 } from "./outbound.ts";

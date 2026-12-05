@@ -24,6 +24,7 @@ import {
   remapDeltas,
   resolveRow,
 } from "./market-map.ts";
+import { recordIds, type ScrapeEntry } from "./origins.ts";
 import { done, failed, waiting } from "./types.ts";
 
 /**
@@ -352,6 +353,8 @@ export async function ingestCellRows(
   const businesses = new Map<string, ReturnType<typeof businessFor>>();
   const contacts: NonNullable<Awaited<ReturnType<typeof contactFor>>>[] = [];
   const origins: BusinessOrigin[] = [];
+  const quarantined: Parameters<Storage["quarantine"]["add"]>[0][] = [];
+  const ids: { business_id: string; domain: string | null; place: string | null }[] = [];
   for (const row of rows) {
     if (isClosed(row.business_status)) {
       stats.closed++;
@@ -365,7 +368,7 @@ export async function ingestCellRows(
     }
     if (!place.region_code) stats.unplaced++;
     const cellId = cellIdFor(target.market, target.region_code, cell.maps_category);
-    const { business_id, registry_match } = await resolveRow(s, row, target.market);
+    const { business_id, registry_match, candidates } = await resolveRow(s, row, target.market);
     const members = byCell.get(cellId) ?? new Map<string, CellMember>();
     byCell.set(cellId, members);
     if (members.has(business_id)) continue; // one listing per business per cell (first row wins)
@@ -404,8 +407,26 @@ export async function ingestCellRows(
       last_seen_at: at,
       synthetic: env.synthetic,
     });
-    if (!businesses.has(business_id) && !(await s.vault.businesses.get(business_id)))
+    if (!businesses.has(business_id) && !(await s.vault.businesses.get(business_id))) {
       businesses.set(business_id, businessFor(business_id, row, target.market, bizRegion, o.runId));
+      if (candidates.length)
+        quarantined.push({
+          source: MAPS_SOURCE,
+          raw_ref: `local:${row.cid ?? row.name}`,
+          record: {
+            name: row.name,
+            postcode: row.postal_code,
+            provisional_business_id: business_id,
+          },
+          candidates,
+          reason: "two or more close candidates and no shared hard id",
+        });
+    }
+    ids.push({
+      business_id,
+      domain: row.domain?.toLowerCase().replace(/^www\./, "") ?? null,
+      place: row.cid ? `cid:${row.cid}` : null,
+    });
     origins.push({
       business_id,
       origin: "local",
@@ -416,6 +437,9 @@ export async function ingestCellRows(
     });
   }
   await s.vault.businesses.putMany([...businesses.values()]);
+  // The shared dedupe keys (only where no other business holds them), and close calls for adjudication.
+  for (const x of ids) await recordIds(s, x.business_id, x, MAPS_SOURCE, at);
+  for (const q of quarantined) await s.quarantine.add(q);
   const measurements = new Map<string, Parameters<Storage["cells"]["applyMeasurement"]>[0]>();
   for (const [cellId, members] of byCell) {
     const prior = new Map((await s.cellMembers.forCell(cellId)).map((m) => [m.business_id, m]));
@@ -512,7 +536,14 @@ export async function mapCellTask(
  */
 export async function runMarketMap(
   d: MarketMapDeps,
-  o: { maxCells?: number } = {},
+  o: {
+    maxCells?: number;
+    /**
+     * Outbound Phase 4 (PLAN-outbound.md §4.4): the local scrape list (localScrapeList). A listed
+     * cell's boost ranks it first; `due_now` maps it even if it isn't stale yet.
+     */
+    scrape?: ScrapeEntry[];
+  } = {},
 ): Promise<{
   mapped: string[];
   waiting: string[];
@@ -531,11 +562,20 @@ export async function runMarketMap(
     if (latest && (latest.status === "started" || latest.status === "polling"))
       inFlight.add(c.cell_id);
   }
+  const listed = new Map((o.scrape ?? []).map((e) => [e.cell_id, e]));
+  const boost = (id: string) => listed.get(id)?.boost ?? 0;
   const due = cells
-    .filter((c) => inFlight.has(c.cell_id) || !c.mapped_at || Date.parse(c.mapped_at) < stale)
+    .filter(
+      (c) =>
+        inFlight.has(c.cell_id) ||
+        !c.mapped_at ||
+        Date.parse(c.mapped_at) < stale ||
+        listed.get(c.cell_id)?.due_now === true,
+    )
     .sort(
       (a, b) =>
         Number(inFlight.has(b.cell_id)) - Number(inFlight.has(a.cell_id)) ||
+        boost(b.cell_id) - boost(a.cell_id) ||
         Number(!b.mapped_at) - Number(!a.mapped_at) ||
         b.priority - a.priority ||
         (a.mapped_at ?? "").localeCompare(b.mapped_at ?? "") ||

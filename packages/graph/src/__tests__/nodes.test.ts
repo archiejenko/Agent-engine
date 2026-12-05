@@ -40,6 +40,8 @@ describe("v4 core node catalogue (Phase 3)", () => {
       "detect_signal@1",
       "enrich@1",
       "handle_reply@1",
+      "icp_research@1",
+      "list_build@1",
       "map_cell@1",
       "measure@1",
       "plan_generate@1",
@@ -65,10 +67,11 @@ describe("v4 core node catalogue (Phase 3)", () => {
     expect(NODE_CATALOGUE.filter((c) => c.external).map((c) => c.node_id)).toEqual(["send"]);
   });
 
-  it("only handle_reply is real-time; every other model node is batched", () => {
+  it("only handle_reply and icp_research (Archie waits for it) are real-time; every other model node is batched", () => {
     const llm = NODE_CATALOGUE.filter((c) => c.uses_llm);
     expect(llm.filter((c) => c.urgency === "realtime").map((c) => c.node_id)).toEqual([
       "handle_reply",
+      "icp_research",
     ]);
     expect(llm.filter((c) => c.urgency !== "realtime").every((c) => c.urgency === "batch")).toBe(
       true,

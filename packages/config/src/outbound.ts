@@ -2,6 +2,7 @@ import { categorySlug } from "@ae/contracts";
 import { z } from "zod";
 import mappingJson from "./mapping.json" with { type: "json" };
 import categoriesJson from "./maps-categories.json" with { type: "json" };
+import originsJson from "./origins.json" with { type: "json" };
 import { loadChSicCodes, loadNaics2022, loadPlacesConfig, loadUsPlaces } from "./os.ts";
 import planJson from "./plan.json" with { type: "json" };
 import usRegistryJson from "./us-registry-counts.json" with { type: "json" };
@@ -194,4 +195,61 @@ export type PlanConfig = z.infer<typeof PlanConfig>;
 
 export function loadPlanConfig(raw: unknown = planJson): PlanConfig {
   return PlanConfig.parse(withoutNote(raw));
+}
+
+/** The three origins' config (outbound Phase 4, PLAN-outbound.md §4). */
+export const OriginsConfig = z.strictObject({
+  version: z.number().int().positive(),
+  /** Google Search/Maps grounding, per query the model lists (the free monthly allowance isn't counted). */
+  grounding_usd_per_query: z.number().min(0),
+  icp_research: z.strictObject({
+    model: z.string().min(1),
+    /** PLAN-outbound.md §4.2: at most 5 model calls per URL (in the window). */
+    max_calls_per_url: z.number().int().positive().max(5),
+    call_window_days: z.number().int().positive(),
+    max_icps: z.number().int().positive().max(10),
+    max_tokens: z.number().int().positive(),
+    expected_cost_gbp_per_call: z.number().positive(),
+    page_max_chars: z.number().int().positive(),
+  }),
+  list_build: z.strictObject({
+    model: z.string().min(1),
+    max_candidates: z.number().int().positive().max(50),
+    max_tokens: z.number().int().positive(),
+    expected_cost_gbp: z.number().positive(),
+  }),
+  local_lists: z.strictObject({
+    hot_sector_window_days: z.number().int().positive(),
+    hot_sectors_top: z.number().int().min(0),
+    /** Archie's standing list: Maps category × region code. */
+    standing: z.array(
+      z.strictObject({ maps_category: z.string().min(1), region_code: z.string().min(1) }),
+    ),
+  }),
+  cross_feed: z.strictObject({
+    send_queue_days: z.number().int().positive(),
+    incorporation_window_days: z.number().int().positive(),
+  }),
+  signal_priority_days: z.number().int().positive(),
+  boost: z.strictObject({
+    standing: z.number().int().positive(),
+    icp: z.number().int().positive(),
+    hot_sector: z.number().int().positive(),
+  }),
+  campaign: z.strictObject({
+    title_targets: z
+      .record(z.string(), z.strictObject({ primary: z.string().min(1), backup: z.string().min(1) }))
+      .refine((r) => "default" in r, { message: "title_targets needs a default" }),
+    /** Days after the first send for each step: 3 or 4 steps (PLAN-outbound.md §4.2). */
+    step_days: z.array(z.number().int().min(0)).min(3).max(4),
+    cap: z.number().int().positive(),
+    kill_rule: z.string().min(1),
+    success_line: z.string().min(1),
+  }),
+});
+export type OriginsConfig = z.infer<typeof OriginsConfig>;
+
+export function loadOriginsConfig(raw: unknown = originsJson): OriginsConfig {
+  const top = withoutNote(raw) as Record<string, unknown>;
+  return OriginsConfig.parse({ ...top, campaign: withoutNote(top.campaign) });
 }

@@ -32,7 +32,8 @@
     "sample_review": 168,
     "outbound_plan": 168,
     "outbound_capacity": 168,
-    "outbound_overallocation": 72
+    "outbound_overallocation": 72,
+    "icp_research": 168
   },
   "max_open_leads": 50,
   "digest_hour_utc": 6,

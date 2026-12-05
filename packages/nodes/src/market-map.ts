@@ -372,7 +372,24 @@ export async function resolveRow(
   storage: Storage,
   row: MapsRow,
   market: Market,
-): Promise<{ business_id: string; registry_match: boolean }> {
+): Promise<{
+  business_id: string;
+  registry_match: boolean;
+  /** Close call: two or more registry candidates and no shared hard id (outbound Phase 4). */
+  candidates: { entity_id: string; score: number }[];
+}> {
+  // Outbound Phase 4 (PLAN-outbound.md §4.5): the shared dedupe order. A business another origin (or an
+  // earlier mapping) already holds by domain or Maps id keeps its record.
+  for (const [scheme, value] of [
+    ["domain", row.domain?.toLowerCase().replace(/^www\./, "") ?? null],
+    ["places_id", row.cid ? `cid:${row.cid}` : null],
+  ] as const) {
+    if (!value) continue;
+    const id = await storage.vault.externalIds.resolve(scheme, value);
+    // Another market's record never absorbs this row.
+    if (id && (await storage.vault.businesses.get(id))?.market === market)
+      return { business_id: id, registry_match: id.startsWith("gb-ch:"), candidates: [] };
+  }
   if (market === "UK") {
     // Never a model here: a close call stays unmatched (quarantine), it is not guessed.
     const r = await resolveEntity(
@@ -381,9 +398,17 @@ export async function resolveRow(
       loadVerificationConfig().resolution,
     );
     if (r.outcome === "matched")
-      return { business_id: `gb-ch:${r.entity_id}`, registry_match: true };
+      return { business_id: `gb-ch:${r.entity_id}`, registry_match: true, candidates: [] };
+    return {
+      business_id: await noRegistryId(market, row),
+      registry_match: false,
+      candidates:
+        r.candidates.length >= 2
+          ? r.candidates.map((c) => ({ entity_id: c.entity_id, score: c.score }))
+          : [],
+    };
   }
-  return { business_id: await noRegistryId(market, row), registry_match: false };
+  return { business_id: await noRegistryId(market, row), registry_match: false, candidates: [] };
 }
 
 /** The business row for a member we don't hold yet (a registry match keeps its registry record). */

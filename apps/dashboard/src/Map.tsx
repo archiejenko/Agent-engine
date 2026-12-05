@@ -265,7 +265,7 @@ export function MarketMap() {
       <h2>Map</h2>
       <p className="muted">
         Every Google Maps category in every pilot place. Tap a square for its numbers.{" "}
-        <a href="#/map/plan">Outbound plan</a>
+        <a href="#/map/plan">Outbound plan</a> · <a href="#/map/research">Offer research</a>
       </p>
       <div className="map-budget card" data-testid="map-budget">
         <span>

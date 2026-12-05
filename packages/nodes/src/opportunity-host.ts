@@ -23,6 +23,7 @@ import {
   type Recipient,
   type TouchInput,
 } from "./graph-bindings.ts";
+import { messageVersion } from "./origins.ts";
 
 /**
  * v4 Phase 4b: hosts compiled opportunity graphs in the Workers runtime (and the local engine). The
@@ -193,11 +194,15 @@ export async function touchStartFor(
     arm_policy: pick.policy,
     holdout: o.holdout,
   };
+  // Outbound Phase 4 (PLAN-outbound.md §4.4): signal priority. A business with a signal in the last 30
+  // days gets the signal version of the message; otherwise (or after 30 days) the generic one. Rules only.
+  const message_version = await messageVersion(d.storage, business_id, { now: d.now() });
   return {
     touch_id,
     entity_id: entityId,
     inputs: {
       business_id,
+      message_version,
       as_of: asOf,
       recipient,
       touch,

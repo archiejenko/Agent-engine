@@ -2,6 +2,7 @@ import {
   loadDecisionsConfig,
   loadMappingConfig,
   loadMapsCategories,
+  loadOriginsConfig,
   loadTriggersConfig,
   loadUniverseConfig,
   type TriggersConfig,
@@ -31,9 +32,14 @@ import {
   weeklyAllocation,
 } from "@ae/infra";
 import {
+  addSignalOrigins,
   cellDefinitions,
   httpDownload,
+  icpResearchNode,
   importRegistryCounts,
+  listBuildNode,
+  localScrapeList,
+  localSignalsForQueue,
   MAPS_SOURCE,
   MARKET_MAP_PLAYBOOK,
   planGenerate,
@@ -41,7 +47,7 @@ import {
   runMarketMap,
 } from "@ae/nodes";
 import { explainOpportunity } from "@ae/opportunity";
-import type { SmartleadApi } from "@ae/ports";
+import type { ModelClient, SmartleadApi, WebFetcher } from "@ae/ports";
 import type { Storage } from "@ae/storage";
 import type { AgentService } from "./service.ts";
 
@@ -66,6 +72,11 @@ export type Job =
   | { kind: "map_cells"; max?: number }
   /** Outbound Phase 3: propose the next outbound plan as one card (allocates nothing). */
   | { kind: "plan_outbound" }
+  /**
+   * Outbound Phase 4 (PLAN-outbound.md §4): cross-feed the origins (signal origin rows, Maps listing
+   * signals for the send queue; free), then run research Archie approved (Gemini; skipped without it).
+   */
+  | { kind: "origins" }
   /** v3 Phase 6: the planner answers Archie's question on an idea card. */
   | { kind: "idea_question"; card_id: string; text: string; by: string }
   /** Task graph runtime (graph plan G2): run one role node, then wake its graph_run. */
@@ -86,6 +97,13 @@ export interface JobRuntime {
   provider?: () => { api: SmartleadApi | null };
   /** Outbound Phase 2: fetches a finished Maps file from its signed link (default: https, size-capped). */
   mapsDownload?: (url: string) => Promise<string>;
+  /**
+   * Outbound Phase 4: the Gemini client for icp_research and list_build (decision D3), built by the
+   * composition root from the key ring (rule 20). Absent: approved research waits, queued.
+   */
+  gemini?: (model: string) => ModelClient | null;
+  /** The page fetcher icp_research checks evidence quotes against. */
+  web?: WebFetcher;
 }
 
 /** What the scheduled trigger enqueues on each run. */
@@ -99,6 +117,7 @@ export function scheduledJobs(): Job[] {
     { kind: "provider_sweep" },
     { kind: "map_cells" },
     { kind: "plan_outbound" },
+    { kind: "origins" },
   ];
 }
 
@@ -184,6 +203,64 @@ export async function handleJob(rt: JobRuntime, job: Job): Promise<unknown> {
       });
       const out = { plan_id: r.plan_id, campaigns: r.campaigns.length, reason: r.reason };
       await storage.runtimeStatus.beat("plan_outbound", out);
+      return out;
+    }
+    case "origins": {
+      const at = now.toISOString();
+      const out: Record<string, unknown> = {
+        signal_origins: await addSignalOrigins(storage, at),
+        listing_signals: await localSignalsForQueue(storage, {
+          now,
+          synthetic: rt.service.synthetic,
+        }),
+      };
+      const queued = await storage.offerResearch.queued(3);
+      const oc = loadOriginsConfig();
+      const research = rt.gemini?.(oc.icp_research.model) ?? null;
+      const lists = rt.gemini?.(oc.list_build.model) ?? null;
+      if (queued.length && (!research || !lists || !rt.web))
+        out.research = `${queued.length} waiting: no Gemini client yet (GEMINI_API_KEY, Phase 8)`;
+      else if (queued.length && research && lists && rt.web) {
+        const done: unknown[] = [];
+        for (const q of queued) {
+          const base = {
+            storage,
+            ctx: rt.service.ctx,
+            now: () => now,
+            synthetic: q.synthetic,
+            lane: "paid_own_use" as const,
+            run_id: q.offer_research_id,
+            web: rt.web,
+          };
+          const r = await icpResearchNode(
+            { url: q.url, offer_research_id: q.offer_research_id },
+            { ...base, gemini: research },
+          );
+          if (r.status !== "done") {
+            if (r.status === "failed")
+              await storage.offerResearch.finish(q.offer_research_id, {
+                status: "failed",
+                fetched_at: null,
+                summary: null,
+                proof: [],
+                pricing: [],
+              });
+            done.push({ id: q.offer_research_id, status: r.status });
+            continue;
+          }
+          let listed = 0;
+          for (const icp of r.output.icps) {
+            const l = await listBuildNode(
+              { segment_id: icp.segment_id },
+              { ...base, gemini: lists },
+            );
+            if (l.status === "done") listed += l.output.resolved.length;
+          }
+          done.push({ id: q.offer_research_id, icps: r.output.icps.length, listed });
+        }
+        out.research = done;
+      }
+      await storage.runtimeStatus.beat("origins", out);
       return out;
     }
     case "workflows_tick":
@@ -333,7 +410,11 @@ async function mapCellsJob(rt: JobRuntime, now: Date, max?: number) {
       mapping: cfg,
       categories,
     },
-    { maxCells: max ?? 5 },
+    // Outbound Phase 4: the standing list, local ICPs, hot sectors and new incorporations go first.
+    {
+      maxCells: max ?? 5,
+      scrape: await localScrapeList(storage, { now, mapping: cfg, categories }),
+    },
   );
   return { registry, ...r };
 }

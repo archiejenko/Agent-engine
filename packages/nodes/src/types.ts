@@ -1,7 +1,7 @@
 import type { Lane, NodeResult } from "@ae/contracts";
 import type { ToolRegistry } from "@ae/infra";
 import { batchedCall, customIdFor } from "@ae/infra";
-import type { CostMeter, ModelClient, ModelRequest, ModelResult } from "@ae/ports";
+import type { CostMeter, ModelClient, ModelRequest, ModelResult, WebFetcher } from "@ae/ports";
 import type { Storage, StoredTask } from "@ae/storage";
 import type { VerificationContext } from "@ae/verification";
 
@@ -30,6 +30,17 @@ export interface BatchEnv extends NodeEnv {
 
 export interface RealtimeEnv extends NodeEnv {
   model: ModelClient;
+  meter?: CostMeter;
+}
+
+/**
+ * Outbound Phase 4: icp_research and list_build hold the Gemini model (grounding tools only) and, for
+ * icp_research, a page fetcher whose text is used ONLY to check evidence quotes (untrusted data, never
+ * sent back to a model as instructions). No tool registry: they can't act.
+ */
+export interface GroundedEnv extends NodeEnv {
+  gemini: ModelClient;
+  web?: WebFetcher;
   meter?: CostMeter;
 }
 

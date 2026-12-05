@@ -280,3 +280,82 @@ export const PlanCampaignEdit = z.strictObject({
 export type PlanCampaignEdit = z.infer<typeof PlanCampaignEdit>;
 export const PlanEdits = z.strictObject({ campaigns: z.record(z.string(), PlanCampaignEdit) });
 export type PlanEdits = z.infer<typeof PlanEdits>;
+
+// ---------------------------------------------------------------------------------------------------
+// Outbound Phase 4: the three origins (PLAN-outbound.md §4).
+
+/** A quote that must appear in the fetched page, or the field it supports is dropped (evidence-span rule). */
+const Quotes = z.array(z.string().min(3).max(400)).min(1).max(5);
+
+/**
+ * What icp_research@1's model must return. NOT strict on purpose: unknown keys (e.g. "actions" a planted
+ * instruction asked for) are stripped, never acted on. Code then drops any field whose quotes aren't in
+ * the page.
+ */
+export const IcpModelOutput = z.object({
+  offer: z.object({
+    summary: z.object({ text: z.string().min(1).max(600), evidence: Quotes }).nullable(),
+    proof: z.array(z.object({ text: z.string().min(1).max(300), evidence: Quotes })).max(10),
+    pricing: z.array(z.object({ text: z.string().min(1).max(200), evidence: Quotes })).max(10),
+  }),
+  icps: z
+    .array(
+      z.object({
+        name: z.string().min(1).max(120),
+        market: Market,
+        region: z.string().max(80).nullable(),
+        sic_codes: z.array(z.string().regex(/^\d{5}$/)).max(10),
+        naics_codes: z.array(z.string().regex(/^\d{2,6}$/)).max(10),
+        size_band: z.string().max(40).nullable(),
+        pain: z.string().min(1).max(300),
+        buying_trigger: z.string().min(1).max(300),
+        evidence: Quotes,
+        /** Set when the buyer is a local business: Maps categories × cities to scrape. */
+        local: z
+          .object({
+            maps_categories: z.array(z.string().min(1).max(60)).min(1).max(10),
+            cities: z.array(z.string().min(1).max(60)).min(1).max(10),
+          })
+          .nullable(),
+      }),
+    )
+    .max(20),
+});
+export type IcpModelOutput = z.infer<typeof IcpModelOutput>;
+export type IcpDraft = IcpModelOutput["icps"][number];
+
+/**
+ * What list_build@1's model returns. Only name, domain and place id are ever kept from Maps-grounded
+ * output (PLAN-outbound.md §4.2); anything else is stripped.
+ */
+export const ListBuildOutput = z.object({
+  candidates: z
+    .array(
+      z.object({
+        name: z.string().min(1).max(160),
+        domain: z
+          .string()
+          .regex(/^[a-z0-9.-]+\.[a-z]{2,}$/i)
+          .nullable()
+          .optional(),
+        place_id: z
+          .string()
+          .regex(/^[A-Za-z0-9_:-]{4,120}$/)
+          .nullable()
+          .optional(),
+      }),
+    )
+    .max(50),
+});
+export type ListBuildOutput = z.infer<typeof ListBuildOutput>;
+
+/** One origin's sighting of a business, before resolution (PLAN-outbound.md §4.5). */
+export interface OriginSighting {
+  market: Market;
+  name: string;
+  company_number?: string | null;
+  domain?: string | null;
+  place_id?: string | null;
+  postcode?: string | null;
+  address?: string | null;
+}

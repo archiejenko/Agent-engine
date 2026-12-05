@@ -66,6 +66,7 @@ import { mountMap } from "./map-routes.ts";
 import { mountPanels } from "./panels.ts";
 import { mountPlan } from "./plan-routes.ts";
 import { claimRateLimit, defaultClaimLimiter, hostGate, type RateLimiter } from "./public-host.ts";
+import { mountResearch } from "./research-routes.ts";
 import { mountV3 } from "./v3-routes.ts";
 import { mountX402, type X402Deps } from "./x402-route.ts";
 
@@ -679,6 +680,7 @@ export function createApp(deps: AppDeps) {
   mountLive(app, { storage: deps.storage });
   mountMap(app, { storage: deps.storage });
   mountPlan(app, { storage: deps.storage });
+  mountResearch(app, { storage: deps.storage });
   mountClaims(app, {
     storage: deps.storage,
     ...(deps.payments ? { payments: deps.payments } : {}),

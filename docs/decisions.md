@@ -1994,3 +1994,35 @@ Plan: `brain/build-reports/os-country-aware-plan.md`. Gate: `docs/gates/os-m0b.m
 - **Edits only narrow:** an edit may drop places or lower the number (at least 1; to send none, leave the
   campaign out). Anything wider is refused and nothing is allocated.
 - **Who:** Claude (implementing the approved plan), 2026-12-05.
+
+## 2026-12-05 — Outbound Phase 4 (three origins): how it was built
+
+- **ICP research costs real money, so it is a decision.** Archie asks for an offer URL on the Research page
+  (`#/map/research`). That opens an `icp_research` card (safe default: cancel; money at stake = the ceiling,
+  5 calls + 10 lists ≈ £1.31). Only the recorded "research" answer queues it (`offer_research` row,
+  status `queued`). The scheduled `origins` job runs it, then builds one list per ICP.
+- **The page is data.** `icp_research@1` and `list_build@1` hold only the Gemini port (grounding tools)
+  and a page fetcher, never the tool registry (`grounded` env; `implProblems` refuses any other node on
+  it). Answers are parsed against typed schemas that drop unknown fields. We fetch the page ourselves, and
+  any part whose quotes aren't all on it is dropped, as for `llm_extract` claims.
+- **Call cap counted before reading.** Each call is added to `offer_research.calls` (with its cost from
+  token counts and grounding queries) before its answer is parsed. A sixth call on a URL within 30 days is
+  refused.
+- **One shared dedupe order** (registry id → domain → places id → name + postcode) for all three origins.
+  `map_cell` now uses it too, recording domain and `cid:` place ids only where no other business holds
+  them, and quarantining close registry calls. Gemini's place ids are stored as `gpid:` and never compared
+  with MapsData's `cid:` ids (known bias #30).
+- **Cross-feeding:** engine signals give a `signal` origin row (Maps re-map deltas don't count). A
+  queued business with a Maps id gets its mapped listing as an untrusted `maps_listing` scout signal, built
+  from the row we hold, with no new paid fetch. A positive reply from a local business that fits no ICP
+  becomes a candidate ICP, passed to the next research as structured hints. The touch input carries
+  `message_version` (signal for 30 days after an engine signal, then generic).
+- **Scrape list:** standing list, then local ICPs' cells, then hot sectors. A new incorporation makes a
+  cell due only if it appeared after the cell's last mapping (one re-map, not one per tick).
+- **Deferred to Phase 5:** Opportunity #1's new signed version with `origin = signal` and an allocation.
+  It fits Phase 5's origin split and origin-aware arms, so it is built there. Until then its touches stay
+  refused (no lead outside an approved campaign).
+- **Gemini isn't wired into the Worker yet.** The `origins` job takes a Gemini client from its runtime.
+  With none, approved research waits (said on the job's status). Wiring it from the key ring is a Phase 8
+  step, with `GEMINI_API_KEY`.
+- **Who:** Claude (implementing the approved plan), 2026-12-05.

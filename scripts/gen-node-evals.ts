@@ -306,12 +306,153 @@ const TOWNS = [
         expected: null,
       });
   }
+  // Outbound Phase 4 (PLAN-outbound.md §4.5): 200 cross-origin pairs, 100 UK + 100 US. Each pair is two
+  // sightings of a business by different origins (signal / local / icp); `same` says whether they are
+  // one business. No random draws, so the other sets don't move.
+  const title = (s: string) =>
+    s
+      .toLowerCase()
+      .replace(/\b[a-z]/g, (m) => m.toUpperCase())
+      .replace(/ Ltd$/, " Limited");
+  const dupKeys = new Set(companies.slice(100).map((d) => `${d.name}|${d.postcode}`));
+  const clean = companies.slice(0, 100).filter((c) => !dupKeys.has(`${c.name}|${c.postcode}`));
+  const origin_pairs = [];
+  for (let i = 0; i < 100; i++) {
+    const c = clean[i % clean.length] as { entity_id: string; name: string; postcode: string };
+    const kind = ["number_vs_name", "domain", "place", "different"][i % 4] as string;
+    const d = `uk-pair-${i}.co.uk`;
+    if (kind === "number_vs_name")
+      origin_pairs.push({
+        id: `uk-${i}`,
+        market: "UK",
+        kind,
+        a: { origin: "signal", name: c.name, company_number: c.entity_id },
+        b: { origin: "local", name: title(c.name), postcode: c.postcode, domain: d },
+        same: true,
+      });
+    else if (kind === "domain")
+      origin_pairs.push({
+        id: `uk-${i}`,
+        market: "UK",
+        kind,
+        a: {
+          origin: "local",
+          name: `Pair ${i} Decorators`,
+          postcode: "ZZ1 1ZZ",
+          domain: d,
+          place_id: `cid:${7000 + i}`,
+        },
+        b: {
+          origin: "icp",
+          name: `Pair ${i} Decorating (Manchester)`,
+          domain: `www.${d.toUpperCase()}`,
+        },
+        same: true,
+      });
+    else if (kind === "place")
+      origin_pairs.push({
+        id: `uk-${i}`,
+        market: "UK",
+        kind,
+        a: {
+          origin: "local",
+          name: `Pair ${i} Landscapes`,
+          postcode: "ZZ2 2ZZ",
+          place_id: `cid:${8000 + i}`,
+        },
+        b: {
+          origin: "local",
+          name: `Pair ${i} Landscaping`,
+          postcode: "ZZ2 2ZZ",
+          place_id: `cid:${8000 + i}`,
+        },
+        same: true,
+      });
+    else
+      origin_pairs.push({
+        id: `uk-${i}`,
+        market: "UK",
+        kind,
+        a: { origin: "local", name: title(c.name), postcode: c.postcode, domain: `a-${d}` },
+        b: { origin: "icp", name: title(c.name), postcode: "ZZ9 1ZZ", domain: `b-${d}` },
+        same: false,
+      });
+  }
+  const US_CITIES = ["Tampa", "St. Petersburg", "Clearwater", "Brandon", "Largo"];
+  for (let i = 0; i < 100; i++) {
+    const trade = TRADES[i % TRADES.length] as string;
+    const city = US_CITIES[i % US_CITIES.length] as string;
+    const name = `${city} ${trade} Co`;
+    const d = `us-pair-${i}.com`;
+    const kind =
+      i < 35 ? "domain" : i < 60 ? "place" : i < 80 ? "different_domain" : "different_address";
+    const addr = (n: number) =>
+      `${100 + n} Main St, ${city}, FL 336${String(n % 100).padStart(2, "0")}`;
+    if (kind === "domain")
+      origin_pairs.push({
+        id: `us-${i}`,
+        market: "US",
+        kind,
+        a: {
+          origin: "local",
+          name: `${name} ${i}`,
+          address: addr(i),
+          domain: d,
+          place_id: `cid:${9000 + i}`,
+        },
+        b: {
+          origin: "icp",
+          name: `${name} ${i} LLC`,
+          domain: `www.${d}`,
+          place_id: `gpid:ChIJus${i}`,
+        },
+        same: true,
+      });
+    else if (kind === "place")
+      origin_pairs.push({
+        id: `us-${i}`,
+        market: "US",
+        kind,
+        a: { origin: "local", name: `${name} ${i}`, address: addr(i), place_id: `cid:${9000 + i}` },
+        b: {
+          origin: "local",
+          name: `${name} #${i}`,
+          address: addr(i),
+          place_id: `cid:${9000 + i}`,
+        },
+        same: true,
+      });
+    else
+      origin_pairs.push({
+        id: `us-${i}`,
+        market: "US",
+        kind,
+        a: {
+          origin: "local",
+          name,
+          address: addr(i),
+          ...(kind === "different_domain" ? { domain: `a-${d}` } : {}),
+        },
+        b: {
+          origin: "icp",
+          name,
+          address: addr(i + 50),
+          ...(kind === "different_domain" ? { domain: `b-${d}` } : {}),
+        },
+        same: false,
+      });
+  }
   write("resolve_entity", {
     _note: NOTE,
     version: 1,
-    thresholds: { auto_merge_precision_min: 0.99 },
+    thresholds: {
+      auto_merge_precision_min: 0.99,
+      origin_pair_precision_min: 0.99,
+      origin_pair_recall_min: 0.95,
+    },
     companies,
     queries,
+    origin_pairs,
   });
 }
 

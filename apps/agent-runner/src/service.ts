@@ -74,6 +74,7 @@ import {
   handleReplyNode,
   makeSuppressor,
   NODE_FAKE_HANDLERS,
+  noteCandidateIcp,
   opportunityHost,
   providerRepliesSince,
   touchStartFor,
@@ -890,6 +891,16 @@ export class AgentService {
       },
     );
     if (r.status !== "done" || r.output?.class !== "positive") return false;
+    // Outbound Phase 4 (icp ↔ local): a local business that replies positively but fits no ICP becomes
+    // a candidate ICP for the next research run. Rules only; no model call here.
+    const touch = await this.storage.touches.get(m.touch_id);
+    if (touch?.business_id)
+      await noteCandidateIcp(this.storage, {
+        business_id: touch.business_id,
+        reply_id: m.message_id,
+        at: m.received_at,
+        synthetic,
+      });
     const d = await draftOfferReply(this.storage, {
       message_id: m.message_id,
       from: m.from,

@@ -45,6 +45,7 @@ const TYPE: Record<string, string> = {
   promotion: "Promotion",
   outbound_plan: "Outbound plan",
   outbound_capacity: "Inboxes",
+  icp_research: "Offer research",
   outbound_overallocation: "Campaign full",
 };
 

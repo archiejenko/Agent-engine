@@ -556,3 +556,30 @@ h3,
   padding-left: 18px;
   overflow-wrap: anywhere;
 }
+
+/* ---- Offer research (outbound Phase 4) -------------------------------------------------------- */
+.research-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.research-form input {
+  width: 100%;
+  max-width: 100%;
+  min-height: 44px;
+  box-sizing: border-box;
+}
+.research-form .btn {
+  min-height: 44px;
+  align-self: flex-start;
+}
+.research-url,
+.research-row,
+.research-icp {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.research-icp {
+  margin: 8px 0;
+}

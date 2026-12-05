@@ -1,0 +1,60 @@
+{
+  "_note": "Outbound Phase 4 (PLAN-outbound.md §4): the three origins. icp_research and list_build run on Gemini (decision D3); every other step is deterministic. Expected costs are the plan's §10 estimates (assumed until Gate A measures them). The standing scrape list is Archie's: an entry here is their approval, changed only by a new config version.",
+  "version": 1,
+  "grounding_usd_per_query": 0.014,
+  "icp_research": {
+    "model": "gemini-4-carbon",
+    "max_calls_per_url": 5,
+    "call_window_days": 30,
+    "max_icps": 10,
+    "max_tokens": 8000,
+    "expected_cost_gbp_per_call": 0.25,
+    "page_max_chars": 200000
+  },
+  "list_build": {
+    "model": "gemini-3.8-flash",
+    "max_candidates": 25,
+    "max_tokens": 2000,
+    "expected_cost_gbp": 0.006
+  },
+  "local_lists": {
+    "hot_sector_window_days": 30,
+    "hot_sectors_top": 5,
+    "standing": []
+  },
+  "cross_feed": {
+    "send_queue_days": 7,
+    "incorporation_window_days": 30
+  },
+  "signal_priority_days": 30,
+  "boost": {
+    "standing": 3000000,
+    "icp": 2000000,
+    "hot_sector": 1000000
+  },
+  "campaign": {
+    "_note": "The ICP campaign compiler's defaults (deterministic, PLAN-outbound.md §4.2): who to write to by size band, a 3-step engine-owned sequence (never a Smartlead sequence), the stage cap and the kill and success lines. Placeholders until Archie edits them.",
+    "title_targets": {
+      "default": {
+        "primary": "Owner",
+        "backup": "Managing Director"
+      },
+      "micro": {
+        "primary": "Owner",
+        "backup": "Director"
+      },
+      "small": {
+        "primary": "Managing Director",
+        "backup": "Operations Manager"
+      },
+      "medium": {
+        "primary": "Marketing Manager",
+        "backup": "Operations Director"
+      }
+    },
+    "step_days": [0, 4, 10],
+    "cap": 200,
+    "kill_rule": "Zero positive replies after 200 sends, a spam complaint, or bounces over 3%.",
+    "success_line": "At least 2 positive replies and zero compliance breaches in the first 200 sends."
+  }
+}

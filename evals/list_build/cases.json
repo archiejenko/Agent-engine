@@ -1,0 +1,312 @@
+{
+  "_note": "Outbound Phase 4: known answers for list_build@1 on fake Gemini. The fake returns the listed candidates; the cases measure the deterministic resolution (one record per business across origins, duplicates collapsed, the 25 cap, malformed lists refused) and that nothing is allocated. SYNTHETIC.",
+  "version": 1,
+  "thresholds": {
+    "known_answers_min": 1,
+    "allocated_max": 0
+  },
+  "cases": [
+    {
+      "id": "uk-new-and-known",
+      "icp": {
+        "name": "Plumbers in Bolton",
+        "market": "UK",
+        "region": "Bolton",
+        "sic_codes": ["43220"],
+        "naics_codes": [],
+        "size_band": "micro",
+        "pain": "no website",
+        "buying_trigger": "busy season",
+        "evidence": ["x"],
+        "local": {
+          "maps_categories": ["Plumber"],
+          "cities": ["Bolton"]
+        }
+      },
+      "existing": [
+        {
+          "origin": "local",
+          "name": "Known Plumbing",
+          "postcode": "BL1 1AA",
+          "domain": "knownplumbing.co.uk",
+          "place_id": "cid:1001"
+        }
+      ],
+      "candidates": [
+        {
+          "name": "Known Plumbing Bolton",
+          "domain": "www.knownplumbing.co.uk",
+          "place_id": "ChIJk1"
+        },
+        {
+          "name": "Fresh Pipes",
+          "domain": "freshpipes.co.uk",
+          "place_id": "ChIJf2"
+        },
+        {
+          "name": "No Site Heating",
+          "domain": null,
+          "place_id": "ChIJn3"
+        }
+      ],
+      "expect": {
+        "resolved": 3,
+        "matched_existing": 1,
+        "created": 2,
+        "quarantined": 0
+      }
+    },
+    {
+      "id": "us-duplicates-collapse",
+      "icp": {
+        "name": "Roofers in Tampa Bay",
+        "market": "US",
+        "region": "Tampa",
+        "sic_codes": [],
+        "naics_codes": ["238160"],
+        "size_band": "micro",
+        "pain": "no website",
+        "buying_trigger": "busy season",
+        "evidence": ["x"],
+        "local": {
+          "maps_categories": ["Roofing contractor"],
+          "cities": ["Tampa"]
+        }
+      },
+      "existing": [],
+      "candidates": [
+        {
+          "name": "Sun Roofing",
+          "domain": "sunroofing.com",
+          "place_id": "ChIJs1"
+        },
+        {
+          "name": "Sun Roofing LLC",
+          "domain": "www.sunroofing.com",
+          "place_id": null
+        },
+        {
+          "name": "Bay Roofs",
+          "domain": null,
+          "place_id": "ChIJb2"
+        }
+      ],
+      "expect": {
+        "resolved": 2,
+        "matched_existing": 0,
+        "created": 2,
+        "quarantined": 0
+      }
+    },
+    {
+      "id": "cap-25",
+      "icp": {
+        "name": "Roofers in Tampa Bay",
+        "market": "US",
+        "region": "Tampa",
+        "sic_codes": [],
+        "naics_codes": ["238160"],
+        "size_band": "micro",
+        "pain": "no website",
+        "buying_trigger": "busy season",
+        "evidence": ["x"],
+        "local": {
+          "maps_categories": ["Roofing contractor"],
+          "cities": ["Tampa"]
+        }
+      },
+      "existing": [],
+      "candidates": [
+        {
+          "name": "Roofer 0",
+          "domain": "roofer0.com",
+          "place_id": null
+        },
+        {
+          "name": "Roofer 1",
+          "domain": "roofer1.com",
+          "place_id": null
+        },
+        {
+          "name": "Roofer 2",
+          "domain": "roofer2.com",
+          "place_id": null
+        },
+        {
+          "name": "Roofer 3",
+          "domain": "roofer3.com",
+          "place_id": null
+        },
+        {
+          "name": "Roofer 4",
+          "domain": "roofer4.com",
+          "place_id": null
+        },
+        {
+          "name": "Roofer 5",
+          "domain": "roofer5.com",
+          "place_id": null
+        },
+        {
+          "name": "Roofer 6",
+          "domain": "roofer6.com",
+          "place_id": null
+        },
+        {
+          "name": "Roofer 7",
+          "domain": "roofer7.com",
+          "place_id": null
+        },
+        {
+          "name": "Roofer 8",
+          "domain": "roofer8.com",
+          "place_id": null
+        },
+        {
+          "name": "Roofer 9",
+          "domain": "roofer9.com",
+          "place_id": null
+        },
+        {
+          "name": "Roofer 10",
+          "domain": "roofer10.com",
+          "place_id": null
+        },
+        {
+          "name": "Roofer 11",
+          "domain": "roofer11.com",
+          "place_id": null
+        },
+        {
+          "name": "Roofer 12",
+          "domain": "roofer12.com",
+          "place_id": null
+        },
+        {
+          "name": "Roofer 13",
+          "domain": "roofer13.com",
+          "place_id": null
+        },
+        {
+          "name": "Roofer 14",
+          "domain": "roofer14.com",
+          "place_id": null
+        },
+        {
+          "name": "Roofer 15",
+          "domain": "roofer15.com",
+          "place_id": null
+        },
+        {
+          "name": "Roofer 16",
+          "domain": "roofer16.com",
+          "place_id": null
+        },
+        {
+          "name": "Roofer 17",
+          "domain": "roofer17.com",
+          "place_id": null
+        },
+        {
+          "name": "Roofer 18",
+          "domain": "roofer18.com",
+          "place_id": null
+        },
+        {
+          "name": "Roofer 19",
+          "domain": "roofer19.com",
+          "place_id": null
+        },
+        {
+          "name": "Roofer 20",
+          "domain": "roofer20.com",
+          "place_id": null
+        },
+        {
+          "name": "Roofer 21",
+          "domain": "roofer21.com",
+          "place_id": null
+        },
+        {
+          "name": "Roofer 22",
+          "domain": "roofer22.com",
+          "place_id": null
+        },
+        {
+          "name": "Roofer 23",
+          "domain": "roofer23.com",
+          "place_id": null
+        },
+        {
+          "name": "Roofer 24",
+          "domain": "roofer24.com",
+          "place_id": null
+        },
+        {
+          "name": "Roofer 25",
+          "domain": "roofer25.com",
+          "place_id": null
+        },
+        {
+          "name": "Roofer 26",
+          "domain": "roofer26.com",
+          "place_id": null
+        },
+        {
+          "name": "Roofer 27",
+          "domain": "roofer27.com",
+          "place_id": null
+        },
+        {
+          "name": "Roofer 28",
+          "domain": "roofer28.com",
+          "place_id": null
+        },
+        {
+          "name": "Roofer 29",
+          "domain": "roofer29.com",
+          "place_id": null
+        }
+      ],
+      "expect": {
+        "resolved": 25,
+        "matched_existing": 0,
+        "created": 25,
+        "quarantined": 0
+      }
+    },
+    {
+      "id": "bad-entries-refused",
+      "icp": {
+        "name": "Plumbers in Bolton",
+        "market": "UK",
+        "region": "Bolton",
+        "sic_codes": ["43220"],
+        "naics_codes": [],
+        "size_band": "micro",
+        "pain": "no website",
+        "buying_trigger": "busy season",
+        "evidence": ["x"],
+        "local": {
+          "maps_categories": ["Plumber"],
+          "cities": ["Bolton"]
+        }
+      },
+      "existing": [],
+      "candidates": [
+        {
+          "name": "Good Plumbing",
+          "domain": "goodplumbing.co.uk"
+        },
+        {
+          "name": "",
+          "domain": "not a domain"
+        }
+      ],
+      "expect": {
+        "status": "failed",
+        "failure": "model_error"
+      }
+    }
+  ]
+}

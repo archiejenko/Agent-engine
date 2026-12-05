@@ -197,6 +197,69 @@ const allocationRow = (r: Record<string, unknown>): CampaignAllocation => ({
   synthetic: Number(r.synthetic) === 1,
 });
 
+/** One offer_research row (icp_research@1's record of a URL). */
+export interface OfferResearchRow {
+  offer_research_id: string;
+  url: string;
+  fetched_at: string | null;
+  summary: string | null;
+  proof: unknown[];
+  pricing: unknown[];
+  model: string | null;
+  calls: number;
+  cost_gbp: number;
+  status: "queued" | "running" | "done" | "failed";
+  run_id: string | null;
+  synthetic: boolean;
+  created_at: string;
+}
+const researchRow = (r: Record<string, unknown>): OfferResearchRow => ({
+  offer_research_id: r.offer_research_id as string,
+  url: r.url as string,
+  fetched_at: (r.fetched_at as string | null) ?? null,
+  summary: (r.summary as string | null) ?? null,
+  proof: JSON.parse((r.proof as string) || "[]"),
+  pricing: JSON.parse((r.pricing as string) || "[]"),
+  model: (r.model as string | null) ?? null,
+  calls: Number(r.calls),
+  cost_gbp: Number(r.cost_gbp),
+  status: r.status as OfferResearchRow["status"],
+  run_id: (r.run_id as string | null) ?? null,
+  synthetic: Number(r.synthetic) === 1,
+  created_at: r.created_at as string,
+});
+
+/** An ICP as stored: a `segments` row labelled hypothesis, linked to its research. */
+export interface IcpSegmentRow {
+  segment_id: string;
+  market: Market;
+  region: string | null;
+  industry_code: string | null;
+  size_band: string | null;
+  filters: Record<string, unknown>;
+  est_population: number | null;
+  population_source: string | null;
+  offer_research_id: string | null;
+  label: string | null;
+  as_of: string;
+  synthetic: boolean;
+}
+
+export interface CandidateIcpRow {
+  candidate_id: string;
+  business_id: string;
+  reply_id: string | null;
+  maps_category: string | null;
+  sic_codes: string[];
+  naics_codes: string[];
+  market: Market;
+  region: string | null;
+  status: "open" | "used" | "dismissed";
+  offer_research_id: string | null;
+  synthetic: boolean;
+  created_at: string;
+}
+
 /** IN-lists stay well under SQLite's and D1's bound-parameter limits. */
 function chunks<T>(xs: T[], n = 90): T[][] {
   const out: T[][] = [];
@@ -207,6 +270,248 @@ function chunks<T>(xs: T[], n = 90): T[][] {
 export function outboundStorage(db: SqlDriver) {
   const now = () => new Date().toISOString();
   return {
+    /** icp_research@1's records, one per URL researched (PLAN-outbound.md §4.2). */
+    offerResearch: {
+      create: async (r: {
+        offer_research_id: string;
+        url: string;
+        run_id: string | null;
+        synthetic: boolean;
+      }): Promise<void> => {
+        await db.run(
+          `INSERT INTO offer_research (offer_research_id, url, status, run_id, synthetic, created_at)
+           VALUES (?, ?, 'queued', ?, ?, ?) ON CONFLICT (offer_research_id) DO NOTHING`,
+          [r.offer_research_id, r.url, r.run_id, b(r.synthetic), now()],
+        );
+      },
+      /** Adds one model call (its real cost) before the answer is read: a crash still counts it. */
+      addCall: async (id: string, costGbp: number, model: string): Promise<void> => {
+        await db.run(
+          `UPDATE offer_research SET calls = calls + 1, cost_gbp = cost_gbp + ?, model = ?, status = 'running'
+           WHERE offer_research_id = ?`,
+          [costGbp, model, id],
+        );
+      },
+      finish: async (
+        id: string,
+        r: {
+          status: "done" | "failed";
+          fetched_at: string | null;
+          summary: string | null;
+          proof: unknown[];
+          pricing: unknown[];
+        },
+      ): Promise<void> => {
+        await db.run(
+          `UPDATE offer_research SET status = ?, fetched_at = ?, summary = ?, proof = ?, pricing = ?
+           WHERE offer_research_id = ?`,
+          [r.status, r.fetched_at, r.summary, j(r.proof), j(r.pricing), id],
+        );
+      },
+      get: async (id: string): Promise<OfferResearchRow | null> => {
+        const [r] = await db.all<Record<string, unknown>>(
+          "SELECT * FROM offer_research WHERE offer_research_id = ?",
+          [id],
+        );
+        return r ? researchRow(r) : null;
+      },
+      list: async (limit = 20): Promise<OfferResearchRow[]> =>
+        (
+          await db.all<Record<string, unknown>>(
+            "SELECT * FROM offer_research ORDER BY created_at DESC, rowid DESC LIMIT ?",
+            [limit],
+          )
+        ).map(researchRow),
+      /** Research Archie approved that hasn't run yet (oldest first). */
+      queued: async (limit = 5): Promise<OfferResearchRow[]> =>
+        (
+          await db.all<Record<string, unknown>>(
+            "SELECT * FROM offer_research WHERE status = 'queued' ORDER BY created_at, rowid LIMIT ?",
+            [limit],
+          )
+        ).map(researchRow),
+      /** Model calls already spent on this URL since `since` (the ≤ 5 per URL rule). */
+      callsForUrl: async (url: string, since: string): Promise<number> => {
+        const [r] = await db.all<{ n: number | null }>(
+          "SELECT SUM(calls) AS n FROM offer_research WHERE url = ? AND created_at >= ?",
+          [url, since],
+        );
+        return Number(r?.n ?? 0);
+      },
+    },
+    /** ICPs: segments labelled hypothesis, linked to their research. */
+    icps: {
+      put: async (x: IcpSegmentRow): Promise<void> => {
+        await db.run(
+          `INSERT INTO segments (segment_id, market, region, industry_code, size_band, filters, est_population,
+             population_source, as_of, synthetic, offer_research_id, label)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT (segment_id) DO UPDATE SET filters = excluded.filters, est_population = excluded.est_population,
+             population_source = excluded.population_source, as_of = excluded.as_of`,
+          [
+            x.segment_id,
+            x.market,
+            x.region,
+            x.industry_code,
+            x.size_band,
+            j(x.filters),
+            x.est_population,
+            x.population_source,
+            x.as_of,
+            b(x.synthetic),
+            x.offer_research_id,
+            x.label,
+          ],
+        );
+      },
+      /** Every ICP (optionally one research's), oldest first. */
+      list: async (o: { offer_research_id?: string } = {}): Promise<IcpSegmentRow[]> =>
+        (
+          await db.all<Record<string, unknown>>(
+            o.offer_research_id
+              ? "SELECT * FROM segments WHERE offer_research_id = ? ORDER BY segment_id"
+              : "SELECT * FROM segments WHERE offer_research_id IS NOT NULL ORDER BY segment_id",
+            o.offer_research_id ? [o.offer_research_id] : [],
+          )
+        ).map((r) => ({
+          segment_id: r.segment_id as string,
+          market: r.market as Market,
+          region: (r.region as string | null) ?? null,
+          industry_code: (r.industry_code as string | null) ?? null,
+          size_band: (r.size_band as string | null) ?? null,
+          filters: JSON.parse((r.filters as string) || "{}"),
+          est_population: r.est_population === null ? null : Number(r.est_population),
+          population_source: (r.population_source as string | null) ?? null,
+          offer_research_id: (r.offer_research_id as string | null) ?? null,
+          label: (r.label as string | null) ?? null,
+          as_of: r.as_of as string,
+          synthetic: Number(r.synthetic) === 1,
+        })),
+    },
+    /** A local business that replied positively and matched no ICP (no model call at reply time). */
+    candidateIcps: {
+      add: async (c: Omit<CandidateIcpRow, "status" | "offer_research_id">): Promise<boolean> =>
+        (
+          await db.run(
+            `INSERT INTO candidate_icps (candidate_id, business_id, reply_id, maps_category, sic_codes, naics_codes,
+               market, region, status, synthetic, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?) ON CONFLICT DO NOTHING`,
+            [
+              c.candidate_id,
+              c.business_id,
+              c.reply_id,
+              c.maps_category,
+              j(c.sic_codes),
+              j(c.naics_codes),
+              c.market,
+              c.region,
+              b(c.synthetic),
+              c.created_at,
+            ],
+          )
+        ).changes > 0,
+      open: async (): Promise<CandidateIcpRow[]> =>
+        (
+          await db.all<Record<string, unknown>>(
+            "SELECT * FROM candidate_icps WHERE status = 'open' ORDER BY created_at, candidate_id",
+          )
+        ).map((r) => ({
+          candidate_id: r.candidate_id as string,
+          business_id: r.business_id as string,
+          reply_id: (r.reply_id as string | null) ?? null,
+          maps_category: (r.maps_category as string | null) ?? null,
+          sic_codes: JSON.parse((r.sic_codes as string) || "[]"),
+          naics_codes: JSON.parse((r.naics_codes as string) || "[]"),
+          market: r.market as Market,
+          region: (r.region as string | null) ?? null,
+          status: r.status as CandidateIcpRow["status"],
+          offer_research_id: (r.offer_research_id as string | null) ?? null,
+          synthetic: Number(r.synthetic) === 1,
+          created_at: r.created_at as string,
+        })),
+      markUsed: async (ids: string[], offerResearchId: string): Promise<void> => {
+        for (const part of chunks(ids))
+          await db.run(
+            `UPDATE candidate_icps SET status = 'used', offer_research_id = ?
+             WHERE candidate_id IN (${part.map(() => "?").join(",")})`,
+            [offerResearchId, ...part],
+          );
+      },
+    },
+    /** Signal reads the origins need (facts store only). */
+    originSignals: {
+      /** The newest signal for a business since `since` (signal priority, §4.4). */
+      latestFor: async (
+        businessId: string,
+        since: string,
+      ): Promise<{ signal_key: string; definition_id: string; observed_at: string } | null> => {
+        const [r] = await db.all<{
+          signal_key: string;
+          definition_id: string;
+          observed_at: string;
+        }>(
+          `SELECT signal_key, definition_id, observed_at FROM signals
+           WHERE business_id = ? AND observed_at >= ? AND kind = 'engine'
+           ORDER BY observed_at DESC, signal_key LIMIT 1`,
+          [businessId, since],
+        );
+        return r ?? null;
+      },
+      /** Signal counts per industry (SIC) since `since`: the hot sectors. */
+      /**
+       * The SIC codes with the most engine signals since `since` (UK: each signal's company's first SIC
+       * code). US businesses carry no registry code per business yet, so the US list is empty.
+       */
+      hotIndustries: async (
+        market: Market,
+        since: string,
+      ): Promise<{ industry_code: string; n: number }[]> =>
+        market !== "UK"
+          ? []
+          : (
+              await db.all<{ industry_code: string; n: number }>(
+                `SELECT json_extract(e.sic_codes, '$[0]') AS industry_code, COUNT(*) AS n FROM signals s
+                 JOIN entities e ON e.entity_id = substr(s.business_id, 7)
+                 WHERE s.business_id LIKE 'gb-ch:%' AND s.kind = 'engine' AND s.market = 'UK'
+                   AND s.observed_at >= ? AND json_extract(e.sic_codes, '$[0]') IS NOT NULL
+                 GROUP BY 1 ORDER BY n DESC, 1`,
+                [since],
+              )
+            ).map((r) => ({ industry_code: String(r.industry_code), n: Number(r.n) })),
+      /** UK companies incorporated on or after `since` (YYYY-MM-DD): their LAD and SIC codes. */
+      incorporationsSince: async (
+        since: string,
+      ): Promise<{ lad_code: string; sic_codes: string[]; incorporation_date: string }[]> =>
+        (
+          await db.all<{ lad_code: string; sic_codes: string; incorporation_date: string }>(
+            `SELECT lad_code, sic_codes, incorporation_date FROM entities
+             WHERE incorporation_date >= ? AND lad_code IS NOT NULL AND company_status = 'active'`,
+            [since],
+          )
+        ).map((r) => ({
+          lad_code: r.lad_code,
+          sic_codes: JSON.parse(r.sic_codes || "[]"),
+          incorporation_date: r.incorporation_date,
+        })),
+      /** Businesses with an engine signal (not a Maps re-map delta) that have no `signal` origin row yet. */
+      withoutSignalOrigin: async (
+        limit = 500,
+      ): Promise<{ business_id: string; observed_at: string; synthetic: boolean }[]> =>
+        (
+          await db.all<{ business_id: string; at: string; syn: number }>(
+            `SELECT s.business_id AS business_id, MIN(s.observed_at) AS at, MAX(s.synthetic) AS syn FROM signals s
+             WHERE s.kind = 'engine' AND s.business_id IS NOT NULL AND s.source_id <> 'treg_local_business'
+               AND NOT EXISTS (SELECT 1 FROM business_origins o
+                               WHERE o.business_id = s.business_id AND o.origin = 'signal')
+             GROUP BY s.business_id ORDER BY s.business_id LIMIT ?`,
+            [limit],
+          )
+        ).map((r) => ({
+          business_id: r.business_id,
+          observed_at: r.at,
+          synthetic: Number(r.syn) === 1,
+        })),
+    },
     cells: {
       /** Create or refresh cells from config. Counts, densities and runs are kept. */
       define: async (defs: CellDefinition[]): Promise<void> => {
@@ -466,6 +771,17 @@ export function outboundStorage(db: SqlDriver) {
             [businessId],
           )
         ).map(allocationRow),
+      /** Allocations in these states, updated since `since` (the send queue, PLAN-outbound.md §4.4). */
+      inStates: async (states: string[], since: string): Promise<CampaignAllocation[]> =>
+        states.length
+          ? (
+              await db.all<Record<string, unknown>>(
+                `SELECT * FROM campaign_allocations WHERE state IN (${states.map(() => "?").join(",")})
+                 AND updated_at >= ? ORDER BY updated_at, business_id`,
+                [...states, since],
+              )
+            ).map(allocationRow)
+          : [],
       forOpportunity: async (opportunityId: string): Promise<CampaignAllocation[]> =>
         (
           await db.all<Record<string, unknown>>(

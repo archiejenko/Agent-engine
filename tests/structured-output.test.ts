@@ -6,6 +6,8 @@ import {
   ADJUDICATE_PROMPT,
   BRIEF_PROMPT,
   EXTRACT_PROMPT,
+  ICP_PROMPT,
+  LIST_PROMPT,
   REPLY_PROMPT,
   VERIFY_PROMPT,
 } from "@ae/nodes";
@@ -29,6 +31,9 @@ const SENT_SCHEMAS: Record<string, unknown> = {
   "REPLY_PROMPT.schema": REPLY_PROMPT.schema,
   "ADJUDICATE_PROMPT.schema": ADJUDICATE_PROMPT.schema,
   "EXTRACT_PROMPT.schema": EXTRACT_PROMPT.schema,
+  // Outbound Phase 4 (sent to Gemini; held to the same limits so either provider accepts them)
+  "ICP_PROMPT.schema": ICP_PROMPT.schema,
+  "LIST_PROMPT.schema": LIST_PROMPT.schema,
 };
 
 const ROOT = join(import.meta.dirname, "..");

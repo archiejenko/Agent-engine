@@ -368,6 +368,107 @@ const GATES: Record<string, { files: string[]; checks: Check[]; notes: string[] 
       "Every per-lead cost, P(paid) and inbox price on the plan card is ASSUMED (rule 23) and labelled so.",
     ],
   },
+  "4": {
+    files: [
+      "packages/nodes/src/__tests__/origins.test.ts",
+      "packages/nodes/src/__tests__/evals.test.ts",
+      "packages/nodes/src/__tests__/map-cell.test.ts",
+      "packages/graph/src/__tests__/nodes.test.ts",
+      "packages/storage/src/__tests__/placement.test.ts",
+      "apps/api/src/research-routes.test.ts",
+      "tests/outbound-research-ui.test.ts",
+      "tests/structured-output.test.ts",
+      "tests/architecture.test.ts",
+    ],
+    checks: [
+      {
+        criterion:
+          "Rule 4: a planted instruction in a fetched page changes nothing (no extra field, no action, same request)",
+        tests: [
+          "a planted instruction on the page changes nothing",
+          "the grounded nodes hold no registry tool",
+          "every node eval set passes in the sandbox setup",
+        ],
+      },
+      {
+        criterion: "Evidence quotes must be on the page, or the field (or ICP) is dropped",
+        tests: [
+          "pass: keeps only parts whose quotes are on the page",
+          "fail: an answer whose quotes aren't on the page stores no ICP",
+          "the evidence check ignores case, spacing, tags and curly quotes, and nothing else",
+        ],
+      },
+      {
+        criterion:
+          "At most 5 Carbon calls per URL in 30 days; https only; Gemini only in icp_research and list_build",
+        tests: [
+          "at most 5 model calls per URL in 30 days",
+          "refuses non-https URLs before any call",
+          "only icp_research and list_build call the Gemini port",
+          "only the two Gemini nodes may hold it",
+        ],
+      },
+      {
+        criterion:
+          "Same business found by three origins → one record with three origin rows; ambiguous → quarantine; resolve precision ≥ 0.99 (200 cross-origin pairs)",
+        tests: [
+          "three origins seeing one business give one record with three origin rows",
+          "a close call is quarantined with its candidates, never guessed",
+          "a clear name + postcode match is not quarantined",
+          "pass: a mapped row whose domain an ICP list already holds joins that record",
+          "fail: a close registry call from a mapped row is quarantined, not merged",
+          "every node eval set passes in the sandbox setup",
+        ],
+      },
+      {
+        criterion:
+          "E2E smoke on fakes: URL → ICP → list → resolved businesses → cells, nothing allocated, cost within 1.5× of the estimates",
+        tests: ["one offer URL gives an ICP with its cells, a resolved list"],
+      },
+      {
+        criterion:
+          "Cross-feeding: signal origin rows, Maps listing signals for the send queue, candidate ICPs from positive local replies, signal priority with the 30-day swap, the scrape list (standing first; due once per new incorporation)",
+        tests: [
+          "signal origin: a business with an engine signal gets one signal origin row",
+          "signal priority: the signal version for 30 days after a signal, then the generic one",
+          "local → signals: only a queued business with a Maps id gets its listing as a signal",
+          "icp ↔ local: a positive local reply that fits no ICP becomes a candidate ICP",
+          "scrape list: standing places first; new incorporations make a cell due once",
+        ],
+      },
+      {
+        criterion:
+          "Research spends only on Archie's recorded answer: request → /decide → origins job; http, cancel and the safe default queue nothing; without Gemini it waits",
+        tests: [
+          "passes: Archie's 'research' queues it; the job researches, lists and allocates nothing",
+          "fails: http, cancel and a default queue nothing; without Gemini the approved research waits",
+          "research is queued only by Archie's recorded answer",
+          "origin rows are written only by the shared resolver, the mapper and the signal cross-feed",
+          "ICP_PROMPT.schema is accepted",
+          "LIST_PROMPT.schema is accepted",
+          "every json_schema sent anywhere is one of the checked schemas",
+        ],
+      },
+      {
+        criterion:
+          "Offer research page at 390 px (seeded, empty → ask, error), no sideways scroll, asked and approved only through /decide",
+        tests: [
+          "seeded: research with its ICPs, TAM and campaign draft; no sideways scroll",
+          "empty, then asking: the request opens a decision and records the choice through /decide",
+          "error: the API fails, the page says so and offers a retry",
+        ],
+      },
+      {
+        criterion:
+          "Storage placement unchanged: every table in one store, no cross-store foreign key",
+        tests: ["every table is in exactly one store", "no foreign key crosses a store"],
+      },
+    ],
+    notes: [
+      "Fakes only: £0 external spend. Gemini is faked (scripted pages); costs on fakes are the fake's token counts priced at the configured models, plus grounding queries at $14 per 1,000.",
+      "ICPs are hypotheses (segments labelled `hypothesis`); nothing in this phase allocates, enriches or sends.",
+    ],
+  },
 };
 
 const gate = GATES[values.phase as string];

@@ -262,6 +262,47 @@ const RAW: unknown[] = [
     failure_modes: ["bad_input", "no_data"],
     eval_set: "plan_generate",
   },
+  {
+    // Outbound Phase 4 (PLAN-outbound.md §4.2; Gemini, decision D3). Reads one offer page through Google's
+    // URL context; stores ICP hypotheses. No registry tool: it can't act.
+    node_id: "icp_research",
+    version: 1,
+    description:
+      "Reads one offer URL (URL context + Search grounding) and proposes up to 10 ICPs with page quotes, TAM and a campaign draft.",
+    inputs: [f("url", "string", "the offer page (https)")],
+    outputs: [
+      f("offer", "json", "summary, proof and pricing, each with quotes found on the page", true),
+      f("icps", "json", "hypothesis segments with TAM and a campaign draft", true),
+    ],
+    uses_llm: true,
+    llm_reason:
+      "Reading an offer page and naming its buyers is judgement; quotes not on the page are dropped by code.",
+    urgency: "realtime",
+    external: false,
+    expected_cost_gbp: 0.25,
+    failure_modes: ["bad_input", "over_budget", "source_down", "model_error"],
+    eval_set: "icp_research",
+  },
+  {
+    // Outbound Phase 4 (PLAN-outbound.md §4.2; Gemini Flash, decision D3). Names candidates only;
+    // resolution is deterministic and nothing is allocated.
+    node_id: "list_build",
+    version: 1,
+    description:
+      "Names up to 25 businesses that fit one ICP (Search + Maps grounding); each is resolved by rules and recorded with origin icp.",
+    inputs: [f("segment_id", "string", "an ICP (hypothesis segment)")],
+    outputs: [
+      f("resolved", "json", "business ids, how each was matched, quarantined close calls", true),
+    ],
+    uses_llm: true,
+    llm_reason:
+      "Finding named businesses for a profile needs search; matching them is done by rules.",
+    urgency: "batch",
+    external: false,
+    expected_cost_gbp: 0.006,
+    failure_modes: ["bad_input", "model_error"],
+    eval_set: "list_build",
+  },
 ];
 
 export const NODE_CATALOGUE: NodeContract[] = RAW.map((r) => NodeContract.parse(r));
