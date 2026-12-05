@@ -1,0 +1,9 @@
+{
+  "_note": "Shaped from the provider's documented examples (read 2026-12-05), NOT recorded from a live call: no live call is made before Phase 8. Values are made up. The exact error status names weren't in the pages read; any non-success status is a refusal.",
+  "status": 200,
+  "body": {
+    "status": "auth_failure",
+    "message": "Invalid API key 'PLANTED_KEY_VALUE_123'",
+    "execution_time": 10
+  }
+}

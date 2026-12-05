@@ -1,0 +1,34 @@
+{
+  "_note": "Shaped from the provider's documented examples (read 2026-12-05), NOT recorded from a live call: no live call is made before Phase 8. Values are made up. {output, raw, _treg}: the treg_people_email parser keeps output.email, _treg.domain_match and the serving provider; raw is dropped.",
+  "status": 200,
+  "headers": {
+    "X-Treg-Cost-Micro": "950",
+    "X-Treg-Call-Id": "call_fixture_people_1",
+    "X-Treg-Served-By": "tomba"
+  },
+  "body": {
+    "output": {
+      "email": "jane.doe@example-plumbing.co.uk",
+      "first_name": "Jane",
+      "last_name": "Doe",
+      "full_name": "Jane Doe",
+      "linkedin_url": null
+    },
+    "raw": {
+      "data": {
+        "email": "jane.doe@example-plumbing.co.uk",
+        "score": 91,
+        "sources": [
+          {
+            "uri": "https://example-plumbing.co.uk/about"
+          }
+        ],
+        "phone": "+44 7700 900000"
+      }
+    },
+    "_treg": {
+      "served_by": "tomba",
+      "domain_match": true
+    }
+  }
+}

@@ -25,6 +25,13 @@ export interface ModelRequest {
   json_schema?: Record<string, unknown>;
   max_tokens: number;
   /**
+   * Gemini only (decision D3, outbound overhaul): grounding tools Google runs for this call. URL context
+   * reads the URLs named in `user` (at most 20); Search and Maps run Google queries (5,000 a month free,
+   * then billed per query). Every grounded page is untrusted input to the model, and its answer is a
+   * typed object checked by code. The Claude adapter refuses a request that sets this.
+   */
+  grounding?: ("url_context" | "google_search" | "google_maps")[];
+  /**
    * v4 Phase 3: `batch` work goes through the Batch API (50% off, results within 24 hours) via the
    * model-jobs queue; `realtime` (the default) is a direct call. Only urgent work (replies) is realtime.
    */
@@ -66,6 +73,8 @@ export interface ModelResult {
     /** Prompt caching: tokens read from / written to the cache (billed at their own rates). */
     cache_read_input_tokens?: number;
     cache_creation_input_tokens?: number;
+    /** Gemini grounding: search queries the model listed (Google may bill more than it lists). */
+    grounding_queries?: number;
   };
   stop_reason: "end_turn" | "max_tokens" | "refusal" | "other";
 }

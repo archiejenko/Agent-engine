@@ -111,9 +111,14 @@ describe("placement (data layer plan, step 2)", () => {
       ).map((r) => r.name);
     expect(await triggers(s.facts)).toEqual(["claims_no_delete", "claims_no_update"]);
     expect(await triggers(s.core)).toEqual(
-      ["cost_events", "idea_thread", "opportunity_sales", "pool_events", "revenue_events"].flatMap(
-        (t) => [`${t}_no_delete`, `${t}_no_update`],
-      ),
+      [
+        "allocation_events",
+        "cost_events",
+        "idea_thread",
+        "opportunity_sales",
+        "pool_events",
+        "revenue_events",
+      ].flatMap((t) => [`${t}_no_delete`, `${t}_no_update`]),
     );
     // Word for word the triggers the single database had (their behaviour is tested in the storage
     // suite on SQLite and D1, now running on the split stores).
@@ -129,7 +134,11 @@ describe("placement (data layer plan, step 2)", () => {
     expect(
       [...(await sqlOf(s.core)), ...(await sqlOf(s.facts))]
         // Added after the split (0037): the sales ledger's own append-only triggers.
-        .filter((t) => !t.name.startsWith("opportunity_sales_"))
+        // Added by the outbound overhaul (0042): the lead-burn ledger's event log.
+        .filter(
+          (t) =>
+            !t.name.startsWith("opportunity_sales_") && !t.name.startsWith("allocation_events_"),
+        )
         .sort((a, b) => a.name.localeCompare(b.name)),
     ).toEqual(await sqlOf(single));
   });
@@ -182,6 +191,14 @@ describe("data layer migrations run up, down and up again", () => {
     ["facts", "0005_v4_lanes.sql"],
     ["core", "0033_v4_lanes.sql"],
     ["core", "0034_v4_breakers.sql"],
+    // outbound overhaul Phase 1
+    ["core", "0040_outbound_offers.sql"],
+    ["core", "0041_outbound_cells.sql"],
+    ["core", "0042_outbound_allocations.sql"],
+    ["core", "0043_outbound_touches.sql"],
+    ["core", "0044_outbound_customers.sql"],
+    ["facts", "0007_outbound_facts.sql"],
+    ["telemetry", "0006_outbound_audit.sql"],
   ] as const)("%s %s", async (store, n) => {
     const all = loadMigrations(migrationsDirFor(store)).filter((m) => m.name <= n);
     const before = sqliteDriver(":memory:");

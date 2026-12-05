@@ -93,6 +93,10 @@ Three layers, in dependency order:
 - **Paused after Phase 5 (Archie, 2026-12-04).** Build no new phases. Work only on what the live cutover
   needs (`docs/live-cutover.md` Stages 6/6b and the offer-page hostname), so the first 50 real sends can go
   out as soon as inbox warm-up finishes.
+- **Outbound overhaul (approved 2026-12-05, plan: `PLAN-outbound.md`) lifts the pause for itself only.**
+  Phases 1–7 run on fakes in order (`docs/gates/outbound-phase-N.md`); stop before Phase 8 (real
+  spend) and Phase 9 (real sends). `origin` (icp | signal | local) is never `lane`. No lead is touched
+  outside an approved campaign allocation.
 - **`lead_scores`** is Phase 2's per-company scored leads (renamed from `opportunities`); the
   `opportunities` table is the portfolio. Frozen revenue paths stay frozen; they come back only as
   opportunity configs Archie signs.
@@ -107,6 +111,9 @@ Three layers, in dependency order:
 - `apps/agent-runner` (Node) is for **local development** and runs the same functions against SQLite with
   fakes. Bulk Companies House / accounts imports stay Node scripts run by hand. The Claude Agent SDK
   isn't used: playbooks call the Claude API directly through the `ModelClient` port.
+  **Gemini** (decision D3, 2026-12-05) is a second provider behind the same `ModelClient` port, for
+  `icp_research` and `list_build` only (Google grounding tools, Batch API); Claude stays for brief,
+  write, verify and reply.
 - Storage behind the `Storage` interface (`packages/storage`). Adapters: SQLite (better-sqlite3, local files `data/dev.sqlite` + `-facts`, `-telemetry`, `-runtime`) and Cloudflare D1. **Three D1 databases** (data layer plan, 2026-11-26): `agent-engine` (core), `agent-engine-facts`, `agent-engine-telemetry`; `packages/storage/src/placement.ts` maps every table to one, and no query, batch or foreign key may cross (tests enforce this). Graph run state lives in one `RunState` Durable Object per run. **Plain SQL migrations** in `packages/storage/migrations/{core,facts,telemetry}/`, no ORM. **No code outside `packages/storage` may import `better-sqlite3` or use D1 directly** (a test enforces this).
 - Locally the API runs on Node (`apps/api/src/node.ts`) against the SQLite file; on Cloudflare the same Hono app runs as a Worker (`apps/api/src/worker.ts`) against D1. The dashboard is served from Workers static assets, behind Cloudflare Access, and the Worker also validates the Access JWT (fail closed).
 - Brain: `brain/` Markdown notes with YAML front matter, Obsidian-compatible.

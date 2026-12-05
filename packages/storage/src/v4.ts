@@ -1,6 +1,7 @@
 import type {
   AuditEntry,
   Business,
+  BusinessOrigin,
   Channel,
   ExternalId,
   Market,
@@ -71,6 +72,7 @@ const sourceRow = (r: Record<string, unknown>): SourceRow => ({
   connected_for: (r.connected_for as string | null) ?? null,
   terms_url: (r.terms_url as string | null) ?? null,
   terms_checked_at: (r.terms_checked_at as string | null) ?? null,
+  retain_days: (r.retain_days as number | null) ?? null,
   used_by: parse<string[]>(r.used_by, []),
   config_hash: r.config_hash as string,
   updated_at: r.updated_at as string,
@@ -140,6 +142,44 @@ export function v4Storage(db: SqlDriver, bodies: Bodies) {
   const now = () => new Date().toISOString();
   return {
     vault: {
+      /**
+       * Outbound overhaul: which origins (icp | signal | local) found each business. One row per
+       * origin; the first sighting is kept (a later find by the same origin changes nothing).
+       */
+      origins: {
+        addMany: async (rows: BusinessOrigin[]): Promise<void> => {
+          if (!rows.length) return;
+          await db.batch(
+            rows.map((x) =>
+              insert(
+                "business_origins",
+                {
+                  business_id: x.business_id,
+                  origin: x.origin,
+                  source_id: x.source_id,
+                  first_seen_at: x.first_seen_at,
+                  run_id: x.run_id,
+                  synthetic: b(x.synthetic),
+                },
+                "ON CONFLICT (business_id, origin) DO NOTHING",
+              ),
+            ),
+          );
+        },
+        forBusiness: async (id: string): Promise<BusinessOrigin[]> =>
+          (
+            await db.all("SELECT * FROM business_origins WHERE business_id = ? ORDER BY origin", [
+              id,
+            ])
+          ).map((r) => ({
+            business_id: r.business_id as string,
+            origin: r.origin as BusinessOrigin["origin"],
+            source_id: r.source_id as string,
+            first_seen_at: r.first_seen_at as string,
+            run_id: (r.run_id as string | null) ?? null,
+            synthetic: Number(r.synthetic) === 1,
+          })),
+      },
       businesses: {
         /** Insert or refresh many at once (one batch). Merges and the creation time are kept. */
         putMany: async (rows: Business[]): Promise<void> => {
@@ -351,6 +391,7 @@ export function v4Storage(db: SqlDriver, bodies: Bodies) {
                   connected_for: d.connected_by_default ? "in use before v4" : null,
                   terms_url: d.terms_url,
                   terms_checked_at: d.terms_checked_at,
+                  retain_days: d.retain_days ?? null,
                   config_hash: d.config_hash,
                   updated_at: at,
                 },
@@ -360,6 +401,7 @@ export function v4Storage(db: SqlDriver, bodies: Bodies) {
                    freshness_target_h = excluded.freshness_target_h,
                    reliability = COALESCE(sources.reliability, excluded.reliability),
                    terms_url = excluded.terms_url, terms_checked_at = excluded.terms_checked_at,
+                   retain_days = excluded.retain_days,
                    config_hash = excluded.config_hash, updated_at = excluded.updated_at`,
               ),
             ),

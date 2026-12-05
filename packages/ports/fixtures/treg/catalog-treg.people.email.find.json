@@ -1,0 +1,41 @@
+{
+  "_note": "treg public catalog entry for treg.people.email.find (GET https://treg.to/catalog/endpoints/treg.people.email.find), read 2026-12-05. Only `input` is kept: it is what the pin hashes.",
+  "id": "treg.people.email.find",
+  "input": {
+    "bodyType": "json",
+    "body": {
+      "domain": {
+        "type": "string",
+        "required": false,
+        "note": "identity"
+      },
+      "full_name": {
+        "type": "string",
+        "required": false,
+        "note": "identity"
+      },
+      "first_name": {
+        "type": "string",
+        "required": false,
+        "note": "identity"
+      },
+      "last_name": {
+        "type": "string",
+        "required": false,
+        "note": "identity"
+      },
+      "linkedin_url": {
+        "type": "string",
+        "format": "url",
+        "required": false,
+        "note": "identity"
+      },
+      "linkedin_handle": {
+        "type": "string",
+        "required": false,
+        "note": "identity"
+      }
+    },
+    "note": "Send what you know; treg sends each provider only the fields it accepts ({domain, full_name} | {domain, first_name, last_name} | {linkedin_url} | {linkedin_handle}) and fills first_name, full_name, last_name, linkedin_handle, linkedin_url from the rest. Omit a field you don't have: a url field holding something else, such as N/A, is refused (422 invalid_identity). On a miss it tries the next provider, cheapest first. Options are X-Treg-Route-* headers, never body fields. The answer is {output, raw, _treg}; X-Treg-Served-By names the provider. When you sent a domain, _treg.domain_match says whether the hit's mailbox domain matches it; X-Treg-Route-Domain-Match: strict keeps looking past an off-domain hit, each attempt at its own price. X-Treg-Route-Verify: true also checks a hit with treg.people.email.verify, at that call's own price, in _treg.verification. X-Treg-Route-Ad-Hashes: true adds the hit's email as LinkedIn, Meta and Google audience-upload hashes in _treg.ad_hashes, at no extra charge. X-Treg-Route-Confirm: true counts a hit only once a second provider returns the same email, each attempt at its own price, in _treg.confirmation."
+  }
+}

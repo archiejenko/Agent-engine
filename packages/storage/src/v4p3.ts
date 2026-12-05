@@ -189,6 +189,13 @@ export function v4p3Storage(db: SqlDriver) {
             opportunityId,
           ])
         ).map(toTouch),
+      /** Every touch to one business (the CRM's history; callers strip holdout fields, rule 22). */
+      forBusiness: async (businessId: string) =>
+        (
+          await db.all("SELECT * FROM touches WHERE business_id = ? ORDER BY created_at", [
+            businessId,
+          ])
+        ).map(toTouch),
     },
 
     modelJobs: {

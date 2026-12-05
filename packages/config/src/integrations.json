@@ -54,7 +54,9 @@
           },
           "response": "exa_search_text",
           "_args_note": "At most 10 results: Exa includes page contents for the first 10 in the search price, so a call costs one search. A query containing category:people (LinkedIn profiles) or category:personal site is refused: no people searches (PECR/GDPR). Exa's source: exa-labs/exa-mcp-server src/tools/webSearch.ts, read 2026-12-01.",
-          "schema_sha256": null
+          "schema_sha256": null,
+          "max_cost_gbp": 0.0055,
+          "provider_cap": "fixed_price"
         },
         {
           "remote_tool": "web_fetch_exa",
@@ -91,7 +93,9 @@
           },
           "response": "exa_fetch_text",
           "_args_note": "One https page per call (one page = one price). Personal social profiles are refused. Exa's source: src/tools/webFetch.ts, read 2026-12-01.",
-          "schema_sha256": null
+          "schema_sha256": null,
+          "max_cost_gbp": 0.0008,
+          "provider_cap": "fixed_price"
         }
       ]
     },
@@ -115,6 +119,313 @@
       "never_allow": ["search-actors", "add-actor", "delete-actor", "get-actor-list"],
       "_never_allow_note": "No Actor is approved yet (decision 1): each one is added by name, with its terms checked, its own source and a max charge. No Google Maps scrapers and no people/profile scrapers.",
       "tools": []
+    },
+    {
+      "server": "treg_maps",
+      "transport": "rest",
+      "url": "https://treg.to/call",
+      "auth": {
+        "header": "X-Treg-Token",
+        "key": "TREG_API_TOKEN",
+        "prefix": ""
+      },
+      "tool_selection": {
+        "kind": "none"
+      },
+      "extra_headers": {},
+      "cap_header": "X-Treg-Route-Max-Cost",
+      "idempotency_header": "Idempotency-Key",
+      "schema_source": "treg_catalog",
+      "source_id": "treg_local_business",
+      "docs_url": "https://mapsdata.ai/api",
+      "docs_checked_at": "2026-12-05",
+      "never_allow": ["mapsdata.web.scrape.job.cancel"],
+      "_never_allow_note": "Cancelling a running scrape still bills the rows already delivered; nothing cancels from here (Archie can in MapsData's app).",
+      "tools": [
+        {
+          "remote_tool": "mapsdata.web.scrape.job.validate",
+          "name": "maps_scrape_validate",
+          "description": "Free dry run of a Google Maps lead scrape: checks the category and places would be accepted and what it would cover, without starting it.",
+          "allowed_lanes": ["paid_own_use", "licensed"],
+          "allowed_roles": ["researcher"],
+          "external": false,
+          "spends": false,
+          "rate_limit_per_min": 10,
+          "cost_gbp_per_call": 0,
+          "http": {
+            "method": "POST",
+            "args_in": "body"
+          },
+          "fixed_args": {
+            "dry_run": true,
+            "limit_basis": "rows",
+            "max_emails_per_company": 1,
+            "include_variants": false
+          },
+          "args": {
+            "query": {
+              "type": "string",
+              "required": true,
+              "max_length": 120
+            },
+            "country": {
+              "type": "string",
+              "required": true,
+              "max_length": 2,
+              "enum": ["us", "uk"]
+            },
+            "cities": {
+              "type": "object_array",
+              "required": true,
+              "max_items": 50,
+              "item_keys": {
+                "city": 80,
+                "state": 80
+              }
+            },
+            "total_limit": {
+              "type": "integer",
+              "required": true,
+              "min": 1,
+              "max": 900
+            }
+          },
+          "response": "json",
+          "cache": "never",
+          "_args_note": "Same body as the real start, with dry_run pinned true. One Google Maps category per cell (variants off, so neighbouring trades don't leak in), one email per company, rows as the limit basis.",
+          "schema_sha256": null
+        },
+        {
+          "remote_tool": "mapsdata.web.scrape.job.start",
+          "name": "maps_scrape_start",
+          "description": "Start a Google Maps lead scrape for one Market Map cell (one category in a few towns). Paid per row delivered with an email; asynchronous: poll maps_scrape_status.",
+          "allowed_lanes": ["paid_own_use", "licensed"],
+          "allowed_roles": ["researcher"],
+          "external": false,
+          "spends": true,
+          "rate_limit_per_min": 10,
+          "cost_gbp_per_call": 0.0015,
+          "max_cost_gbp": 1.5,
+          "provider_cap": "header",
+          "http": {
+            "method": "POST",
+            "args_in": "body"
+          },
+          "fixed_args": {
+            "limit_basis": "rows",
+            "max_emails_per_company": 1,
+            "include_variants": false
+          },
+          "args": {
+            "query": {
+              "type": "string",
+              "required": true,
+              "max_length": 120
+            },
+            "country": {
+              "type": "string",
+              "required": true,
+              "max_length": 2,
+              "enum": ["us", "uk"]
+            },
+            "cities": {
+              "type": "object_array",
+              "required": true,
+              "max_items": 50,
+              "item_keys": {
+                "city": 80,
+                "state": 80
+              }
+            },
+            "total_limit": {
+              "type": "integer",
+              "required": true,
+              "min": 1,
+              "max": 900
+            }
+          },
+          "response": "treg_scrape_job",
+          "cache": "never",
+          "_cost_note": "$0.0019 per row with an email, rows without free; MapsData holds total_limit credits and settles on email_count (treg catalog, read 2026-12-05). 900 rows x $0.0019 = $1.71 = £1.35, under the £1.50 cap; X-Treg-Route-Max-Cost carries the cap too. The listed price is one row; the registry reserves the cap and settles what treg reports (X-Treg-Cost-Micro, the hold for a job; the final charge is read when the job ends).",
+          "_args_note": "Never cached: a second call is a second job. An Idempotency-Key (from the effect key) makes a retry a replay of the first job, not a second one (treg keeps keys 24 h).",
+          "schema_sha256": null
+        },
+        {
+          "remote_tool": "mapsdata.web.scrape.job.status",
+          "name": "maps_scrape_status",
+          "description": "Read the status of a running Google Maps lead scrape (queued, running, completed, failed, cancelled) and its row and email counts.",
+          "allowed_lanes": ["paid_own_use", "licensed"],
+          "allowed_roles": ["researcher"],
+          "external": false,
+          "spends": false,
+          "rate_limit_per_min": 60,
+          "cost_gbp_per_call": 0,
+          "http": {
+            "method": "GET",
+            "args_in": "query"
+          },
+          "args": {
+            "job_id": {
+              "type": "string",
+              "required": true,
+              "max_length": 64
+            }
+          },
+          "response": "treg_scrape_job",
+          "cache": "never",
+          "schema_sha256": null
+        },
+        {
+          "remote_tool": "mapsdata.web.scrape.job.results",
+          "name": "maps_scrape_results",
+          "description": "Get a short-lived signed link to a finished scrape's rows as CSV (every row, with or without an email). Free: the rows were charged when the job finished.",
+          "allowed_lanes": ["paid_own_use", "licensed"],
+          "allowed_roles": ["researcher"],
+          "external": false,
+          "spends": false,
+          "rate_limit_per_min": 60,
+          "cost_gbp_per_call": 0,
+          "http": {
+            "method": "GET",
+            "args_in": "query"
+          },
+          "fixed_args": {
+            "format": "csv",
+            "scope": "all"
+          },
+          "args": {
+            "job_id": {
+              "type": "string",
+              "required": true,
+              "max_length": 64
+            }
+          },
+          "response": "treg_signed_url",
+          "cache": "never",
+          "_args_note": "The link lasts 15 minutes and is fetched without our key; never cached (an old link is useless).",
+          "schema_sha256": null
+        }
+      ]
+    },
+    {
+      "server": "treg_people",
+      "transport": "rest",
+      "url": "https://treg.to/call",
+      "auth": {
+        "header": "X-Treg-Token",
+        "key": "TREG_API_TOKEN",
+        "prefix": ""
+      },
+      "tool_selection": {
+        "kind": "none"
+      },
+      "extra_headers": {},
+      "cap_header": "X-Treg-Route-Max-Cost",
+      "idempotency_header": "Idempotency-Key",
+      "schema_source": "treg_catalog",
+      "source_id": "treg_people",
+      "docs_url": "https://treg.to/docs",
+      "docs_checked_at": "2026-12-05",
+      "never_allow": ["treg.people.email.find.linkedin", "treg.people.phone.find"],
+      "_never_allow_note": "No LinkedIn lookups and no phone numbers: we only look up a named director at their own company's domain.",
+      "tools": [
+        {
+          "remote_tool": "treg.people.email.find",
+          "name": "people_email_find",
+          "description": "Find the work email of a named person (for example a company director) at their own company's domain. Misses are free; a hit costs the serving provider's price, capped per call.",
+          "allowed_lanes": ["paid_own_use", "licensed"],
+          "allowed_roles": ["researcher"],
+          "external": false,
+          "spends": true,
+          "rate_limit_per_min": 30,
+          "cost_gbp_per_call": 0.0008,
+          "max_cost_gbp": 0.04,
+          "provider_cap": "header",
+          "http": {
+            "method": "POST",
+            "args_in": "body"
+          },
+          "fixed_headers": {
+            "X-Treg-Route-Domain-Match": "strict"
+          },
+          "args": {
+            "domain": {
+              "type": "string",
+              "required": true,
+              "max_length": 253,
+              "refuse_patterns": [
+                "linkedin\\.",
+                "gmail\\.",
+                "outlook\\.",
+                "hotmail\\.",
+                "yahoo\\.",
+                "icloud\\."
+              ]
+            },
+            "full_name": {
+              "type": "string",
+              "required": true,
+              "max_length": 120
+            }
+          },
+          "response": "treg_people_email",
+          "_cost_note": "$0.00095-$0.2178 per hit across 34 providers, misses free (catalog, read 2026-12-05). Cap £0.04 (≈$0.05) per call, sent as X-Treg-Route-Max-Cost: treg refuses (402, nothing charged) a provider above it.",
+          "_args_note": "Domain + full name only (no LinkedIn, no free-mail domains). Domain match strict: an off-domain hit is never accepted (uk_named_email_corporate needs the business's own domain). The parser keeps the email, the serving provider and the domain match; the provider's raw answer is dropped.",
+          "schema_sha256": null
+        }
+      ]
+    },
+    {
+      "server": "neverbounce",
+      "transport": "rest",
+      "url": "https://api.neverbounce.com/v4.2",
+      "auth": {
+        "query_param": "key",
+        "key": "NEVERBOUNCE_API_KEY"
+      },
+      "tool_selection": {
+        "kind": "none"
+      },
+      "extra_headers": {},
+      "schema_source": "none",
+      "_schema_note": "NeverBounce publishes no machine-readable input schema, so nothing can be pinned. The strict response parser (neverbounce_check) is the drift guard: an answer it can't read pauses the source.",
+      "source_id": "neverbounce",
+      "docs_url": "https://developers.neverbounce.com/reference/single-check",
+      "docs_checked_at": "2026-12-05",
+      "never_allow": [],
+      "tools": [
+        {
+          "remote_tool": "single/check",
+          "name": "verify_email",
+          "description": "Verify one email address before a send: valid, invalid, disposable, catchall or unknown. Only valid passes the send rules.",
+          "allowed_lanes": ["paid_own_use", "licensed"],
+          "allowed_roles": ["researcher"],
+          "external": false,
+          "spends": true,
+          "rate_limit_per_min": 60,
+          "cost_gbp_per_call": 0.0063,
+          "max_cost_gbp": 0.0063,
+          "provider_cap": "fixed_price",
+          "http": {
+            "method": "GET",
+            "args_in": "query"
+          },
+          "fixed_args": {
+            "timeout": 10
+          },
+          "args": {
+            "email": {
+              "type": "string",
+              "required": true,
+              "max_length": 254
+            }
+          },
+          "response": "neverbounce_check",
+          "_cost_note": "About $0.008 per check pay-as-you-go (third-party summaries; the official page refused the build session): assumed until Archie confirms.",
+          "_args_note": "One address per call, 10 s server-side timeout. The key is a query parameter built inside the port; the URL with it is never logged.",
+          "schema_sha256": null
+        }
+      ]
     }
   ]
 }

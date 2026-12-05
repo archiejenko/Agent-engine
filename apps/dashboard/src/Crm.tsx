@@ -8,6 +8,7 @@ import { PagePanels } from "./pagePanels.tsx";
 import { SalesLinks } from "./Sales.tsx";
 
 const STAGES = [
+  "mapped",
   "new",
   "contacted",
   "engaged",
@@ -18,7 +19,11 @@ const STAGES = [
   "opted_out",
 ];
 interface Row {
-  entity_id: string;
+  /** The canonical id the CRM is keyed on: gb-ch:<number>, us-<state>:<id> or bz:<id>. */
+  business_id: string;
+  entity_id: string | null;
+  market: "UK" | "US";
+  origins: string;
   name: string;
   stage: string;
   expected_value_gbp: number | null;
@@ -56,7 +61,7 @@ function CompanyList() {
       <div className="filters">
         <input
           type="search"
-          placeholder="Name or company number"
+          placeholder="Name, company number or business id"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           aria-label="Search companies"
@@ -80,6 +85,7 @@ function CompanyList() {
         <thead>
           <tr>
             <th align="left">Company</th>
+            <th align="left">Market</th>
             <th align="left">Stage</th>
             <th>Value</th>
             <th align="left">Last contact</th>
@@ -87,12 +93,16 @@ function CompanyList() {
           </tr>
         </thead>
         <tbody>
-          {d && d.rows.length === 0 && <EmptyRow cols={5}>No companies match.</EmptyRow>}
+          {d && d.rows.length === 0 && <EmptyRow cols={6}>No companies match.</EmptyRow>}
           {d?.rows.map((r) => (
-            <tr key={r.entity_id}>
+            <tr key={r.business_id}>
               <td>
-                <a href={`#/crm/${r.entity_id}`}>{r.name}</a>
+                <a href={`#/crm/${encodeURIComponent(r.business_id)}`}>{r.name}</a>
                 {r.synthetic && <span className="kind kind-synthetic">SIMULATED</span>}
+              </td>
+              <td>
+                {r.market}
+                {r.origins && <small className="muted"> · {r.origins}</small>}
               </td>
               <td>{stageName(r.stage)}</td>
               <td align="right">
@@ -155,19 +165,37 @@ interface CompanyHistory {
   }[];
 }
 
+/** The Companies House number behind a CRM id (an 8-char number or gb-ch:<number>), else null. */
+const chNumberOf = (id: string): string | null => {
+  const n = id.startsWith("gb-ch:") ? id.slice(6) : id;
+  return /^[A-Z0-9]{8}$/i.test(n) ? n.toUpperCase() : null;
+};
+
 function CompanyView({ id }: { id: string }) {
+  const ch = chNumberOf(id);
   const [h, setH] = useState<CompanyHistory | null>(null);
+  const [failed, setFailed] = useState(false);
   useEffect(() => {
-    getJson<CompanyHistory>(`/api/crm/${id}?synthetic=1`).then(setH, () => setH(null));
+    getJson<CompanyHistory>(`/api/crm/${encodeURIComponent(id)}?synthetic=1`).then(
+      (x) => {
+        setH(x);
+        setFailed(false);
+      },
+      () => {
+        setH(null);
+        setFailed(true);
+      },
+    );
   }, [id]);
   return (
     <>
       <p>
         <a href="#/crm">← All companies</a>
       </p>
+      {failed && <p style={{ color: "crimson" }}>Couldn't load this company.</p>}
       {h && (
         <>
-          <h2>
+          <h2 style={{ overflowWrap: "anywhere" }}>
             {h.row?.name ?? id} <small className="muted">{id}</small>
           </h2>
           <p>
@@ -223,7 +251,7 @@ function CompanyView({ id }: { id: string }) {
               ))}
             </>
           )}
-          <SalesLinks entity={id} />
+          {ch && <SalesLinks entity={ch} />}
           <h3>Work</h3>
           <table>
             <tbody>
@@ -241,7 +269,14 @@ function CompanyView({ id }: { id: string }) {
         </>
       )}
       <h3>Verified facts</h3>
-      <Company id={id} />
+      {ch ? (
+        <Company id={ch} />
+      ) : (
+        <p className="muted">
+          No verified facts yet: they come from Companies House, and this business isn't a UK
+          company.
+        </p>
+      )}
     </>
   );
 }
@@ -277,7 +312,16 @@ function Companies({ view }: { view: "board" | "table" }) {
 }
 
 export function Crm({ route }: { route: string }) {
-  const id = route.match(/^\/crm\/([A-Za-z0-9]{8})/)?.[1]?.toUpperCase();
+  // A business id (gb-ch:<number>, us-<state>:<id>, bz:<id>), or an old 8-character company number
+  // (still accepted: it is the gb-ch alias). The facts and verify tabs aren't ids.
+  const raw = route.match(/^\/crm\/([^/?#]+)$/)?.[1];
+  const decoded = raw ? decodeURIComponent(raw) : null;
+  const id =
+    decoded && /^[A-Za-z0-9]{8}$/.test(decoded) && !["facts", "verify"].includes(decoded)
+      ? `gb-ch:${decoded.toUpperCase()}`
+      : decoded && /^(gb-ch|us-[a-z]{2}|bz):/i.test(decoded)
+        ? decoded
+        : null;
   if (id) return <CompanyView id={id} />;
   const tab = route.startsWith("/crm/facts")
     ? "facts"

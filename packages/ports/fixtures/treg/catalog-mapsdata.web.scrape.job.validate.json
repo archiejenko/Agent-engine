@@ -1,0 +1,76 @@
+{
+  "_note": "treg public catalog entry for mapsdata.web.scrape.job.validate (GET https://treg.to/catalog/endpoints/mapsdata.web.scrape.job.validate), read 2026-12-05. Only `input` is kept: it is what the pin hashes.",
+  "id": "mapsdata.web.scrape.job.validate",
+  "input": {
+    "bodyType": "json",
+    "body": {
+      "dry_run": {
+        "type": "boolean",
+        "required": true,
+        "enum": [true],
+        "note": "pinned true: the request runs every submission check, quota included, and creates nothing",
+        "example": true
+      },
+      "query": {
+        "type": "string",
+        "required": true,
+        "note": "one to three comma-separated Google Maps categories, spelled as mapsdata.places.categories.validate returns them",
+        "example": "Plumber"
+      },
+      "country": {
+        "type": "string",
+        "required": false,
+        "default": "us",
+        "enum": ["us", "ca", "uk", "au"],
+        "example": "us"
+      },
+      "states": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "required": false,
+        "maxItems": 200,
+        "note": "full region names from mapsdata.places.areas; leave out when passing cities"
+      },
+      "cities": {
+        "type": "array",
+        "items": {
+          "type": "object"
+        },
+        "required": false,
+        "maxItems": 50,
+        "note": "objects of {city, state}, the state spelled in full",
+        "example": [
+          {
+            "city": "Austin",
+            "state": "Texas"
+          }
+        ]
+      },
+      "total_limit": {
+        "type": "integer",
+        "required": true,
+        "min": 1,
+        "note": "leads to scrape, counted in the unit limit_basis sets",
+        "example": 25
+      },
+      "limit_basis": {
+        "type": "string",
+        "required": false,
+        "enum": ["emails", "rows"]
+      },
+      "max_emails_per_company": {
+        "type": "integer",
+        "required": false,
+        "min": 1
+      },
+      "include_variants": {
+        "type": "boolean",
+        "required": false,
+        "default": true
+      }
+    },
+    "note": "Answers 200 with the resolved query_terms, regions and total_limit; clamped_to_allowance is true when the scrape would be cut to the credits left. A submission the real call would refuse is refused here with the same 4xx error code."
+  }
+}

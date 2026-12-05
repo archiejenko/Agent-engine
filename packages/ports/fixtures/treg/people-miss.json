@@ -1,0 +1,18 @@
+{
+  "_note": "Shaped from the provider's documented examples (read 2026-12-05), NOT recorded from a live call: no live call is made before Phase 8. Values are made up. A miss is free: output.email is null.",
+  "status": 200,
+  "headers": {
+    "X-Treg-Cost-Micro": "0",
+    "X-Treg-Call-Id": "call_fixture_people_2"
+  },
+  "body": {
+    "output": {
+      "email": null
+    },
+    "raw": null,
+    "_treg": {
+      "served_by": null,
+      "domain_match": null
+    }
+  }
+}

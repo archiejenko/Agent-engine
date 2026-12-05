@@ -1,0 +1,13 @@
+{
+  "_note": "Not fetched: shaped from job.start's async.poll entry (status by job_id path parameter). Pin it from the real catalog with pnpm integrations:pin before any live call.",
+  "id": "mapsdata.web.scrape.job.status",
+  "input": {
+    "pathParams": {
+      "job_id": {
+        "type": "string",
+        "required": true,
+        "note": "the id mapsdata.web.scrape.job.start returned"
+      }
+    }
+  }
+}

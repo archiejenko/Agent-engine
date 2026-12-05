@@ -48,6 +48,7 @@
     "gate:v3": "tsx scripts/gate-v3.ts",
     "gate:graph": "tsx scripts/gate-graph.ts",
     "gate:v4": "tsx scripts/gate-v4.ts",
+    "gate:outbound": "tsx scripts/gate-outbound.ts",
     "gate:integrations": "tsx scripts/gate-integrations.ts",
     "integrations:pin": "tsx scripts/integrations-pin.ts",
     "gen:evals": "tsx scripts/gen-node-evals.ts",

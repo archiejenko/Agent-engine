@@ -1,5 +1,5 @@
 {
-  "_note": "v4 source registry (PLAN.md \u00a72.2). Sources are connected lazily: only those in use before v4 start connected; every other one connects when an approved opportunity needs it. Prices marked assumed are placeholders, checked before a source connects.",
+  "_note": "v4 source registry (PLAN.md §2.2). Sources are connected lazily: only those in use before v4 start connected; every other one connects when an approved opportunity needs it. Prices marked assumed are placeholders, checked before a source connects.",
   "version": 1,
   "sources": [
     {
@@ -214,6 +214,94 @@
       "terms_checked_at": null,
       "connected_by_default": false,
       "notes": "Integrations I2. Pages found by a paid search vendor: paid_own_use (feeds our own outreach, never an x402 response or a customer report). Market is nominal: Exa searches the whole web. Price: $7 per 1,000 searches (pricing page read 2026-12-01). The registry meters the cost per call; the source registry caches and drift-checks. Terms URL to confirm before it connects."
+    },
+    {
+      "source_id": "treg_local_business",
+      "name": "MapsData Google Maps business listings (via treg)",
+      "market": "UK",
+      "region": null,
+      "kind": "vendor",
+      "tier": 4,
+      "lane": "paid_own_use",
+      "retention": "full",
+      "cost_model": {
+        "kind": "per_record",
+        "gbp": 0.0015,
+        "assumed": false
+      },
+      "freshness_target_h": 720,
+      "reliability": null,
+      "terms_url": "https://mapsdata.ai/terms",
+      "terms_checked_at": "2026-12-05",
+      "connected_by_default": false,
+      "retain_days": 365,
+      "notes": "Outbound overhaul (PLAN-outbound.md §3.4, decision D2, overriding integrations decision 1 and the place-id-only rule for this source). Market is nominal: the same source serves UK and US cells. $0.0019 per row delivered with an email, rows without one free (treg catalog, read 2026-12-05) x 0.79. MapsData's terms (read 2026-12-05): we are an independent controller; B2B use only; no resale as a dataset; review text research-only; honour removal requests passed on. The CSV has no place-id column (google_maps_url only). Kept: name, address, postcode, phone, domain, category, rating, review count, emails only for rows that can ever be emailed (CH-matched corporate UK, any US). Never kept: review text, reviewer or owner names. 365 days for businesses never approved into a campaign, then purged."
+    },
+    {
+      "source_id": "treg_people",
+      "name": "treg routed work-email finder",
+      "market": "UK",
+      "region": null,
+      "kind": "vendor",
+      "tier": 4,
+      "lane": "paid_own_use",
+      "retention": "full",
+      "cost_model": {
+        "kind": "per_call",
+        "gbp": 0.0008,
+        "assumed": true
+      },
+      "freshness_target_h": 720,
+      "reliability": null,
+      "terms_url": "https://treg.to/terms",
+      "terms_checked_at": "2026-12-05",
+      "connected_by_default": false,
+      "retain_days": 365,
+      "notes": "Outbound overhaul (PLAN-outbound.md §4). treg routes treg.people.email.find to the cheapest of 34 providers: $0.00095-$0.2178 per hit, misses free (catalog, read 2026-12-05). The price shown is the cheapest hit; every call is capped by max_cost_gbp, sent as X-Treg-Route-Max-Cost. Only name + domain lookups (no LinkedIn), with domain match strict. The provider's raw answer is dropped by the parser. Market is nominal."
+    },
+    {
+      "source_id": "neverbounce",
+      "name": "NeverBounce single email verification",
+      "market": "UK",
+      "region": null,
+      "kind": "vendor",
+      "tier": 4,
+      "lane": "paid_own_use",
+      "retention": "full",
+      "cost_model": {
+        "kind": "per_call",
+        "gbp": 0.0063,
+        "assumed": true
+      },
+      "freshness_target_h": 720,
+      "reliability": null,
+      "terms_url": "https://neverbounce.com/terms-of-service",
+      "terms_checked_at": null,
+      "connected_by_default": false,
+      "retain_days": 365,
+      "notes": "Outbound overhaul (PLAN-outbound.md §4). v4.2 single check (developers.neverbounce.com, read 2026-12-05). About $0.008 per check pay-as-you-go: from third-party summaries, because neverbounce.com/pricing refused the build session (assumed until Archie confirms). The key goes in the URL query (NeverBounce's only option): that URL is built inside the port and never logged. Market is nominal."
+    },
+    {
+      "source_id": "gemini_grounding",
+      "name": "Gemini grounding (URL context, Google Search, Google Maps)",
+      "market": "UK",
+      "region": null,
+      "kind": "api",
+      "tier": 5,
+      "lane": "paid_own_use",
+      "retention": "full",
+      "cost_model": {
+        "kind": "per_call",
+        "gbp": 0.011,
+        "assumed": false
+      },
+      "freshness_target_h": 720,
+      "reliability": null,
+      "terms_url": "https://ai.google.dev/gemini-api/terms",
+      "terms_checked_at": null,
+      "connected_by_default": false,
+      "retain_days": 365,
+      "notes": "Outbound overhaul (decision D3): icp_research and list_build only. Search and Maps grounding: 5,000 queries a month free across Gemini 3+ models, then $14 per 1,000 (ai.google.dev pricing, read 2026-12-05) x 0.79; URL context is billed as input tokens. Google Maps grounding requires showing 'Google Maps' source links with any grounded result shown to a person: list_build keeps only name, domain and place id (open question for Archie before Phase 4). Market is nominal."
     }
   ]
 }

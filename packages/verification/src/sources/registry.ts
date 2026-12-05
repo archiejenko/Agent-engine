@@ -125,6 +125,11 @@ export class SourceRegistry {
        * doesn't write a second one (integrations I1). The cost is still returned and cached.
        */
       metered_by_caller?: boolean;
+      /**
+       * Always a live call, never served from the cache (a job's status while polling, a call that starts
+       * a job). The response is still recorded.
+       */
+      fresh?: boolean;
     } = {},
     /** This call's adapter, when the caller holds it (integration tools); else the registered one. */
     fetcherOverride?: Fetcher,
@@ -145,7 +150,7 @@ export class SourceRegistry {
     const nowD = this.now();
     const cached = await this.d.storage.vault.fetches.get(key);
     const fresh = cached && cached.status === "ok" && cached.expires_at > nowD.toISOString();
-    if (fresh && s.retention === "full" && cached.body !== null) {
+    if (fresh && !ctx.fresh && s.retention === "full" && cached.body !== null) {
       await this.d.storage.vault.fetches.hit(key);
       return {
         source_id: sourceId,

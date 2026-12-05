@@ -125,7 +125,130 @@ export function parseExaFetchText(raw: unknown): { pages: ExaPage[]; errors: str
   return { pages, errors };
 }
 
-export type ResponseParser = "json" | "exa_search_text" | "exa_fetch_text";
+// ---- Outbound overhaul Phase 1: treg (MapsData scrapes, people finder) and NeverBounce. Read from
+// the providers' docs on 2026-12-05 (fixtures in packages/ports/fixtures/). Strict: a field we rely on
+// that is missing or of the wrong type is format drift; every other field is dropped.
+
+const obj = (parser: string, raw: unknown): Record<string, unknown> => {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw))
+    throw new ResponseFormatError(parser, "expected a JSON object");
+  return raw as Record<string, unknown>;
+};
+const optInt = (parser: string, v: unknown, name: string): number | null => {
+  if (v === undefined || v === null) return null;
+  if (typeof v !== "number" || !Number.isInteger(v) || v < 0)
+    throw new ResponseFormatError(parser, `${name} isn't a count`);
+  return v;
+};
+
+export interface ScrapeJob {
+  job_id: string;
+  status: string;
+  progress: number | null;
+  lead_count: number | null;
+  email_count: number | null;
+  warnings: string[];
+}
+
+/**
+ * A MapsData job (start or status). Kept: id, status, counts, warnings. Dropped: `download_urls` and
+ * anything else (signed links are short-lived credentials to the file, never cached or stored).
+ */
+export function parseTregScrapeJob(raw: unknown): ScrapeJob {
+  const P = "treg_scrape_job";
+  const o = obj(P, raw);
+  if (typeof o.id !== "string" || !/^[A-Za-z0-9-]{4,64}$/.test(o.id))
+    throw new ResponseFormatError(P, "no job id");
+  if (typeof o.status !== "string" || !/^[a-z_]{2,20}$/.test(o.status))
+    throw new ResponseFormatError(P, "no job status");
+  const progress = o.progress === undefined || o.progress === null ? null : Number(o.progress);
+  if (progress !== null && !(progress >= 0 && progress <= 100))
+    throw new ResponseFormatError(P, "progress isn't 0-100");
+  const warnings = o.warnings == null ? [] : Array.isArray(o.warnings) ? o.warnings : [o.warnings];
+  return {
+    job_id: o.id,
+    status: o.status,
+    progress,
+    lead_count: optInt(P, o.lead_count, "lead_count"),
+    email_count: optInt(P, o.email_count, "email_count"),
+    warnings: warnings.map((w) => String(w).slice(0, 200)).slice(0, 10),
+  };
+}
+
+/** A finished scrape's file link: https only, with its expiry. The caller fetches it within 15 minutes. */
+export function parseTregSignedUrl(raw: unknown): { url: string; expires_at: string | null } {
+  const P = "treg_signed_url";
+  const o = obj(P, raw);
+  if (typeof o.url !== "string" || !/^https:\/\/\S+$/.test(o.url))
+    throw new ResponseFormatError(P, "no https file link");
+  return { url: o.url, expires_at: typeof o.expires_at === "string" ? o.expires_at : null };
+}
+
+export interface FoundEmail {
+  /** Null on a miss (misses are free). */
+  email: string | null;
+  /** The serving provider (provenance: contacts.provider). */
+  provider: string | null;
+  /** Whether the hit's mailbox domain matched the domain we sent (we send domain match strict). */
+  domain_match: boolean | null;
+}
+
+/**
+ * treg's routed people finder: `{output, raw, _treg}`. Kept: output.email, the serving provider and the
+ * domain match. Dropped: `raw` (the provider's own answer: phones, sources, scores) and every other
+ * personal field (names, LinkedIn URLs): we already hold the name we searched for.
+ */
+export function parseTregPeopleEmail(raw: unknown): FoundEmail {
+  const P = "treg_people_email";
+  const o = obj(P, raw);
+  const out = obj(P, o.output);
+  const meta = o._treg && typeof o._treg === "object" ? (o._treg as Record<string, unknown>) : {};
+  const email = out.email ?? null;
+  if (email !== null && (typeof email !== "string" || !/^[^\s@]{1,64}@[^\s@]{1,253}$/.test(email)))
+    throw new ResponseFormatError(P, "output.email isn't an email address");
+  const provider = meta.served_by ?? null;
+  const match = meta.domain_match ?? null;
+  return {
+    email: email === null ? null : email.toLowerCase(),
+    provider: typeof provider === "string" ? provider.slice(0, 60) : null,
+    domain_match: typeof match === "boolean" ? match : null,
+  };
+}
+
+export const NEVERBOUNCE_RESULT = [
+  "valid",
+  "invalid",
+  "disposable",
+  "catchall",
+  "unknown",
+] as const;
+export interface EmailCheck {
+  result: (typeof NEVERBOUNCE_RESULT)[number];
+  flags: string[];
+}
+
+/** NeverBounce single check. Kept: the result code and flags. Anything else is dropped. */
+export function parseNeverBounceCheck(raw: unknown): EmailCheck {
+  const P = "neverbounce_check";
+  const o = obj(P, raw);
+  if (o.status !== "success") throw new ResponseFormatError(P, "status isn't success");
+  if (typeof o.result !== "string" || !(NEVERBOUNCE_RESULT as readonly string[]).includes(o.result))
+    throw new ResponseFormatError(P, `unknown result ${String(o.result).slice(0, 20)}`);
+  const flags = Array.isArray(o.flags) ? o.flags.filter((f) => typeof f === "string") : [];
+  return {
+    result: o.result as EmailCheck["result"],
+    flags: (flags as string[]).map((f) => f.slice(0, 40)).slice(0, 20),
+  };
+}
+
+export type ResponseParser =
+  | "json"
+  | "exa_search_text"
+  | "exa_fetch_text"
+  | "treg_scrape_job"
+  | "treg_signed_url"
+  | "treg_people_email"
+  | "neverbounce_check";
 
 export function parseResponse(parser: ResponseParser, raw: unknown): unknown {
   switch (parser) {
@@ -135,5 +258,13 @@ export function parseResponse(parser: ResponseParser, raw: unknown): unknown {
       return parseExaSearchText(raw);
     case "exa_fetch_text":
       return parseExaFetchText(raw);
+    case "treg_scrape_job":
+      return parseTregScrapeJob(raw);
+    case "treg_signed_url":
+      return parseTregSignedUrl(raw);
+    case "treg_people_email":
+      return parseTregPeopleEmail(raw);
+    case "neverbounce_check":
+      return parseNeverBounceCheck(raw);
   }
 }

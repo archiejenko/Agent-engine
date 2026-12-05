@@ -153,8 +153,22 @@ export const Contact = z
     region: Region.nullable(),
     fetched_at: z.iso.datetime(),
     synthetic: z.boolean(),
+    /** Outbound overhaul provenance: the provider that found it (MapsData, a treg-routed finder). */
+    provider: z.string().nullable().optional(),
+    /** The registry tool that fetched it (e.g. people_email_find). */
+    tool_id: z.string().nullable().optional(),
+    verified_at: z.iso.datetime().nullable().optional(),
+    /** NeverBounce's raw result code; only `valid` passes the send rules. */
+    verify_result: z
+      .enum(["valid", "invalid", "disposable", "catchall", "unknown"])
+      .nullable()
+      .optional(),
   })
-  .refine(marketRegion, { message: "region doesn't belong to market", path: ["region"] });
+  .refine(marketRegion, { message: "region doesn't belong to market", path: ["region"] })
+  .refine((c) => !c.verify_result || c.verified_at, {
+    message: "a verification result needs the time it was checked",
+    path: ["verified_at"],
+  });
 export type Contact = z.infer<typeof Contact>;
 
 export const SignalRow = z
@@ -229,6 +243,11 @@ export const SourceDefinition = z
     terms_checked_at: z.iso.date().nullable(),
     /** Connected from the start (only sources already in use before v4). */
     connected_by_default: z.boolean(),
+    /**
+     * Outbound overhaul (decision D2): days we keep this vendor's rows for a business never approved into
+     * a campaign; then a purge job deletes its contacts and raw fetch bodies. Null: no purge rule.
+     */
+    retain_days: z.number().int().positive().nullable().optional(),
     notes: z.string().optional(),
   })
   .refine(marketRegion, { message: "region doesn't belong to market", path: ["region"] })
@@ -265,6 +284,7 @@ export interface SourceRow {
   connected_for: string | null;
   terms_url: string | null;
   terms_checked_at: string | null;
+  retain_days: number | null;
   used_by: string[];
   config_hash: string;
   updated_at: string;
@@ -290,5 +310,9 @@ export const AuditEntry = z.strictObject({
   market: Market.nullable(),
   dry_run: z.boolean(),
   synthetic: z.boolean(),
+  /** Outbound overhaul: the legitimate-interests assessment a named-person send relies on. */
+  lia_ref: z.string().min(1).nullable().optional(),
+  origin: z.enum(["icp", "signal", "local"]).nullable().optional(),
+  cell_id: z.string().nullable().optional(),
 });
 export type AuditEntry = z.infer<typeof AuditEntry>;

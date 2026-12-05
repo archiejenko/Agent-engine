@@ -6,6 +6,7 @@ import {
   IndustriesConfig,
   Lane,
   MarketPacksConfig,
+  OffersConfig,
   OpportunityConfig,
   PortfolioConfig,
   Role,
@@ -32,6 +33,7 @@ import lifecycleJson from "./lifecycle.json" with { type: "json" };
 import marketPacksJson from "./market-packs.json" with { type: "json" };
 import modelsJson from "./models.json" with { type: "json" };
 import offerCopyJson from "./offer-copy.json" with { type: "json" };
+import offersJson from "./offers.json" with { type: "json" };
 import opportunity1Json from "./opportunity-1.json" with { type: "json" };
 import portfolioJson from "./portfolio.json" with { type: "json" };
 import productsJson from "./products.json" with { type: "json" };
@@ -464,6 +466,7 @@ export const rawConfig = {
   graph_policy: graphPolicyJson,
   ideas: ideasJson,
   integrations: integrationsJson,
+  offers: offersJson,
 };
 
 /** The company number used until Archie sets the real one (real sends refuse to run with it). */
@@ -761,6 +764,15 @@ export function loadSourcesConfig(raw: unknown = sourcesJson): SourcesConfig {
   return SourcesConfig.parse(raw);
 }
 
+/**
+ * The outbound overhaul's offers (PLAN-outbound.md §8). Refused when an offer is fulfilment-ready
+ * without a capacity, or when a trigger names no known signal (checked against the opportunity
+ * engine's signal ids by the caller that scores them, Phase 5).
+ */
+export function loadOffersConfig(raw: unknown = offersJson): OffersConfig {
+  return OffersConfig.parse(raw);
+}
+
 // ---- Integrations I1 (brain/build-reports/integrations-plan.md §3.2): the only outside tools agents reach.
 
 const LANE_ORDER = { open: 0, paid_own_use: 1, licensed: 2 } as const;
@@ -787,6 +799,8 @@ export const IntegrationArg = z.discriminatedUnion("type", [
     max_length: z.number().int().positive(),
     /** Case-insensitive patterns that refuse the call (e.g. a people search). */
     refuse_patterns: z.array(RegexSource).default([]),
+    /** When set, the value must be one of these (exact match). */
+    enum: z.array(z.string().min(1)).min(1).optional(),
   }),
   z.strictObject({
     type: z.literal("integer"),
@@ -807,6 +821,14 @@ export const IntegrationArg = z.discriminatedUnion("type", [
     type: z.literal("object"),
     required: z.boolean(),
     max_keys: z.number().int().positive(),
+  }),
+  /** A list of small objects with fixed text keys, e.g. MapsData's cities: [{city, state}]. */
+  z.strictObject({
+    type: z.literal("object_array"),
+    required: z.boolean(),
+    max_items: z.number().int().positive(),
+    /** Every allowed key and its maximum length; every key is required in each item. */
+    item_keys: z.record(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/), z.number().int().positive()),
   }),
 ]);
 export type IntegrationArg = z.infer<typeof IntegrationArg>;
@@ -846,26 +868,95 @@ export const IntegrationTool = z
      * packages/infra/src/integration-parsers.ts (which also drops personal fields). A response the
      * parser can't read pauses the source (format drift).
      */
-    response: z.enum(["json", "exa_search_text", "exa_fetch_text"]),
+    response: z.enum([
+      "json",
+      "exa_search_text",
+      "exa_fetch_text",
+      "treg_scrape_job",
+      "treg_signed_url",
+      "treg_people_email",
+      "neverbounce_check",
+    ]),
+    /**
+     * How the provider is held to `max_cost_gbp` too (outbound overhaul, PLAN-outbound.md §0):
+     * - `arg`: our code fills `max_charge_arg` (Apify's maxTotalChargeUsd);
+     * - `header`: our code sends the server's `cap_header` (treg's X-Treg-Route-Max-Cost);
+     * - `fixed_price`: one call has one known price (`cost_gbp_per_call`), so the maximum is that price.
+     * Defaults to `arg` when `max_charge_arg` is set.
+     */
+    provider_cap: z.enum(["arg", "header", "fixed_price"]).optional(),
+    /** REST tools: the HTTP method and where the caller's (and fixed) arguments go. */
+    http: z
+      .strictObject({ method: z.enum(["GET", "POST"]), args_in: z.enum(["query", "body"]) })
+      .optional(),
+    /** Request headers our code sets on every call (e.g. treg's X-Treg-Route-Domain-Match: strict). */
+    fixed_headers: z
+      .record(z.string().regex(/^[A-Za-z][A-Za-z0-9-]{1,63}$/), z.string())
+      .optional(),
+    /**
+     * `source`: served from the fetch cache within the source's freshness (the default). `never`: always
+     * a live call (a job's status while polling); the response is still recorded.
+     */
+    cache: z.enum(["source", "never"]).default("source"),
     _cost_note: z.string().optional(),
     _args_note: z.string().optional(),
   })
-  .refine((t) => !t.spends || t.cost_gbp_per_call > 0 || t.max_cost_gbp !== undefined, {
-    message: "a tool that spends money needs a price (cost_gbp_per_call or max_cost_gbp)",
-    path: ["cost_gbp_per_call"],
-  });
+  .refine((t) => !t.spends || t.max_cost_gbp !== undefined, {
+    message:
+      "a tool that spends money needs max_cost_gbp: the most one call can cost (every paid call is reserved and effect-recorded)",
+    path: ["max_cost_gbp"],
+  })
+  .refine(
+    (t) =>
+      t.provider_cap !== "fixed_price" ||
+      (t.cost_gbp_per_call > 0 &&
+        t.max_cost_gbp !== undefined &&
+        t.cost_gbp_per_call <= t.max_cost_gbp),
+    {
+      message: "a fixed-price tool needs a price no higher than its max_cost_gbp",
+      path: ["cost_gbp_per_call"],
+    },
+  );
 export type IntegrationTool = z.infer<typeof IntegrationTool>;
 
 export const IntegrationServer = z.strictObject({
   server: z.string().regex(/^[a-z][a-z0-9_]{1,31}$/),
   transport: z.enum(["mcp", "rest"]),
   url: z.url().refine((u) => u.startsWith("https://"), "integration URLs must be https"),
-  /** How the key is sent. `prefix` goes before the value ("Bearer " or ""). */
-  auth: z.strictObject({
-    header: z.string().regex(/^[A-Za-z][A-Za-z0-9-]{1,63}$/),
-    key: KEY_NAME,
-    prefix: z.string().max(20),
-  }),
+  /**
+   * How the key is sent: in a header (`prefix` goes before the value: "Bearer " or ""), or, only where the
+   * provider allows nothing else (NeverBounce), as a query parameter. A query key is added to the URL
+   * inside the port only: the URL with the key is never returned, logged, cached or put in an error.
+   */
+  auth: z.union([
+    z.strictObject({
+      header: z.string().regex(/^[A-Za-z][A-Za-z0-9-]{1,63}$/),
+      key: KEY_NAME,
+      prefix: z.string().max(20),
+    }),
+    z.strictObject({
+      query_param: z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,31}$/),
+      key: KEY_NAME,
+    }),
+  ]),
+  /** REST: the header that carries our per-call cost cap in USD (treg: X-Treg-Route-Max-Cost). */
+  cap_header: z
+    .string()
+    .regex(/^[A-Za-z][A-Za-z0-9-]{1,63}$/)
+    .optional(),
+  /** REST: the header that makes a retried call a replay, not a second call (treg: Idempotency-Key). */
+  idempotency_header: z
+    .string()
+    .regex(/^[A-Za-z][A-Za-z0-9-]{1,63}$/)
+    .optional(),
+  /**
+   * Where each tool's input schema is read for pinning: the MCP tool list, treg's public catalog
+   * (`GET /catalog/endpoints/<id>`, the endpoint's `input`), or `none` (the provider publishes no
+   * machine-readable schema: NeverBounce). With `none` no pin is possible, so the strict response parser
+   * is the drift guard, and the loader requires `_schema_note` saying so.
+   */
+  schema_source: z.enum(["mcp", "treg_catalog", "none"]).optional(),
+  _schema_note: z.string().optional(),
   /** How the server is told which tools to offer (built from OUR list, belt and braces). */
   tool_selection: z.discriminatedUnion("kind", [
     z.strictObject({ kind: z.literal("query"), param: z.string().min(1) }),
@@ -926,6 +1017,14 @@ export function loadIntegrationsConfig(
     if (!keyNames.has(sv.auth.key))
       problems.push(`${sv.server}: key ${sv.auth.key} isn't in keys.json`);
     if (sv.tools.length && !sv.source_id) problems.push(`${sv.server}: tools need a source_id`);
+    const schemaSource = sv.schema_source ?? (sv.transport === "mcp" ? "mcp" : undefined);
+    if (!schemaSource) problems.push(`${sv.server}: a REST server needs a schema_source`);
+    if (schemaSource === "mcp" && sv.transport !== "mcp")
+      problems.push(`${sv.server}: schema_source mcp is for MCP servers`);
+    if (schemaSource === "none" && !sv._schema_note)
+      problems.push(`${sv.server}: schema_source none needs a _schema_note saying why`);
+    if (sv.transport === "mcp" && "query_param" in sv.auth)
+      problems.push(`${sv.server}: an MCP server takes its key in a header`);
     const src = sv.source_id ? srcs.get(sv.source_id) : undefined;
     if (sv.source_id && !src)
       problems.push(`${sv.server}: source ${sv.source_id} isn't in sources.json`);
@@ -942,12 +1041,31 @@ export function loadIntegrationsConfig(
             );
       if (t.external && t.allowed_roles.some((r) => r !== "operator"))
         problems.push(`${t.name}: only the operator role may call an external tool`);
-      if (t.max_cost_gbp !== undefined && !t.max_charge_arg)
+      const cap = t.provider_cap ?? (t.max_charge_arg ? "arg" : undefined);
+      if (t.max_cost_gbp !== undefined && !cap)
         problems.push(
-          `${t.name}: a variable-cost tool must pass its cap to the provider too (max_charge_arg)`,
+          `${t.name}: a variable-cost tool must pass its cap to the provider too (max_charge_arg, or provider_cap header/fixed_price)`,
         );
+      if (cap === "arg" && !t.max_charge_arg)
+        problems.push(`${t.name}: provider_cap arg needs max_charge_arg`);
+      if (cap === "header" && !sv.cap_header)
+        problems.push(`${t.name}: provider_cap header needs the server's cap_header`);
+      if (cap !== "arg" && t.max_charge_arg)
+        problems.push(`${t.name}: max_charge_arg is only for provider_cap arg`);
       if (t.max_charge_arg && t.max_cost_gbp === undefined)
         problems.push(`${t.name}: max_charge_arg needs a max_cost_gbp to convert`);
+      if (sv.transport === "rest" && !t.http)
+        problems.push(`${t.name}: a REST tool needs http (method and where its arguments go)`);
+      if (sv.transport === "mcp" && t.http) problems.push(`${t.name}: http is for REST tools only`);
+      if (schemaSource === "none" && t.schema_sha256 !== null)
+        problems.push(`${t.name}: ${sv.server} has no schema to pin (schema_source none)`);
+      for (const h of Object.keys(t.fixed_headers ?? {}))
+        if (
+          [sv.cap_header, sv.idempotency_header, "header" in sv.auth ? sv.auth.header : undefined]
+            .filter((x): x is string => !!x)
+            .some((x) => x.toLowerCase() === h.toLowerCase())
+        )
+          problems.push(`${t.name}: fixed header ${h} is set by our code`);
       for (const k of Object.keys(t.fixed_args ?? {}))
         if (k in t.args) problems.push(`${t.name}: ${k} is both fixed and open to the caller`);
       if (t.max_charge_arg && (t.max_charge_arg.split(".")[0] ?? "") in t.args)

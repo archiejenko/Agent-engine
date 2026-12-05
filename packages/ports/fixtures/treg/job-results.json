@@ -1,0 +1,12 @@
+{
+  "_note": "Shaped from the provider's documented examples (read 2026-12-05), NOT recorded from a live call: no live call is made before Phase 8. Values are made up. A signed link valid for 15 minutes, fetched without our key.",
+  "status": 200,
+  "headers": {
+    "X-Treg-Call-Id": "call_fixture_results_1"
+  },
+  "body": {
+    "url": "https://files.example.invalid/signed/plumber.csv?sig=SECRETSIG",
+    "expires_at": "2026-12-05T10:15:00Z",
+    "filename": "Plumber.csv"
+  }
+}

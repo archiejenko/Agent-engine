@@ -52,6 +52,7 @@ let mcp: FakeMcpToolClient;
 let net: number;
 let task: StoredTask;
 
+let playbooks: Map<string, Awaited<ReturnType<typeof parsePlaybook>>>;
 async function setup() {
   clearSchemaCache();
   storage = await openSqliteStorage(":memory:");
@@ -68,7 +69,8 @@ async function setup() {
     return call(...a);
   };
   const raw = structuredClone(rawConfig.integrations) as IntegrationsConfig;
-  for (const sv of raw.servers)
+  // Exa only: the outbound servers (treg, NeverBounce) are pinned in their own tests.
+  for (const sv of raw.servers.filter((x) => x.server === "exa"))
     for (const t of sv.tools)
       t.schema_sha256 = await pinHash(
         t.remote_tool === "web_search_exa" ? EXA_SEARCH_SCHEMA : EXA_FETCH_SCHEMA,
@@ -82,7 +84,7 @@ async function setup() {
   tools.keys = new KeyRing(store, storage);
   tools.budget = new LocalBudgetPort(new BudgetBook(new MapKv()));
   registerIntegrationTools(tools, { storage, mcp, sources, config: loadIntegrationsConfig(raw) });
-  const playbooks = new Map([["sme_outreach", await parsePlaybook(SKILL)]]);
+  playbooks = new Map([["sme_outreach", await parsePlaybook(SKILL)]]);
   task = (
     await createTask(storage, infra, playbooks, new InMemoryQueue(), {
       idempotency_key: "i2",
@@ -161,9 +163,27 @@ describe("Exa tools through the registry (I2 gate)", () => {
     expect(JSON.stringify(cached?.body)).not.toContain("Jane Reporter");
   });
 
-  it("exa_fetch: one page, parsed, and a repeat inside the shelf life is a £0 cache hit", async () => {
+  it("exa_fetch: one page, parsed; the same call again is a replay, another task's repeat a £0 cache hit", async () => {
     const a = await research("exa_fetch", { urls: ["https://acme.example/"] });
-    const b = await research("exa_fetch", { urls: ["https://acme.example/"] });
+    // Outbound overhaul: every paid call is effect-recorded (rule 17), so the SAME task repeating the
+    // same call gets the first result back without a second call or a second charge.
+    const replay = await research("exa_fetch", { urls: ["https://acme.example/"] });
+    expect(replay.result).toEqual(a.result);
+    // Another task asking for the same page inside its shelf life is served from the fetch cache at £0.
+    const other = (
+      await createTask(storage, infra, playbooks, new InMemoryQueue(), {
+        idempotency_key: "i2-other",
+        playbook: "sme_outreach",
+        revenue_path: "sme_outreach",
+        source_ref: "test:i2-other",
+        lane: "paid_own_use",
+      })
+    ).task;
+    const b = await tools.call(
+      "exa_fetch",
+      { urls: ["https://acme.example/"] },
+      { task: other, role: "researcher", step_tools: ["exa_fetch"] },
+    );
     expect((a.result as { cached: boolean }).cached).toBe(false);
     expect((b.result as { cached: boolean }).cached).toBe(true);
     expect(net).toBe(1);

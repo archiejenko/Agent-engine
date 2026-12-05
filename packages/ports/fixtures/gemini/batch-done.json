@@ -1,0 +1,48 @@
+{
+  "_note": "Shaped from the provider's documented examples (read 2026-12-05), NOT recorded from a live call: no live call is made before Phase 8. Values are made up. Inline results nest once more under response.inlinedResponses.",
+  "status": 200,
+  "body": {
+    "name": "batches/fixture123",
+    "done": true,
+    "metadata": {
+      "state": "BATCH_STATE_SUCCEEDED"
+    },
+    "response": {
+      "inlinedResponses": {
+        "inlinedResponses": [
+          {
+            "response": {
+              "candidates": [
+                {
+                  "content": {
+                    "parts": [
+                      {
+                        "text": "{\"companies\":[]}"
+                      }
+                    ]
+                  },
+                  "finishReason": "STOP"
+                }
+              ],
+              "usageMetadata": {
+                "promptTokenCount": 8000,
+                "candidatesTokenCount": 2000
+              }
+            },
+            "metadata": {
+              "key": "lb-1"
+            }
+          },
+          {
+            "error": {
+              "message": "quota"
+            },
+            "metadata": {
+              "key": "lb-2"
+            }
+          }
+        ]
+      }
+    }
+  }
+}

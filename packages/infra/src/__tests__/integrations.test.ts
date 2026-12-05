@@ -61,7 +61,8 @@ const searchResult = (args: Record<string, unknown>) =>
 /** The shipped config with pins set to the fixtures' schemas (the pinning run's output). */
 async function pinnedConfig(): Promise<IntegrationsConfig> {
   const raw = structuredClone(rawConfig.integrations) as IntegrationsConfig;
-  for (const sv of raw.servers)
+  // Exa only: the outbound servers (treg, NeverBounce) are pinned in their own tests.
+  for (const sv of raw.servers.filter((x) => x.server === "exa"))
     for (const t of sv.tools)
       t.schema_sha256 = await pinHash(
         t.remote_tool === "web_search_exa" ? SEARCH_SCHEMA : FETCH_SCHEMA,
@@ -117,7 +118,11 @@ async function setup(o: { cfg?: IntegrationsConfig; keys?: boolean } = {}) {
         lane,
       })
     ).task;
-  return { paid: await mk("paid_own_use", "paid"), open: await mk("open", "open") };
+  return {
+    paid: await mk("paid_own_use", "paid"),
+    paid2: await mk("paid_own_use", "paid2"),
+    open: await mk("open", "open"),
+  };
 }
 
 const ctx = (task: Awaited<ReturnType<typeof setup>>["paid"], tool = "exa_search") => ({
@@ -257,10 +262,17 @@ describe("integration tools through the registry (I1 gate)", () => {
     expect(a.dry_run).toBe(false);
     expect(a.untrusted).toBe(true);
     expect((a.result as { cached: boolean }).cached).toBe(false);
-    const b = await tools.call("exa_search", { query: "acme" }, ctx(t.paid));
+    // Outbound overhaul: every paid call is effect-recorded (rule 17): the same task repeating the same
+    // call gets the first result back, with no second call and no second charge...
+    const replay = await tools.call("exa_search", { query: "acme" }, ctx(t.paid));
+    expect(replay.result).toEqual(a.result);
+    // ...and another task's repeat inside the shelf life is a £0 cache hit.
+    const b = await tools.call("exa_search", { query: "acme" }, ctx(t.paid2));
     expect((b.result as { cached: boolean }).cached).toBe(true);
     expect(netCalls).toBe(1);
-    const ev = (await costFor(t.paid.task_id)).filter((e) => e.unit === "call:exa_search");
+    const ev = [...(await costFor(t.paid.task_id)), ...(await costFor(t.paid2.task_id))].filter(
+      (e) => e.unit === "call:exa_search",
+    );
     expect(ev.map((e) => e.amount_gbp).sort()).toEqual([0, 0.0055]);
     expect(mcp.calls[0]?.headers).toEqual(["x-api-key"]);
   });

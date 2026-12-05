@@ -7,12 +7,18 @@ import {
   loadIntegrationsConfig,
   loadModelsConfig,
 } from "@ae/config";
-import type { McpServerRef, McpToolClient } from "@ae/ports";
+import {
+  type McpServerRef,
+  type McpToolClient,
+  type RestCall,
+  type RestToolClient,
+  RestToolError,
+} from "@ae/ports";
 import type { Storage } from "@ae/storage";
 import { canonicalJson, fetchKey, SourceRefused, type SourceRegistry } from "@ae/verification";
 import { parseResponse, ResponseFormatError } from "./integration-parsers.ts";
-import { scrub } from "./keys.ts";
-import { ToolBlockedError, type ToolRegistry } from "./tools.ts";
+import { KeyFailedError, scrub } from "./keys.ts";
+import { effectKeyFor, ToolBlockedError, type ToolRegistry } from "./tools.ts";
 
 /**
  * Integrations (I1, brain/build-reports/integrations-plan.md §3). Every outside tool an agent can reach
@@ -50,13 +56,31 @@ export function serverUrl(sv: IntegrationServer): string {
   return u.toString();
 }
 
-/** Request headers for one call. The key is added only when given (live calls). */
+/**
+ * Request headers for one call. The key is added only when given (live calls), and only for a server
+ * that takes it in a header; a query-parameter key (NeverBounce) never goes in a header.
+ */
 export function serverHeaders(sv: IntegrationServer, key: string | null): Record<string, string> {
   const h: Record<string, string> = { ...sv.extra_headers };
   if (sv.tool_selection.kind === "header")
     h[sv.tool_selection.name] = [...new Set(sv.tools.map((t) => t.remote_tool))].sort().join(",");
-  if (key !== null) h[sv.auth.header] = `${sv.auth.prefix}${key}`;
+  if (key !== null && "header" in sv.auth) h[sv.auth.header] = `${sv.auth.prefix}${key}`;
   return h;
+}
+
+/** Where a server's input schemas are read for pinning (config default: MCP servers read their own). */
+export const schemaSourceOf = (sv: IntegrationServer) =>
+  sv.schema_source ?? (sv.transport === "mcp" ? "mcp" : "none");
+
+/** A REST tool's arguments as query-string values (only text, numbers and true/false are allowed). */
+function toQuery(t: IntegrationTool, args: Record<string, unknown>): Record<string, string> {
+  const q: Record<string, string> = {};
+  for (const [k, v] of Object.entries(args)) {
+    if (v === undefined || v === null) continue;
+    if (typeof v === "string" || typeof v === "number" || typeof v === "boolean") q[k] = String(v);
+    else throw new ToolBlockedError(t.name, `argument ${k} can't go in a query string`);
+  }
+  return q;
 }
 
 /**
@@ -91,6 +115,11 @@ function setPath(o: Record<string, unknown>, path: string, value: unknown) {
 export interface IntegrationDeps {
   storage: Storage;
   mcp: McpToolClient;
+  /**
+   * REST transport (treg, NeverBounce). Without it, REST tools still register and still run dry (from
+   * the fetch cache), but every live call is refused: nothing is reached without an adapter.
+   */
+  rest?: RestToolClient;
   sources: SourceRegistry;
   config?: IntegrationsConfig;
   now?: () => number;
@@ -169,6 +198,8 @@ export function argProblem(t: IntegrationTool, a: Record<string, unknown>): stri
         if (typeof v !== "string" || v.trim() === "") return `${k} must be text`;
         if (v.length > spec.max_length) return `${k} is longer than ${spec.max_length} characters`;
         if (refused(v, spec.refuse_patterns)) return `${k} asks for something we don't search for`;
+        if (spec.enum && !spec.enum.includes(v))
+          return `${k} must be one of ${spec.enum.join(", ")}`;
         break;
       }
       case "integer": {
@@ -194,6 +225,24 @@ export function argProblem(t: IntegrationTool, a: Record<string, unknown>): stri
         if (Object.keys(v as object).length > spec.max_keys) return `${k} has too many keys`;
         break;
       }
+      case "object_array": {
+        if (!Array.isArray(v) || v.length === 0) return `${k} must be a list`;
+        if (v.length > spec.max_items) return `${k} takes at most ${spec.max_items}`;
+        const want = Object.keys(spec.item_keys).sort();
+        for (const it of v as unknown[]) {
+          if (!it || typeof it !== "object" || Array.isArray(it))
+            return `${k}: an item isn't an object`;
+          const got = Object.keys(it as object).sort();
+          if (got.join(",") !== want.join(","))
+            return `${k}: each item needs exactly ${want.join(", ")}`;
+          for (const [ik, max] of Object.entries(spec.item_keys)) {
+            const x = (it as Record<string, unknown>)[ik];
+            if (typeof x !== "string" || x.trim() === "") return `${k}.${ik} must be text`;
+            if (x.length > max) return `${k}.${ik} is longer than ${max} characters`;
+          }
+        }
+        break;
+      }
     }
   }
   return null;
@@ -206,6 +255,9 @@ async function checkPin(
   t: IntegrationTool,
   ref: McpServerRef,
 ) {
+  // A provider with no machine-readable schema (NeverBounce) can't be pinned: its strict response
+  // parser is the drift guard instead (the config loader requires a note saying so).
+  if (schemaSourceOf(sv) === "none") return;
   if (!t.schema_sha256)
     throw new ToolBlockedError(t.name, "not pinned yet: dry runs only until its schema is pinned");
   const k = `${sv.server}:${t.remote_tool}`;
@@ -214,10 +266,11 @@ async function checkPin(
   let live: string | null;
   if (hit && now - hit.at < cfg.defaults.schema_cache_minutes * 60_000) live = hit.hash;
   else {
-    const schema = await d.mcp.toolSchema(ref, t.remote_tool, {
-      timeout_ms: cfg.defaults.timeout_ms,
-      max_bytes: cfg.defaults.max_bytes,
-    });
+    const o = { timeout_ms: cfg.defaults.timeout_ms, max_bytes: cfg.defaults.max_bytes };
+    const schema =
+      sv.transport === "rest"
+        ? await (d.rest as RestToolClient).toolSchema(sv.server, t.remote_tool, o)
+        : await d.mcp.toolSchema(ref, t.remote_tool, o);
     live = schema === null ? null : await pinHash(schema);
     schemaCache.set(k, { hash: live, at: now });
   }
@@ -233,8 +286,15 @@ async function checkPin(
 }
 
 /**
- * Registers every allowed integration tool. Returns the registry names. Only MCP tools exist so far;
- * a REST tool in config is refused here until its adapter is built (Smartlead, I3).
+ * Registers every allowed integration tool, MCP and REST alike, through the one tool registry. Returns
+ * the registry names. Per tool:
+ * - the provider is held to `max_cost_gbp` too: as an argument (`max_charge_arg`), as a header
+ *   (`cap_header`, treg's X-Treg-Route-Max-Cost), or by a fixed price;
+ * - a REST call carries an idempotency key derived from the registry's effect key, so a retry the
+ *   provider receives twice is a replay, never a second charge (rule 17 at the provider too);
+ * - a REST refusal where nothing happened (bad key, over our cap, a 4xx) is a ToolBlockedError (or a
+ *   KeyFailedError), so the registry releases the reservation; anything else may have happened and
+ *   is kept as spent at the maximum.
  */
 export function registerIntegrationTools(registry: ToolRegistry, d: IntegrationDeps): string[] {
   const cfg = d.config ?? loadIntegrationsConfig();
@@ -242,12 +302,11 @@ export function registerIntegrationTools(registry: ToolRegistry, d: IntegrationD
   const names: string[] = [];
   for (const sv of cfg.servers)
     for (const t of sv.tools) {
-      if (sv.transport !== "mcp")
-        throw new Error(`${sv.server}: ${sv.transport} tools have no adapter yet (${t.name})`);
       const sourceId = sv.source_id as string; // config check: tools need a source
-      // The provider's own cap for a variable-cost tool (config check: both or neither are set).
+      const cap = t.provider_cap ?? (t.max_charge_arg ? "arg" : undefined);
+      // The provider's own cap for a variable-cost tool, in USD rounded down to the cent.
       const capUsd =
-        t.max_cost_gbp !== undefined && t.max_charge_arg
+        t.max_cost_gbp !== undefined && (cap === "arg" || cap === "header")
           ? maxChargeUsd(t.max_cost_gbp, usdToGbp)
           : null;
       if (capUsd !== null && capUsd < 0.01)
@@ -281,7 +340,8 @@ export function registerIntegrationTools(registry: ToolRegistry, d: IntegrationD
             ...structuredClone(callerArgs),
             ...structuredClone(t.fixed_args ?? {}),
           };
-          if (t.max_charge_arg && capUsd !== null) setPath(args, t.max_charge_arg, capUsd);
+          if (cap === "arg" && t.max_charge_arg && capUsd !== null)
+            setPath(args, t.max_charge_arg, capUsd);
           const request = { tool: t.remote_tool, args };
 
           // Dry run: the cache only. No network, no key, no cost.
@@ -289,7 +349,10 @@ export function registerIntegrationTools(registry: ToolRegistry, d: IntegrationD
             const cached = await d.storage.vault.fetches.get(await fetchKey(sourceId, request));
             const nowIso = new Date((d.now ?? Date.now)()).toISOString();
             const fresh =
-              cached?.status === "ok" && cached.expires_at > nowIso && cached.body !== null;
+              t.cache !== "never" &&
+              cached?.status === "ok" &&
+              cached.expires_at > nowIso &&
+              cached.body !== null;
             return {
               result: fresh
                 ? { dry_run: true, cached: true, body: cached?.body }
@@ -306,29 +369,68 @@ export function registerIntegrationTools(registry: ToolRegistry, d: IntegrationD
 
           const key = env.keys?.[sv.auth.key];
           if (!key) throw new ToolBlockedError(t.name, `no ${sv.auth.key} for a live call`);
+          if (sv.transport === "rest" && !d.rest)
+            throw new ToolBlockedError(t.name, `no REST adapter for ${sv.server}`);
           const ref: McpServerRef = {
             server: sv.server,
             url: serverUrl(sv),
             headers: serverHeaders(sv, key),
           };
+          const o = { timeout_ms: cfg.defaults.timeout_ms, max_bytes: cfg.defaults.max_bytes };
+          // What the provider said this call cost (REST: treg's X-Treg-Cost-Micro), and its call id.
+          let providerUsd: number | null = null;
+          let callId: string | null = null;
+
+          const callProvider = async (): Promise<unknown> => {
+            if (sv.transport === "mcp")
+              return (await d.mcp.callTool(ref, t.remote_tool, args, o)).result;
+            const headers: Record<string, string> = { ...ref.headers, ...(t.fixed_headers ?? {}) };
+            if (cap === "header" && sv.cap_header && capUsd !== null)
+              headers[sv.cap_header] = capUsd.toFixed(2);
+            if (sv.idempotency_header)
+              // The same call (task, tool, arguments) always sends the same key: a retry is a replay.
+              headers[sv.idempotency_header] = (
+                await sha256Hex(await effectKeyFor(env.task.task_id, t.name, rawArgs, false))
+              ).slice(0, 40);
+            const call: RestCall = {
+              server: sv.server,
+              tool: t.remote_tool,
+              method: t.http?.method ?? "POST",
+              url: `${sv.url}/${t.remote_tool}`,
+              query: t.http?.args_in === "query" ? toQuery(t, args) : {},
+              body: t.http?.args_in === "query" ? null : args,
+              headers,
+              ...("query_param" in sv.auth ? { secret_query: { [sv.auth.query_param]: key } } : {}),
+            };
+            try {
+              const r = await (d.rest as RestToolClient).call(call, o);
+              providerUsd = r.cost_usd;
+              callId = r.call_id;
+              return r.result;
+            } catch (e) {
+              if (!(e instanceof RestToolError)) throw e;
+              const msg = scrub(e.message, [key]) as string;
+              if (e.reason === "auth") throw new KeyFailedError(sv.auth.key, msg);
+              if (e.nothingHappened) throw new ToolBlockedError(t.name, msg);
+              throw new Error(msg);
+            }
+          };
+
           try {
             const got = await d.sources.fetch(
               sourceId,
               request,
-              { metered_by_caller: true },
+              { metered_by_caller: true, fresh: t.cache === "never" },
               async () => {
                 // Only a real network call checks the pin (a cache hit needs no server).
                 await checkPin(d, cfg, sv, t, ref);
-                const r = await d.mcp.callTool(ref, t.remote_tool, args, {
-                  timeout_ms: cfg.defaults.timeout_ms,
-                  max_bytes: cfg.defaults.max_bytes,
-                });
+                const raw = await callProvider();
                 // Read the response into typed JSON (personal fields dropped) BEFORE it's cached. A
                 // format our parser can't read pauses the source, like a schema change.
                 // The key is scrubbed HERE too, before the body is cached: a server that echoes our key
                 // back must never get it into source_fetches (the registry scrubs only what it returns).
                 try {
-                  const body = scrub(parseResponse(t.response, r.result), [key]);
+                  const body = scrub(parseResponse(t.response, raw), [key]);
                   // A parsed response's shape is guaranteed by our strict parser (it refuses anything
                   // it can't read, above), and optional fields or an empty list legitimately vary. So
                   // the source registry's one-fingerprint-per-source drift check gets a fixed value
@@ -349,11 +451,19 @@ export function registerIntegrationTools(registry: ToolRegistry, d: IntegrationD
                 }
               },
             );
+            const reported =
+              providerUsd !== null ? Math.round(providerUsd * usdToGbp * 1e6) / 1e6 : null;
             return {
-              result: { cached: got.cached, fetched_at: got.fetched_at, body: got.body },
+              result: {
+                cached: got.cached,
+                fetched_at: got.fetched_at,
+                body: got.body,
+                ...(callId ? { call_id: callId } : {}),
+              },
               untrusted: true,
-              // A cache hit costs nothing; a live call costs the listed price.
-              ...(got.cached ? { cost_gbp: 0 } : {}),
+              // A cache hit costs nothing; a live call costs what the provider reported (converted
+              // to GBP), else the listed price (the registry uses the maximum for a variable tool).
+              ...(got.cached ? { cost_gbp: 0 } : reported !== null ? { cost_gbp: reported } : {}),
             };
           } catch (e) {
             if (e instanceof SourceRefused) throw new ToolBlockedError(t.name, e.message);

@@ -3,6 +3,7 @@ import {
   backlinksOf,
   buildDigest,
   CRM_STAGES,
+  crmBusinessId,
   crmCompany,
   crmCsv,
   crmList,
@@ -524,9 +525,11 @@ export function mountV3(
     });
   });
 
+  // Keyed on business_id (outbound overhaul): gb-ch:<number>, us-<state>:<id> or bz:<id>. An old
+  // 8-character Companies House number still works (it is the gb-ch alias), so old links don't break.
   app.get("/api/crm/:id", async (c) => {
-    const id = c.req.param("id").toUpperCase();
-    if (!/^[A-Z0-9]{8}$/.test(id)) return c.json({ error: "bad_company_number" }, 400);
+    const id = crmBusinessId(decodeURIComponent(c.req.param("id")));
+    if (!id) return c.json({ error: "bad_business_id" }, 400);
     return c.json(await crmCompany(storageFor(c.env), id, c.req.query("synthetic") === "1"));
   });
 }

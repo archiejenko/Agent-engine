@@ -1903,3 +1903,43 @@ Plan: `brain/build-reports/os-country-aware-plan.md`. Gate: `docs/gates/os-m0b.m
 - **Follow-up:** backlog #2. The queue pause must stop every job that writes company data, or be renamed.
   It's a precondition for the first live send (v4 Phase 4 gate), owned by the integrations session.
 - **Who:** Archie, 2026-12-04.
+
+## 2026-12-05 — Outbound overhaul approved (PLAN-outbound.md, D1–D9)
+
+- **What:** Archie approved the outbound plan. The new-phase pause of 2026-12-04 is **lifted for the
+  outbound overhaul only** (phases 1→7 on fakes; stop before Phase 8 spends and before Phase 9 sends).
+- **D1:** the integrations and `prod-first-load` branches were merged as their own commit (tag
+  `outbound-phase-0`), passing the full protocol before new code.
+- **D2 — overrides integrations decision 1 ("no Google Maps scrapers") and the place-id-only rule, for
+  `treg_local_business` only.** Google Maps listings come in through treg/MapsData, lane
+  `paid_own_use`, tier 4. Never stored: review text, reviewer or owner names. Free-mail and (UK)
+  unmatched addresses are dropped (a flag is kept). Rows never approved into a campaign are purged after
+  365 days (`sources.retain_days`). Apify Maps Actors stay refused; `google_places_us` stays id-only.
+- **D3 — Gemini as a second model provider**, behind `ModelClient`, for `icp_research` and `list_build`
+  only (with Google grounding tools and a Batch adapter). Claude stays for brief, write, verify and
+  reply; the Claude adapter refuses a grounded request. CLAUDE.md §2 updated.
+- **D4:** Claude drafts the "how we got your details" page (Article 14) for Archie to edit and approve
+  before Phase 9.
+- **D5:** reply classification automatic; sending a reply is a node on the autonomy ladder from D1.
+- **D6:** only `web_build` is `fulfilment_ready`; offer-fit scores are computed for all offers.
+- **D7:** US pilot metro Tampa Bay (Hillsborough + Pinellas).
+- **D8:** `www2.census.gov` allowlisted once to fetch the county CBP file, committed as a versioned
+  fixture (URL + date), then the host is removed.
+- **D9:** `mapsdata.ai` allowlisted for docs and terms only.
+- **Change (Archie):** reports run Local Falcon Maps rank only for offers that use rank (`marketing`,
+  `reputation`); `web_build` reports skip it.
+- **Who:** Archie, 2026-12-05.
+
+## 2026-12-05 — Every paid integration tool is effect-recorded
+
+- **What:** a tool that spends declares `max_cost_gbp` (the config loader refuses one without it) and
+  every such call is recorded before it runs (rule 17), Exa included. A same-task repeat replays the
+  stored result; another task's repeat can still be a £0 cache hit. treg calls carry
+  `X-Treg-Route-Max-Cost` (the cap in USD) and an `Idempotency-Key` derived from the effect key.
+- **Why:** the outbound plan's rule "every paid call has `max_cost_gbp` and is effect-recorded".
+  Changed old tests: the Exa "repeat is a £0 cache hit" tests now expect an effect replay within the
+  same task.
+- **NeverBounce's key** can only travel in the URL query. It is passed separately (`secret_query`),
+  added to the URL inside the adapter only, and scrubbed from every error; a planted-key test scans
+  every table.
+- **Who:** Claude (implementing the approved plan), 2026-12-05.

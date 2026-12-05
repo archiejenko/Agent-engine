@@ -1,6 +1,6 @@
 ---
 type: plan
-status: draft, waiting for Archie (the only planning stop)
+status: approved 2026-12-05 (D1–D9 yes; D6 and Local Falcon changes below); building phase by phase
 date: 2026-12-05
 branch: claude/outbound-engine-overhaul-gjxc6p
 replaces: the single-playbook outreach flow (sme_outreach as the main path); slots into v4 Phase 3 nodes, integrations I2/I3 and cockpit M1/M2
@@ -444,13 +444,15 @@ runs on fakes every phase.
 | `resolve_entity` | £0 (adjudication £0.006 on ≤ 5%) | existing |
 | `contacts_find` | £0.00 (CH directors) to £0.04 cap per business | treg routed people finder, `X-Treg-Route-Max-Cost` = cap |
 | `verify_email` | £0.0063 per address | $0.008 PAYG [search] |
-| `report` | £0.064 (cap £0.08) | ~10 treg calls, Local Falcon 9 points dominates |
+| `report` (offer uses rank: `marketing`, `reputation`) | £0.064 (cap £0.08) | ~10 treg calls, Local Falcon 9 points dominates |
+| `report` (offer doesn't use rank: `web_build`, `video`, `sales_systems`) | ~£0.006–£0.02 (cap £0.03) | site + listing checks only; **no Local Falcon** (Archie, 2026-12-05) |
 | `next_best_offer`, `plan_generate`, `allocation_gate` | £0 | deterministic |
 | brief / write / verify / reply | existing estimates (v4 §3) | |
 
 **Cost per sendable lead (UK, one 100-business sample, estimate):** mapping ~£0.15 + contacts ~£0.50 +
-verify ~£0.63 + reports for ~35 passing ~£2.25 ≈ **£3.50 total, ~£0.10 per sendable lead**, before
-writing (~£0.03). Gate A measures the real number.
+verify ~£0.63 + `web_build` reports (no rank) for ~35 passing ~£0.50 ≈ **£1.80 total, ~£0.05 per
+sendable lead**, before writing (~£0.03). With rank reports (`marketing`/`reputation`) the reports are
+~£2.25 and the total ≈ £3.50 (~£0.10 per lead). Gate A measures the real number.
 
 **Per phase:** phases 1–7 run on fakes only: **£0 external spend**. Phase 8: ≤ £50 mapping + the
 100-business sample (≈ £3.50, cap £10). Phase 9: 50 sends ≈ £1.50 model + Smartlead plan (monthly,
@@ -594,6 +596,30 @@ conflict with CLAUDE.md or a rule, or Phase 8/9.
 | D7 | US pilot metro | Tampa Bay (Hillsborough + Pinellas), in Florida |
 | D8 | Census CBP file | You download the county CBP file (I'll give the exact URL in Phase 2), or allowlist `www2.census.gov` for the build |
 | D9 | Allowlist `mapsdata.ai` (docs + terms only) | Yes, so Phase 1 reads the CSV columns and retention terms first-hand |
+
+## 12a. Decisions (Archie, 2026-12-05)
+
+- **D1–D5, D7, D9:** yes as recommended. D1: the merge is its own commit (tag `outbound-phase-0`)
+  and passed the full protocol before new code. D4: I draft the "how we got your details" page
+  (identity, purpose, legitimate interests, data source, categories, retention, rights incl.
+  objection/opt-out) for Archie to edit and approve before Phase 9.
+- **D6:** `web_build` only is `fulfilment_ready`, but offer-fit scores are computed for **all**
+  offers so the plan card shows demand for each.
+- **D7:** Tampa Bay = Hillsborough + Pinellas.
+- **D8:** allowlist `www2.census.gov` once, commit the county CBP file as a versioned fixture (URL +
+  date), then remove the host.
+- **Change:** the report step runs Local Falcon Maps rank only when the chosen offer `uses_rank`
+  (`marketing`, `reputation`); `web_build` reports skip it (§10 updated).
+
+**Found in Phase 1 (first-hand reads):**
+- MapsData's CSV has **no place id column** (17 columns). Rows are anchored by name + postcode/address
+  + domain; `external_ids(places_id)` stays empty for this source. City scrapes can leak rows from
+  outside the city, so Phase 2 re-places each row by its postcode / ZIP.
+- treg path parameters are sent as query parameters (assumption; confirmed on the first live call in
+  Phase 8). NeverBounce's error status names and price are assumed until Phase 9.
+- Every paid integration tool (Exa included) is now effect-recorded with a `max_cost_gbp`.
+- Git tags can't be pushed from cloud sessions (the proxy refuses them): tags `outbound-phase-N` are
+  local only and named in each gate report with their commit.
 
 ## 13. What you need to set up before Phase 8
 

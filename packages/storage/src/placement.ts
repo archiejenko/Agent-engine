@@ -47,6 +47,8 @@ const FACTS = [
   "sources",
   "source_fetches",
   "briefs",
+  // outbound overhaul: which origins found each business (PLAN-outbound.md §4.1)
+  "business_origins",
 ] as const;
 
 const TELEMETRY = [
@@ -119,6 +121,17 @@ const CORE = [
   "allocation_runs",
   "node_autonomy",
   "node_autonomy_events",
+  // outbound overhaul (PLAN-outbound.md §3, §7, §8, §9)
+  "offers",
+  "offer_research",
+  "market_cells",
+  "market_cell_runs",
+  "plan_proposals",
+  "cell_rejections",
+  "campaign_allocations",
+  "allocation_events",
+  "cross_sell_log",
+  "candidate_icps",
   // customers and outreach
   "customers",
   "watches",

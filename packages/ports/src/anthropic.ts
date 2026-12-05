@@ -80,6 +80,10 @@ export class AnthropicModelClient implements ModelClient {
  *   the user turn, in its own delimited block.
  */
 export function messageParams(req: ModelRequest, role: RoleModelConfig) {
+  if (req.grounding?.length)
+    throw new Error(
+      `${req.prompt_id} v${req.prompt_version}: grounding tools are Gemini only (decision D3); this request can't run on Claude`,
+    );
   if (req.json_schema) {
     const problems = structuredOutputProblems(req.json_schema);
     if (problems.length)

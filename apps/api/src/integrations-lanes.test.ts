@@ -74,7 +74,8 @@ async function setup() {
   storage = await openSqliteStorage(":memory:");
   const cfg = liveCfg();
   const raw = structuredClone(rawConfig.integrations) as IntegrationsConfig;
-  for (const sv of raw.servers)
+  // Exa only: the outbound servers (treg, NeverBounce) are pinned in their own tests.
+  for (const sv of raw.servers.filter((x) => x.server === "exa"))
     for (const t of sv.tools)
       t.schema_sha256 = await pinHash(
         t.remote_tool === "web_search_exa" ? SEARCH_SCHEMA : EXA_FETCH_SCHEMA,

@@ -76,9 +76,9 @@
       "name": "GEMINI_API_KEY",
       "label": "Gemini API",
       "host": "generativelanguage.googleapis.com",
-      "purpose": "Website extraction with Gemini 4 Hydrogen, only when models.json website_extractor.model is \"gemini-4-hydrogen\". No agent uses it.",
+      "purpose": "Gemini, behind the ModelClient port only: website extraction (when models.json website_extractor.model is a Gemini model), and the outbound overhaul's icp_research (gemini-4-carbon) and list_build (gemini-3.8-flash) nodes (decision D3, 2026-12-05). Every other agent role stays on Claude.",
       "model": false,
-      "playbooks": ["website_ingest"],
+      "playbooks": ["website_ingest", "icp_research", "list_build"],
       "tools": []
     },
     {
@@ -143,6 +143,32 @@
       "model": false,
       "playbooks": [],
       "tools": []
+    },
+    {
+      "name": "TREG_API_TOKEN",
+      "label": "treg (MapsData scrapes, work-email finder)",
+      "host": "treg.to",
+      "purpose": "Outbound overhaul: Google Maps lead scrapes through MapsData (the Market Map) and the routed work-email finder. Sent as X-Treg-Token. An org-scoped agent token (treg org agent-new), never a personal sign-in. Every paid call carries X-Treg-Route-Max-Cost and an Idempotency-Key.",
+      "model": false,
+      "playbooks": [],
+      "tools": [
+        "maps_scrape_validate",
+        "maps_scrape_start",
+        "maps_scrape_status",
+        "maps_scrape_results",
+        "people_email_find"
+      ],
+      "aliases": ["TREG_TOKEN"]
+    },
+    {
+      "name": "NEVERBOUNCE_API_KEY",
+      "label": "NeverBounce (email verification)",
+      "host": "api.neverbounce.com",
+      "purpose": "Outbound overhaul: verifies a named work email before any send (only 'valid' passes). NeverBounce takes the key in the URL query: the port builds that URL itself and never logs, caches or returns it.",
+      "model": false,
+      "playbooks": [],
+      "tools": ["verify_email"],
+      "aliases": []
     }
   ]
 }
