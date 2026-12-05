@@ -249,6 +249,9 @@ export function registerLetterTools(
       allowed_roles: ["writer"],
       rate_limit_per_min: 120,
       cost_gbp_per_call: 0,
+      // The hard gate (PLAN-outbound.md §7): only to a business in an approved campaign.
+      requires_allocation: "letter",
+      business_arg: "entity_id",
     },
     async (args, { task }) => {
       const a = args as {

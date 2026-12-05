@@ -12,7 +12,7 @@ import { NODE_FAKE_HANDLERS } from "../fakes.ts";
 import { handleReplyNode } from "../handle-reply.ts";
 import { sendNode } from "../send.ts";
 import { makeSuppressor } from "../suppress.ts";
-import { seedTestOpportunity } from "../testing.ts";
+import { allocateTestBusinesses, seedTestOpportunity } from "../testing.ts";
 
 /**
  * v4 Phase 3 gate: a dry-run smoke test of 50 touches through comply → send → reply handling. Every
@@ -25,6 +25,12 @@ describe("dry-run smoke test: 50 touches", () => {
   it("50 touches pass every guardrail end to end", async () => {
     const storage = await openSqliteStorage(":memory:");
     const { opportunity_id } = await seedTestOpportunity(storage, "opp_smoke");
+    // Since outbound Phase 3 a send needs an approved campaign allocation (PLAN-outbound.md §7).
+    await allocateTestBusinesses(
+      storage,
+      Array.from({ length: 50 }, (_, i) => String(70_000_000 + i)),
+      { opportunityId: "opp_smoke" },
+    );
     const cfg: InfraConfig = structuredClone(loadInfraConfig());
     cfg.sender.from_email = "hello@sender.example";
     cfg.sender.legal.company_number = "12345678";

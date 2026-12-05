@@ -9,6 +9,7 @@ import { Inbox } from "./Inbox.tsx";
 import { Inboxes } from "./Inboxes.tsx";
 import { ControlsTabs, Keys } from "./Keys.tsx";
 import { MarketMap } from "./Map.tsx";
+import { OutboundPlanPage } from "./OutboundPlan.tsx";
 import { engineOpen, legacyRoute, redirectOf, tabOf } from "./os/routes.ts";
 import { EmptyState, MorePage, PlaceholderPage, Shell } from "./os/Shell.tsx";
 import { Plan } from "./Plan.tsx";
@@ -110,6 +111,8 @@ export function App() {
             { label: "Inbox", href: "#/more/inbox" },
           ]}
         />
+      ) : page === "/map/plan" ? (
+        <OutboundPlanPage />
       ) : page === "/map" || page.startsWith("/map?") ? (
         <MarketMap />
       ) : page === "/agents" ? (

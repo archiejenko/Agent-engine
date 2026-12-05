@@ -8,6 +8,7 @@ import { enrichNode } from "./enrich.ts";
 import { handleReplyNode } from "./handle-reply.ts";
 import { mapCellNode } from "./map-cell.ts";
 import { measureNode } from "./measure.ts";
+import { planGenerateNode } from "./plan-generate.ts";
 import { resolveEntityNode } from "./resolve.ts";
 import { sendNode } from "./send.ts";
 import { verifyNode } from "./verify.ts";
@@ -36,6 +37,7 @@ export const NODE_IMPLS: Record<string, { env: NodeEnvKind; run: Run }> = {
   "enrich@1": { env: "enrich", run: enrichNode },
   "handle_reply@1": { env: "realtime", run: handleReplyNode },
   "map_cell@1": { env: "map", run: mapCellNode },
+  "plan_generate@1": { env: "deterministic", run: planGenerateNode },
 };
 
 /** Every catalogued node has an implementation whose env matches its contract. */

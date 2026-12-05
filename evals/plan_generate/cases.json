@@ -1,0 +1,67 @@
+{
+  "_note": "Hand-computed known-answer cases for plan_generate@1 (PLAN-outbound.md §9). Synthetic businesses; no live data. Margin per cell = eligible × P(paid) × (price − cost to serve) − eligible × cost per lead, with P(paid) = 1/300 (allocator prior Beta(1,299), assumed), web_build £149 − £40, cost per lead £0.0543. Free-mail, website-holding and (UK) unmatched businesses are never eligible for a cold email.",
+  "version": 1,
+  "thresholds": {
+    "known_answers_min": 1,
+    "allocated_before_approval_max": 0,
+    "nondeterministic_max": 0
+  },
+  "cases": [
+    {
+      "id": "uk-bolton-bury-plumbers",
+      "cells": [
+        {
+          "cell_id": "UK:E08000001:plumber",
+          "market": "UK",
+          "region_code": "E08000001",
+          "region_name": "Bolton",
+          "rows": 16,
+          "fit": 13,
+          "members": {
+            "eligible": 10,
+            "free_mail": 2,
+            "unmatched_sole_trader": 1,
+            "has_website": 3
+          }
+        },
+        {
+          "cell_id": "UK:E08000002:plumber",
+          "market": "UK",
+          "region_code": "E08000002",
+          "region_name": "Bury",
+          "rows": 4,
+          "fit": 4,
+          "members": { "eligible": 4 }
+        }
+      ],
+      "expected": {
+        "proposed": true,
+        "campaigns": 1,
+        "allocation": 14,
+        "total_gbp": 0.76,
+        "margin_gbp": 4.33,
+        "cells": [["UK:E08000001:plumber", 10, 3.09], ["UK:E08000002:plumber", 4, 1.24]]
+      }
+    },
+    {
+      "id": "uk-nothing-eligible",
+      "cells": [
+        {
+          "cell_id": "UK:E08000003:plumber",
+          "market": "UK",
+          "region_code": "E08000003",
+          "region_name": "Manchester",
+          "rows": 6,
+          "fit": 3,
+          "members": { "free_mail": 3, "unmatched_sole_trader": 1, "has_website": 2 }
+        }
+      ],
+      "expected": { "proposed": false }
+    },
+    {
+      "id": "no-mapped-cells",
+      "cells": [],
+      "expected": { "proposed": false }
+    }
+  ]
+}

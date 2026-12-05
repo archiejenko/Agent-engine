@@ -1,5 +1,5 @@
 import type { NodeResult } from "@ae/contracts";
-import { isSuppressed } from "@ae/guardrails";
+import { checkAllocation, isSuppressed } from "@ae/guardrails";
 import { ToolBlockedError } from "@ae/infra";
 import type { TouchRow } from "@ae/storage";
 import { done, failed, type SendEnv } from "./types.ts";
@@ -7,6 +7,10 @@ import { done, failed, type SendEnv } from "./types.ts";
 /**
  * send@1 (the ONLY node with an external effect, PLAN.md §3). It never calls a model and never sees raw
  * fetched content. In order:
+ * 0. the hard gate AGAIN at send time (PLAN-outbound.md §7): the business must hold an allocation in this
+ *    campaign, approved by Archie, in a state that allows a send; and the campaign must still be inside
+ *    its stage-1 test size (the burn check). An over-allocated campaign is refused and raised as ONE
+ *    exception decision. Nothing is recorded for a refused business;
  * 1. suppression is checked AGAIN at send time (it may have changed since comply ran);
  * 2. a paused inbox (a breaker trip) queues nothing and sends nothing;
  * 3. the touch is recorded (once: the touch id is the key);
@@ -58,6 +62,15 @@ export async function sendNode(
   if (prior && prior.status === "sent")
     return done({ touch_id: t.touch_id, sent: !prior.dry_run, dry_run: prior.dry_run });
 
+  const gate = await checkAllocation(env.storage, {
+    business_id: t.business_id,
+    opportunity_id: t.opportunity_id,
+    action: "send",
+  });
+  if (!gate.allowed) return failed("not_allocated", gate.reason);
+  const over = await overAllocated(env, t.opportunity_id, gate.allocation?.version ?? t.version);
+  if (over) return failed("over_allocated", over);
+
   const suppressedBy = await isSuppressed(
     env.storage,
     { email: input.recipient, business_id: t.business_id },
@@ -84,6 +97,7 @@ export async function sendNode(
         role: "operator",
         step_tools: ["send_email"],
         meter: { node_id: "send@1" },
+        allocation: { business_id: t.business_id, opportunity_id: t.opportunity_id },
       },
     );
     const res = r.result as { sent?: boolean; blocked?: string; dry_run?: boolean };
@@ -99,6 +113,13 @@ export async function sendNode(
       synthetic: env.synthetic,
     });
     await env.storage.touches.setStatus(t.touch_id, "sent", { sent_at: at });
+    // Lead burn: a real send uses the allocation up (a dry run burns nothing).
+    if (!r.dry_run)
+      await env.storage.campaignAllocations.setState(t.opportunity_id, t.business_id, "sent", {
+        reason: `sent (touch ${t.touch_id})`,
+        actor: "send@1",
+        at,
+      });
     return done(
       { touch_id: t.touch_id, sent: !r.dry_run, dry_run: r.dry_run },
       r.dry_run ? 0 : 0.001,
@@ -117,4 +138,39 @@ export async function sendNode(
     // We can't tell whether the provider sent it: the effect is "unknown" and a person settles it.
     return failed("outcome_unknown", (e as Error).message);
   }
+}
+
+/**
+ * The burn check: real sends in this campaign have reached its stage-1 test size. Returns why, after
+ * opening ONE exception decision for the campaign (record-only; the send is already refused).
+ */
+async function overAllocated(
+  env: SendEnv,
+  opportunityId: string,
+  version: number,
+): Promise<string | null> {
+  const row = await env.storage.portfolio.opportunities.get(opportunityId, version);
+  const cfg = row?.config as { kind?: string; campaign?: { stage_gate?: { sends?: number } } };
+  const cap = cfg?.kind === "outbound_campaign" ? cfg.campaign?.stage_gate?.sends : undefined;
+  if (!cap) return null;
+  const sent = (await env.storage.campaignAllocations.forOpportunity(opportunityId)).filter((a) =>
+    ["sent", "cooling", "exhausted"].includes(a.state),
+  ).length;
+  if (sent < cap) return null;
+  const ref = `campaign:${opportunityId}`;
+  if (!(await env.storage.decisions.openFor("outbound_overallocation", ref)))
+    await env.storage.decisions.open({
+      type: "outbound_overallocation",
+      source_ref: ref,
+      summary: `Campaign ${opportunityId} has used its ${cap}-send stage test. Further sends are refused until a new stage is approved with its results.`,
+      money_at_stake_gbp: 0,
+      money_kind: "none",
+      options: [{ key: "noted", label: "Noted", effect: "Nothing changes: sends stay refused." }],
+      recommended: "noted",
+      safe_default: "noted",
+      deadline: new Date(env.now().getTime() + 72 * 3_600_000).toISOString(),
+      context: { opportunity_id: opportunityId, cap, sent },
+      synthetic: env.synthetic,
+    });
+  return `campaign ${opportunityId} has used its ${cap}-send stage test`;
 }

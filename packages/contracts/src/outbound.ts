@@ -197,3 +197,86 @@ export type BusinessOrigin = z.infer<typeof BusinessOrigin>;
 /** NeverBounce's raw result codes (contacts.verify_result). Only `valid` passes the send rules. */
 export const VerifyResult = z.enum(["valid", "invalid", "disposable", "catchall", "unknown"]);
 export type VerifyResult = z.infer<typeof VerifyResult>;
+
+/** One cell (arm) inside a proposed campaign, with the figures behind its rank. */
+export const PlanCampaignCell = z.strictObject({
+  cell_id: CellId,
+  region_name: z.string(),
+  maps_category: z.string(),
+  /** Hash of the cell's measurements: a rejection holds for 30 days unless it changes. */
+  data_hash: z.string().min(8),
+  /** Members that fit the offer and can be emailed (not free-mail; UK: a matched company). */
+  eligible: z.number().int().nonnegative(),
+  allocated: z.number().int().nonnegative(),
+  /** Share of the cell's mapped businesses this allocation uses up (lead burn). */
+  burn_share: z.number().min(0).max(1),
+  margin_gbp: z.number(),
+});
+export type PlanCampaignCell = z.infer<typeof PlanCampaignCell>;
+
+const Range = z.strictObject({ low: z.number(), mid: z.number(), high: z.number() });
+
+/**
+ * A proposed campaign (PLAN-outbound.md §9): one offer × origin × market over a few cells, sized as a
+ * stage-1 test. Every figure is computed in code; the rates behind them are ASSUMED (rule 23).
+ */
+export const PlanCampaign = z.strictObject({
+  campaign_id: z.string().regex(/^cmp_[a-z0-9_]{4,60}$/),
+  /** 1 as proposed; an edit by Archie makes the next version. */
+  version: z.number().int().positive(),
+  market: Market,
+  offer_id: OfferId,
+  origin: Origin,
+  channel: z.enum(["email"]),
+  cells: z.array(PlanCampaignCell).min(1),
+  business_ids: z.array(BusinessId),
+  allocation: z.number().int().nonnegative(),
+  /** UK businesses with no matched company or only a free-mail address: letters, never cold email. */
+  letter_only: z.number().int().nonnegative(),
+  cost: z.strictObject({
+    per_lead_gbp: z.number().min(0),
+    enrichment_gbp: z.number().min(0),
+    send_gbp: z.number().min(0),
+    total_gbp: z.number().min(0),
+  }),
+  expected: z.strictObject({
+    p_paid: z.number().min(0).max(1),
+    replies: Range,
+    sales: Range,
+    margin_gbp: z.number(),
+    payback: z.string(),
+  }),
+  capacity: z.strictObject({
+    sends_per_day: z.number().int().nonnegative(),
+    inboxes_needed: z.number().int().nonnegative(),
+  }),
+  stage_gate: z.strictObject({
+    sends: z.number().int().positive(),
+    spend_cap_gbp: z.number().min(0),
+    pass: z.string(),
+    kill: z.string(),
+  }),
+  assumed: z.boolean(),
+  /**
+   * An existing, already signed opportunity version the businesses join (e.g. opportunity #1 once it
+   * runs on allocations), instead of a new campaign opportunity. Absent: a new `opp_<campaign>`.
+   */
+  target: z
+    .strictObject({ opportunity_id: z.string().min(1), version: z.number().int().positive() })
+    .nullable()
+    .optional(),
+  edited: z
+    .strictObject({ from_version: z.number().int().positive(), changes: z.array(z.string()) })
+    .nullable(),
+});
+export type PlanCampaign = z.infer<typeof PlanCampaign>;
+
+/** Archie's edit of one campaign: it may only narrow it (fewer businesses, fewer cells). */
+export const PlanCampaignEdit = z.strictObject({
+  // At least one business: to send none, leave the campaign out (payload.exclude).
+  allocation: z.number().int().positive().optional(),
+  drop_cells: z.array(CellId).optional(),
+});
+export type PlanCampaignEdit = z.infer<typeof PlanCampaignEdit>;
+export const PlanEdits = z.strictObject({ campaigns: z.record(z.string(), PlanCampaignEdit) });
+export type PlanEdits = z.infer<typeof PlanEdits>;

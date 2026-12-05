@@ -86,6 +86,9 @@ importers:
       '@ae/graph':
         specifier: workspace:*
         version: link:../../packages/graph
+      '@ae/guardrails':
+        specifier: workspace:*
+        version: link:../../packages/guardrails
       '@ae/infra':
         specifier: workspace:*
         version: link:../../packages/infra
@@ -269,6 +272,9 @@ importers:
       '@ae/graph':
         specifier: workspace:*
         version: link:../graph
+      '@ae/guardrails':
+        specifier: workspace:*
+        version: link:../guardrails
       '@ae/opportunity':
         specifier: workspace:*
         version: link:../opportunity

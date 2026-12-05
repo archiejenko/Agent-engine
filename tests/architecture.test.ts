@@ -372,3 +372,74 @@ describe("v4 sales linked to opportunities (Archie's precondition for distribute
     expect(lc).not.toMatch(/revenue_gbp: row\.revenue_gbp/);
   });
 });
+
+describe("outbound Phase 3: no lead is touched outside an approved campaign (PLAN-outbound.md §7)", () => {
+  const read = (f: string) => readFileSync(join(ROOT, f), "utf8");
+  const TESTS = [
+    /__tests__\//,
+    /\.test\.tsx?$/,
+    /^apps\/api\/src\/gates\//,
+    /^apps\/agent-runner\/src\/gates\//,
+  ];
+  const outside = (allowed: RegExp[], pattern: RegExp) =>
+    files.filter((f) => !allowed.some((a) => a.test(f))).filter((f) => pattern.test(read(f)));
+
+  it("allocations are created only from Archie's approved plan (infra/outbound-plan.ts)", () => {
+    expect(
+      outside(
+        [/^packages\/storage\//, /^packages\/infra\/src\/outbound-plan\.ts$/, ...TESTS],
+        /campaignAllocations\.createApproved\(/,
+      ),
+    ).toEqual([]);
+  });
+
+  it("allocation state moves only in send@1, the plan path and the test helper", () => {
+    expect(
+      outside(
+        [
+          /^packages\/storage\//,
+          /^packages\/nodes\/src\/send\.ts$/,
+          /^packages\/infra\/src\/outbound-plan\.ts$/,
+          /^packages\/infra\/src\/testing-allocations\.ts$/,
+          ...TESTS,
+        ],
+        /campaignAllocations\.setState\(/,
+      ),
+    ).toEqual([]);
+  });
+
+  it("the test allocation and plan-seeding helpers are used only by tests, gates and evals", () => {
+    expect(
+      outside(
+        [
+          /^packages\/infra\/src\/testing-allocations\.ts$/,
+          /^packages\/infra\/src\/index\.ts$/,
+          /^packages\/nodes\/src\/testing\.ts$/,
+          /^packages\/nodes\/src\/evals\.ts$/,
+          ...TESTS,
+        ],
+        /\ballocateForTest\b|\ballocateTestBusinesses\b|\bseedPlanCells\b/,
+      ),
+    ).toEqual([]);
+  });
+
+  it("no SQL outside the storage package writes campaign_allocations", () => {
+    expect(
+      outside(
+        [/^packages\/storage\//, ...TESTS],
+        /(INSERT[^"'`]*INTO|UPDATE)\s+campaign_allocations/i,
+      ),
+    ).toEqual([]);
+  });
+
+  it("every entry point checks the gate (registry, runner, graph entry, send@1, touch start)", () => {
+    expect(read("packages/infra/src/tools.ts")).toMatch(/checkAllocation\(/);
+    expect(read("packages/infra/src/runner.ts")).toMatch(/assertAllocated\(/);
+    expect(read("packages/nodes/src/send.ts")).toMatch(/checkAllocation\(/);
+    expect(read("packages/nodes/src/graph-bindings.ts")).toMatch(/allocation_gate/);
+    expect(read("apps/agent-runner/src/service.ts")).toMatch(/checkAllocation\(/);
+    expect(read("packages/opportunity/src/compile-config.ts")).toMatch(
+      /entry: "allocation"|"allocation"/,
+    );
+  });
+});

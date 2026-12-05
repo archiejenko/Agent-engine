@@ -47,6 +47,7 @@ describe("opportunity #1 compiles (gate check 3)", () => {
     expect(r.compiled?.approvalPoints).toEqual(["approve"]);
     const refs = r.spec?.nodes.map((n) => n.ref);
     expect(refs).toEqual([
+      "allocation_gate",
       "detect_signal@1",
       "signal_hit",
       "brief@1",

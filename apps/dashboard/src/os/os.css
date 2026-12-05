@@ -512,3 +512,47 @@ h3,
 .map-grid td.heat {
   background: color-mix(in srgb, var(--c-accent) calc(var(--i, 0) * 60%), var(--c-bg));
 }
+
+/* ---- Outbound plan (outbound Phase 3) -------------------------------------------------------- */
+.plan-campaign {
+  margin: 12px 0;
+  min-width: 0;
+}
+.plan-campaign.left-out {
+  opacity: 0.7;
+}
+.plan-campaign-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+  margin-bottom: 8px;
+}
+.plan-cells {
+  border: 0;
+  padding: 0;
+  margin: 8px 0;
+  min-width: 0;
+}
+.plan-cell {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  padding: 6px 0;
+  min-height: 44px;
+  overflow-wrap: anywhere;
+}
+.plan-allocation {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.plan-allocation input {
+  width: 6rem;
+  max-width: 100%;
+}
+.plan-history {
+  padding-left: 18px;
+  overflow-wrap: anywhere;
+}

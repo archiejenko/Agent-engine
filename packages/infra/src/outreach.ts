@@ -84,6 +84,9 @@ export function registerOutreachTools(
       cost_gbp_per_call: 0,
       // The sending provider's key, injected by the registry on live sends only (v3 rule 20).
       keys: ["SMARTLEAD_API_KEY"],
+      // The hard gate (PLAN-outbound.md §7): only to a business in an approved campaign.
+      requires_allocation: "send",
+      business_arg: "entity_id",
     },
     async (args, { task, dryRun, record, keys }) => {
       const a = args as SendArgs;

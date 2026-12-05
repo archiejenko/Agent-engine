@@ -3,6 +3,7 @@ import { z } from "zod";
 import mappingJson from "./mapping.json" with { type: "json" };
 import categoriesJson from "./maps-categories.json" with { type: "json" };
 import { loadChSicCodes, loadNaics2022, loadPlacesConfig, loadUsPlaces } from "./os.ts";
+import planJson from "./plan.json" with { type: "json" };
 import usRegistryJson from "./us-registry-counts.json" with { type: "json" };
 
 /**
@@ -141,4 +142,56 @@ export const UsRegistryCounts = z.strictObject({
 export type UsRegistryCounts = z.infer<typeof UsRegistryCounts>;
 export function loadUsRegistryCounts(raw: unknown = usRegistryJson): UsRegistryCounts {
   return UsRegistryCounts.parse(withoutNote(raw));
+}
+
+const Assumed = z.literal(true).or(z.literal(false));
+
+/** The plan generator's config (outbound Phase 3, PLAN-outbound.md §9). */
+export const PlanConfig = z
+  .strictObject({
+    version: z.number().int().positive(),
+    stage_test_sends: z.number().int().positive().max(1000),
+    stage_days: z.number().int().positive(),
+    max_campaigns: z.number().int().positive(),
+    /** At most this many live origin × cell × offer arms (PLAN-outbound.md §8). */
+    arms_cap: z.number().int().positive().max(6),
+    rejection_cooldown_days: z.number().int().positive(),
+    min_margin_gbp: z.number().min(0),
+    cost_per_lead_gbp: z.strictObject({
+      assumed: Assumed,
+      contacts_find: z.number().min(0),
+      verify_email: z.number().min(0),
+      report_no_rank: z.number().min(0),
+      report_rank: z.number().min(0),
+      write: z.number().min(0),
+      send: z.number().min(0),
+    }),
+    stage_gate: z.strictObject({ pass: z.string().min(5), kill: z.string().min(5) }),
+    capacity: z.strictObject({
+      assumed: Assumed,
+      sends_per_inbox_per_day: z.number().int().positive(),
+      inboxes_per_domain: z.number().int().positive(),
+      warmup_weeks_min: z.number().int().positive(),
+      warmup_weeks_max: z.number().int().positive(),
+      min_providers: z.number().int().min(2),
+      domain_cost_gbp: z.number().min(0),
+      inbox_cost_gbp_month: z.number().min(0),
+    }),
+    reply_rate_range: z
+      .strictObject({
+        assumed: Assumed,
+        low: z.number().min(0).max(1),
+        mid: z.number().min(0).max(1),
+        high: z.number().min(0).max(1),
+      })
+      .refine((r) => r.low <= r.mid && r.mid <= r.high, "low ≤ mid ≤ high"),
+  })
+  .refine((p) => p.max_campaigns <= p.arms_cap, {
+    message: "more campaigns than arms",
+    path: ["max_campaigns"],
+  });
+export type PlanConfig = z.infer<typeof PlanConfig>;
+
+export function loadPlanConfig(raw: unknown = planJson): PlanConfig {
+  return PlanConfig.parse(withoutNote(raw));
 }

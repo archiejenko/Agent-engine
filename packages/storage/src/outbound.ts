@@ -1,4 +1,4 @@
-import type { Contact, Market, MarketCell } from "@ae/contracts";
+import type { CampaignAllocation, Contact, Market, MarketCell } from "@ae/contracts";
 import type { SqlDriver, SqlStatement, SqlValue } from "./driver.ts";
 
 /**
@@ -158,6 +158,42 @@ const memberRow = (r: Record<string, unknown>): CellMember => ({
   last_run_id: r.last_run_id as string,
   first_seen_at: r.first_seen_at as string,
   last_seen_at: r.last_seen_at as string,
+  synthetic: Number(r.synthetic) === 1,
+});
+
+export interface PlanRow {
+  plan_id: string;
+  inputs_hash: string;
+  campaigns: unknown[];
+  decision_id: string | null;
+  status: "proposed" | "decided" | "defaulted" | "superseded";
+  synthetic: boolean;
+  created_at: string;
+  decided_at?: string | null;
+}
+
+const planRow = (r: Record<string, unknown>): PlanRow => ({
+  plan_id: r.plan_id as string,
+  inputs_hash: r.inputs_hash as string,
+  campaigns: JSON.parse((r.campaigns as string) || "[]"),
+  decision_id: (r.decision_id as string | null) ?? null,
+  status: r.status as PlanRow["status"],
+  synthetic: Number(r.synthetic) === 1,
+  created_at: r.created_at as string,
+  decided_at: (r.decided_at as string | null) ?? null,
+});
+
+const allocationRow = (r: Record<string, unknown>): CampaignAllocation => ({
+  opportunity_id: r.opportunity_id as string,
+  version: Number(r.version),
+  business_id: r.business_id as CampaignAllocation["business_id"],
+  cell_id: (r.cell_id as CampaignAllocation["cell_id"]) ?? null,
+  origin: r.origin as CampaignAllocation["origin"],
+  state: r.state as CampaignAllocation["state"],
+  approval_id: r.approval_id as string,
+  plan_id: (r.plan_id as string | null) ?? null,
+  approved_at: r.approved_at as string,
+  updated_at: r.updated_at as string,
   synthetic: Number(r.synthetic) === 1,
 });
 
@@ -363,6 +399,226 @@ export function outboundStorage(db: SqlDriver) {
             out.add(r.address);
         return out;
       },
+    },
+    /**
+     * The lead-burn ledger (PLAN-outbound.md §7). Rows are created ONLY by the plan's decision path
+     * (Archie's recorded approval); every state change also writes an append-only allocation event.
+     */
+    campaignAllocations: {
+      createApproved: async (
+        rows: CampaignAllocation[],
+        o: { actor: string; reason: string; at: string },
+      ): Promise<number> => {
+        if (!rows.length) return 0;
+        const before = await db.all<{ n: number }>(
+          "SELECT COUNT(*) AS n FROM campaign_allocations WHERE opportunity_id = ?",
+          [rows[0]?.opportunity_id as string],
+        );
+        const stmts: SqlStatement[] = [];
+        for (const r of rows) {
+          stmts.push(
+            insert(
+              "campaign_allocations",
+              {
+                opportunity_id: r.opportunity_id,
+                version: r.version,
+                business_id: r.business_id,
+                cell_id: r.cell_id,
+                origin: r.origin,
+                state: r.state,
+                approval_id: r.approval_id,
+                plan_id: r.plan_id,
+                approved_at: r.approved_at,
+                updated_at: r.updated_at,
+                synthetic: b(r.synthetic),
+              },
+              "ON CONFLICT (opportunity_id, business_id) DO NOTHING",
+            ),
+            insert(
+              "allocation_events",
+              {
+                event_id: `alloc:${r.opportunity_id}:${r.business_id}:approved`,
+                opportunity_id: r.opportunity_id,
+                business_id: r.business_id,
+                from_state: null,
+                to_state: r.state,
+                reason: o.reason,
+                actor: o.actor,
+                approval_id: r.approval_id,
+                synthetic: b(r.synthetic),
+                at: o.at,
+              },
+              "ON CONFLICT (event_id) DO NOTHING",
+            ),
+          );
+        }
+        await db.batch(stmts);
+        const after = await db.all<{ n: number }>(
+          "SELECT COUNT(*) AS n FROM campaign_allocations WHERE opportunity_id = ?",
+          [rows[0]?.opportunity_id as string],
+        );
+        return Number(after[0]?.n ?? 0) - Number(before[0]?.n ?? 0);
+      },
+      forBusiness: async (businessId: string): Promise<CampaignAllocation[]> =>
+        (
+          await db.all<Record<string, unknown>>(
+            "SELECT * FROM campaign_allocations WHERE business_id = ? ORDER BY approved_at",
+            [businessId],
+          )
+        ).map(allocationRow),
+      forOpportunity: async (opportunityId: string): Promise<CampaignAllocation[]> =>
+        (
+          await db.all<Record<string, unknown>>(
+            "SELECT * FROM campaign_allocations WHERE opportunity_id = ? ORDER BY business_id",
+            [opportunityId],
+          )
+        ).map(allocationRow),
+      /** Moves one allocation to a new state, with its event (append-only). */
+      setState: async (
+        opportunityId: string,
+        businessId: string,
+        to: CampaignAllocation["state"],
+        o: { reason: string; actor: string; at: string },
+      ): Promise<boolean> => {
+        const [cur] = await db.all<{ state: string; approval_id: string; synthetic: number }>(
+          "SELECT state, approval_id, synthetic FROM campaign_allocations WHERE opportunity_id = ? AND business_id = ?",
+          [opportunityId, businessId],
+        );
+        if (!cur || cur.state === to) return false;
+        await db.batch([
+          {
+            sql: "UPDATE campaign_allocations SET state = ?, updated_at = ? WHERE opportunity_id = ? AND business_id = ?",
+            params: [to, o.at, opportunityId, businessId],
+          },
+          insert("allocation_events", {
+            event_id: crypto.randomUUID(),
+            opportunity_id: opportunityId,
+            business_id: businessId,
+            from_state: cur.state,
+            to_state: to,
+            reason: o.reason,
+            actor: o.actor,
+            approval_id: cur.approval_id,
+            synthetic: cur.synthetic,
+            at: o.at,
+          }),
+        ]);
+        return true;
+      },
+      /** Businesses already in a campaign (any state but released): never allocated twice. */
+      taken: async (): Promise<Set<string>> =>
+        new Set(
+          (
+            await db.all<{ business_id: string }>(
+              "SELECT DISTINCT business_id FROM campaign_allocations WHERE state <> 'released'",
+            )
+          ).map((r) => r.business_id),
+        ),
+      /** Live arms (origin × cell × campaign) with work left: the arms cap reads this. */
+      liveArms: async (): Promise<
+        { opportunity_id: string; cell_id: string | null; origin: string }[]
+      > =>
+        db.all<{ opportunity_id: string; cell_id: string | null; origin: string }>(
+          `SELECT DISTINCT opportunity_id, cell_id, origin FROM campaign_allocations
+           WHERE state NOT IN ('released', 'exhausted') ORDER BY opportunity_id, cell_id`,
+        ),
+      events: async (opportunityId: string, businessId: string) =>
+        db.all<{
+          from_state: string | null;
+          to_state: string;
+          reason: string;
+          actor: string;
+          at: string;
+        }>(
+          `SELECT from_state, to_state, reason, actor, at FROM allocation_events
+           WHERE opportunity_id = ? AND business_id = ? ORDER BY at, rowid`,
+          [opportunityId, businessId],
+        ),
+    },
+    /** Outbound plans (one per run of plan_generate) and Archie's rejections of cell × offer. */
+    plans: {
+      put: async (p: PlanRow): Promise<boolean> => {
+        const r = await db.run(
+          `INSERT INTO plan_proposals (plan_id, inputs_hash, campaigns, decision_id, status, synthetic, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (plan_id) DO NOTHING`,
+          [
+            p.plan_id,
+            p.inputs_hash,
+            j(p.campaigns),
+            p.decision_id,
+            p.status,
+            b(p.synthetic),
+            p.created_at,
+          ],
+        );
+        return r.changes > 0;
+      },
+      get: async (planId: string): Promise<PlanRow | null> => {
+        const [r] = await db.all<Record<string, unknown>>(
+          "SELECT * FROM plan_proposals WHERE plan_id = ?",
+          [planId],
+        );
+        return r ? planRow(r) : null;
+      },
+      /** The newest plans, newest first (the plan view's history). */
+      recent: async (limit = 10): Promise<PlanRow[]> =>
+        (
+          await db.all<Record<string, unknown>>(
+            "SELECT * FROM plan_proposals ORDER BY created_at DESC, rowid DESC LIMIT ?",
+            [limit],
+          )
+        ).map(planRow),
+      /** The newest plan still open (proposed), if any. */
+      open: async (): Promise<PlanRow | null> => {
+        const [r] = await db.all<Record<string, unknown>>(
+          "SELECT * FROM plan_proposals WHERE status = 'proposed' ORDER BY created_at DESC LIMIT 1",
+        );
+        return r ? planRow(r) : null;
+      },
+      setCampaigns: async (planId: string, campaigns: unknown[]): Promise<void> => {
+        await db.run("UPDATE plan_proposals SET campaigns = ? WHERE plan_id = ?", [
+          j(campaigns),
+          planId,
+        ]);
+      },
+      setStatus: async (
+        planId: string,
+        status: PlanRow["status"],
+        at: string | null,
+      ): Promise<void> => {
+        await db.run("UPDATE plan_proposals SET status = ?, decided_at = ? WHERE plan_id = ?", [
+          status,
+          at,
+          planId,
+        ]);
+      },
+    },
+    rejections: {
+      add: async (r: {
+        cell_id: string;
+        offer_id: string;
+        rejected_at: string;
+        data_hash: string;
+        plan_id: string | null;
+        synthetic: boolean;
+      }): Promise<void> => {
+        await db.run(
+          `INSERT INTO cell_rejections (cell_id, offer_id, rejected_at, data_hash, plan_id, synthetic)
+           VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
+          [r.cell_id, r.offer_id, r.rejected_at, r.data_hash, r.plan_id, b(r.synthetic)],
+        );
+      },
+      /** Rejections of this cell × offer at or after `since`, newest first. */
+      since: async (
+        cellId: string,
+        offerId: string,
+        since: string,
+      ): Promise<{ rejected_at: string; data_hash: string }[]> =>
+        db.all<{ rejected_at: string; data_hash: string }>(
+          `SELECT rejected_at, data_hash FROM cell_rejections
+           WHERE cell_id = ? AND offer_id = ? AND rejected_at >= ? ORDER BY rejected_at DESC`,
+          [cellId, offerId, since],
+        ),
     },
     cellRuns: {
       start: async (r: {

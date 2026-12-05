@@ -13,6 +13,7 @@ export * from "./market-map.ts";
 export * from "./market-map-view.ts";
 export * from "./measure.ts";
 export * from "./opportunity-host.ts";
+export * from "./plan-generate.ts";
 export * from "./real-evals.ts";
 export * from "./registry.ts";
 export * from "./resolve.ts";

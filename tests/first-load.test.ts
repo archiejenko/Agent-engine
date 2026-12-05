@@ -105,7 +105,7 @@ beforeAll(async () => {
   work = mkdtempSync(join(tmpdir(), "first-load-"));
   dbPath = join(work, "local.sqlite");
   const local = await openSqliteStorage(dbPath);
-  await buildSyntheticWorld(local, fakeModel(), { count: 400, seed: 5 });
+  await buildSyntheticWorld(local, fakeModel(), { count: 400, seed: 5, allocate: false });
   await local.close();
   chunkDir = join(work, "chunks");
   // Small chunks, so the load really is several files.

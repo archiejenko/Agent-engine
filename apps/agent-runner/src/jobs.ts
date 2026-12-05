@@ -36,6 +36,7 @@ import {
   importRegistryCounts,
   MAPS_SOURCE,
   MARKET_MAP_PLAYBOOK,
+  planGenerate,
   providerSweep,
   runMarketMap,
 } from "@ae/nodes";
@@ -63,6 +64,8 @@ export type Job =
   | { kind: "provider_sweep" }
   /** Outbound Phase 2: registry counts for every Market Map cell, then map the due cells (budgeted). */
   | { kind: "map_cells"; max?: number }
+  /** Outbound Phase 3: propose the next outbound plan as one card (allocates nothing). */
+  | { kind: "plan_outbound" }
   /** v3 Phase 6: the planner answers Archie's question on an idea card. */
   | { kind: "idea_question"; card_id: string; text: string; by: string }
   /** Task graph runtime (graph plan G2): run one role node, then wake its graph_run. */
@@ -95,6 +98,7 @@ export function scheduledJobs(): Job[] {
     { kind: "model_batches" },
     { kind: "provider_sweep" },
     { kind: "map_cells" },
+    { kind: "plan_outbound" },
   ];
 }
 
@@ -168,6 +172,19 @@ export async function handleJob(rt: JobRuntime, job: Job): Promise<unknown> {
       const r = await mapCellsJob(rt, now, job.max);
       await storage.runtimeStatus.beat("map_cells", r);
       return r;
+    }
+    case "plan_outbound": {
+      // Free and deterministic: ranks mapped cells and opens (or keeps) one plan card. Nothing is
+      // allocated until Archie approves it through /api/decisions/:id/decide.
+      const r = await planGenerate(storage, {
+        now,
+        includeSynthetic: rt.service.synthetic,
+        synthetic: rt.service.synthetic,
+        dcfg: loadDecisionsConfig(),
+      });
+      const out = { plan_id: r.plan_id, campaigns: r.campaigns.length, reason: r.reason };
+      await storage.runtimeStatus.beat("plan_outbound", out);
+      return out;
     }
     case "workflows_tick":
       return rt.workflows ? rt.workflows.tick() : 0;

@@ -7,7 +7,7 @@ import {
   loadMarketPacksConfig,
   rawOpportunity1,
 } from "@ae/config";
-import { decide, KeyRing, openContractCard, syncDecisions } from "@ae/infra";
+import { allocateForTest, decide, KeyRing, openContractCard, syncDecisions } from "@ae/infra";
 import { NODE_FAKE_HANDLERS } from "@ae/nodes";
 import { seedCompany } from "@ae/nodes/evals";
 import { compileOpportunity } from "@ae/opportunity";
@@ -54,6 +54,8 @@ export async function opportunityHarness(
     raw?: Record<string, unknown>;
     /** Rows are simulator rows (default). The sales wire test needs real (test-mode) rows. */
     synthetic?: boolean;
+    /** Approve seeded companies into the signed opportunity (default true; the hard-gate test: false). */
+    allocate?: boolean;
   } = {},
 ): Promise<Harness> {
   const raw = o.raw ?? rawOpportunity1();
@@ -95,6 +97,19 @@ export async function opportunityHarness(
       o?: { defaulted?: boolean },
     ) => service.decide(id, x, t, o),
   };
+  // Since outbound Phase 3 a business is sent to only inside an approved campaign allocation
+  // (PLAN-outbound.md §7): every seeded company joins the signed opportunity through a real
+  // outbound_plan decision, once the opportunity is signed (never before: a plan doesn't sign it).
+  const cfg = raw as { opportunity_id: string; version: number };
+  const seeded: string[] = [];
+  let signed = false;
+  const allocate = async (ids: string[]) => {
+    if (!signed || !ids.length || o.allocate === false) return;
+    await allocateForTest(storage, infra, ids, {
+      target: { opportunity_id: cfg.opportunity_id, version: cfg.version },
+      synthetic,
+    });
+  };
   const drain = async () => {
     for (let i = 0; i < 200; i++) {
       clock.t += 31 * 60_000;
@@ -120,8 +135,12 @@ export async function opportunityHarness(
       });
       const card = await openContractCard(storage, loadDecisionsConfig(), r, { synthetic });
       await decide(dd, card.id, "sign", "archie");
+      signed = true;
+      await allocate(seeded.splice(0));
     },
     async seed(i, o = {}) {
+      if (signed) await allocate([entity(i)]);
+      else seeded.push(entity(i));
       await seedCompany(storage, entity(i), `HOSTED ${word(i)} SERVICES LTD`, {
         incorporation_date: "2012-03-01",
         company_type: "ltd",

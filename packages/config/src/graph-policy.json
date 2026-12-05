@@ -2,7 +2,7 @@
   "_note": "Task graph policy (graph plan). Every bound the compiler, sandbox, runtime and promotion use lives here, not in code. Changing a value needs no code change; the compiler records the policy hash it compiled against.",
   "limits": {
     "max_nodes": 25,
-    "max_depth": 10,
+    "max_depth": 11,
     "max_loop_iterations": 3,
     "max_fanout_width": 10,
     "max_fanout_items": 50,

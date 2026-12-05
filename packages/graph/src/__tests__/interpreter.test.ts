@@ -47,6 +47,7 @@ function fakes(o: { failFirst?: number; allowed?: boolean; badWrite?: boolean } 
         }
         case "approve":
           return { status: "waiting", item: ctx.inputs.draft };
+        case "allocation":
         case "suppression":
         case "cooldown":
           return { status: "done", writes: { allowed: o.allowed ?? true } };
@@ -120,7 +121,8 @@ describe("interpreter", () => {
       outcome: { status: "done", writes: { approved: true } },
     });
     expect(t.status).toBe("stopped");
-    expect(t.stoppedAt).toBe("suppression");
+    // The allocation gate is the first outreach check since outbound Phase 3.
+    expect(t.stoppedAt).toBe("allocation");
     expect(blocked.seen.some((x) => x.id === "send")).toBe(false);
   });
 

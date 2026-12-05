@@ -1,6 +1,7 @@
 import type { InfraConfig } from "@ae/config";
 import { loadModelsConfig, tagCost } from "@ae/config";
 import { type Role, ToolRegistration } from "@ae/contracts";
+import { canonicalBusinessId, checkAllocation } from "@ae/guardrails";
 import type { CostMeter } from "@ae/ports";
 import type { Storage, StoredTask } from "@ae/storage";
 import { type BudgetPort, releaseStep, reserveForStep, settleStep } from "./budget.ts";
@@ -17,6 +18,9 @@ import { taskMeter } from "./metered-model.ts";
  *   DRY-RUN (guardrail 7, rule 9);
  * - a tool whose price varies reserves its maximum on the budget before it runs and settles the real cost
  *   after (integrations I1);
+ * - the outbound hard gate: a tool tagged `requires_allocation` acts on one business only when that
+ *   business holds a campaign allocation Archie approved whose state allows the action. Checked before
+ *   the dry-run decision, so an unallocated business is refused even while sends are simulated;
  * - per-tool rate limit; cost per call is added to the task;
  * - keys (v3 rule 20): a tool's declared keys are injected here on LIVE calls only, and every injected
  *   value is scrubbed from the result, the error and the call log before anyone else sees them.
@@ -28,6 +32,11 @@ export interface ToolContext {
   step_tools: string[];
   /** Cost labels (step, graph run…); the registry writes one cost event per completed call. */
   meter?: CostMeter;
+  /**
+   * The business (and campaign) a per-business tool acts on. Tools tagged `requires_allocation` are
+   * refused without an approved campaign allocation for it (PLAN-outbound.md §7).
+   */
+  allocation?: { business_id: string; opportunity_id?: string | null };
 }
 
 export interface ToolResult {
@@ -145,6 +154,31 @@ export class ToolRegistry {
       await refuse("licensed tasks can't act externally or serve customers", true);
     if (ctx.task.lane === "paid_own_use" && reg.serves_customer)
       await refuse("paid_own_use tasks can't serve customers (own outreach only)", true);
+    if (reg.requires_allocation) {
+      const fromArgs =
+        reg.business_arg && args && typeof args === "object"
+          ? (args as Record<string, unknown>)[reg.business_arg]
+          : undefined;
+      const named = typeof fromArgs === "string" && fromArgs.trim() ? fromArgs : null;
+      const business = ctx.allocation?.business_id ?? named;
+      if (!business) await refuse("names no business, so the allocation gate can't clear it", true);
+      if (
+        named &&
+        ctx.allocation &&
+        canonicalBusinessId(named) !== canonicalBusinessId(ctx.allocation.business_id)
+      )
+        await refuse("its arguments name a different business from the allocation", true);
+      const gate = await checkAllocation(this.storage, {
+        business_id: business as string,
+        opportunity_id: ctx.allocation?.opportunity_id ?? null,
+        action: reg.requires_allocation,
+      });
+      if (!gate.allowed)
+        await refuse(
+          `allocation gate: ${reg.requires_allocation} ${business}: ${gate.reason}`,
+          true,
+        );
+    }
     const window = (this.recent.get(name) ?? []).filter((x) => this.now() - x < 60_000);
     if (window.length >= reg.rate_limit_per_min) await refuse("rate limit", false);
     window.push(this.now());

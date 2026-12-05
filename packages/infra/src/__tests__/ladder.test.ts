@@ -236,6 +236,7 @@ describe("the ladder tick", () => {
       write: "R0",
       check: "R0",
       comply: "R0",
+      allocation: "R0",
       suppression: "R0",
       cooldown: "R0",
       send: "D1",

@@ -13,6 +13,7 @@ import {
 import { LaneRefusedError } from "@ae/contracts";
 import { baseContext, baseSpec, compile, exportNodeLibrary, fixtureLibrary } from "@ae/graph";
 import {
+  allocateForTest,
   BudgetBook,
   checkSend,
   clearSchemaCache,
@@ -118,6 +119,8 @@ async function setup() {
     lane: "paid_own_use",
   });
   await setKillSwitch(storage, "global", false, "test");
+  // Since outbound Phase 3 a send needs an approved campaign allocation (PLAN-outbound.md §7).
+  await allocateForTest(storage, cfg, ["01234567"]);
   return { task, cfg };
 }
 

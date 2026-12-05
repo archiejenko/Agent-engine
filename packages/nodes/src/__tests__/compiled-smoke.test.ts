@@ -11,6 +11,7 @@ import {
 } from "@ae/config";
 import { exportNodeLibrary, newRunState } from "@ae/graph";
 import {
+  allocateForTest,
   createTask,
   decide,
   KeyRing,
@@ -146,6 +147,14 @@ describe("compiled opportunity #1: 50-touch dry-run smoke test", () => {
       contact_source: { source_id: "company_website", registered: true, harvested: false },
     });
     const entity = (i: number) => String(40_000_000 + i);
+    // Since outbound Phase 3 a send needs an approved campaign allocation (PLAN-outbound.md §7): the
+    // smoke companies are approved into the signed opportunity through a real outbound_plan decision.
+    await allocateForTest(
+      storage,
+      cfg,
+      Array.from({ length: 60 }, (_, i) => entity(i)),
+      { target: { opportunity_id: c.opportunity_id, version: c.version } },
+    );
     let touchSeq = 0;
     const runFor = async (i: number, beforeApprove?: () => Promise<void>) => {
       const touchId = `ct${++touchSeq}`;
@@ -215,6 +224,7 @@ describe("compiled opportunity #1: 50-touch dry-run smoke test", () => {
         `company ${i}: ${JSON.stringify(s.trace)} ${JSON.stringify(s.values.comply_report)}`,
       ).toBe("done");
       expect(s.trace.map((t) => t.nodeId)).toEqual([
+        "allocation",
         "detect",
         "has_signal",
         "brief",

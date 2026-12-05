@@ -324,6 +324,7 @@ export function registerIntegrationTools(registry: ToolRegistry, d: IntegrationD
           keys: [sv.auth.key],
           spends: t.spends,
           ...(t.max_cost_gbp !== undefined ? { max_cost_gbp: t.max_cost_gbp } : {}),
+          ...(t.requires_allocation ? { requires_allocation: t.requires_allocation } : {}),
         },
         async (rawArgs, env) => {
           if (!rawArgs || typeof rawArgs !== "object" || Array.isArray(rawArgs))

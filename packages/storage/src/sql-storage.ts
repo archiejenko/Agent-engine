@@ -242,6 +242,9 @@ export class SqlStorage implements Storage {
   declare cellRuns: Storage["cellRuns"];
   declare cellMembers: Storage["cellMembers"];
   declare burn: Storage["burn"];
+  declare campaignAllocations: Storage["campaignAllocations"];
+  declare plans: Storage["plans"];
+  declare rejections: Storage["rejections"];
   declare contacts: Storage["contacts"];
   declare portfolio: Storage["portfolio"];
   declare auditLog: Storage["auditLog"];

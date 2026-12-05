@@ -42,6 +42,7 @@ describe("v4 core node catalogue (Phase 3)", () => {
       "handle_reply@1",
       "map_cell@1",
       "measure@1",
+      "plan_generate@1",
       "resolve_adjudicate@1",
       "resolve_entity@1",
       "send@1",
@@ -51,12 +52,13 @@ describe("v4 core node catalogue (Phase 3)", () => {
     for (const c of NODE_CATALOGUE) expect(c.eval_set.length).toBeGreaterThan(1);
   });
 
-  it("the deterministic nodes are exactly detect, resolve (outside adjudication), comply, send, measure and map_cell", () => {
+  it("the deterministic nodes are exactly detect, resolve (outside adjudication), comply, send, measure, map_cell and plan_generate", () => {
     expect([...DETERMINISTIC_NODES].sort()).toEqual([
       "comply",
       "detect_signal",
       "map_cell",
       "measure",
+      "plan_generate",
       "resolve_entity",
       "send",
     ]);

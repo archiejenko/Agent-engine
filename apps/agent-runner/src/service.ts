@@ -11,6 +11,7 @@ import {
 } from "@ae/config";
 import type { CompiledGraph } from "@ae/contracts";
 import { compile, exportNodeLibrary } from "@ae/graph";
+import { checkAllocation } from "@ae/guardrails";
 import {
   assessCandidates,
   type BudgetPort,
@@ -587,6 +588,14 @@ export class AgentService {
     });
     if (!r.ok || !r.compiled)
       return refuse(r.errors.map((e) => `${e.rule}: ${e.message}`).join("; "));
+    // The hard gate (PLAN-outbound.md §7), before a touch or a run exists: only a company Archie
+    // approved into this campaign. The graph's allocation_gate node and send@1 check it again.
+    const gate = await checkAllocation(this.storage, {
+      business_id: entityId,
+      opportunity_id: c.opportunity_id,
+      action: "write",
+    });
+    if (!gate.allowed) return refuse(`not in an approved campaign: ${gate.reason}`);
     const ts = await touchStartFor(
       { storage: this.storage, ctx: this.ctx, cfg: this.infra, now: () => new Date() },
       c,

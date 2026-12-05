@@ -25,7 +25,7 @@ import { measureNode, wilson } from "../measure.ts";
 import { implProblems } from "../registry.ts";
 import { resolveEntityNode } from "../resolve.ts";
 import { sendNode } from "../send.ts";
-import { seedTestOpportunity } from "../testing.ts";
+import { allocateTestBusinesses, seedTestOpportunity } from "../testing.ts";
 import type { BatchEnv, NodeEnv } from "../types.ts";
 import { verifyNode } from "../verify.ts";
 import { writeMessageNode } from "../write-message.ts";
@@ -115,6 +115,7 @@ describe("every catalogued node has the right kind of implementation (v4 Phase 3
       "map-cell.ts",
       "market-map.ts",
       "maps-csv.ts",
+      "plan-generate.ts",
     ]) {
       const src = readFileSync(join(ROOT, "packages/nodes/src", f), "utf8");
       expect(src, f).not.toMatch(
@@ -388,6 +389,9 @@ describe("send@1: re-checks suppression, never repeats, respects paused inboxes"
   };
   beforeEach(async () => {
     await seedTestOpportunity(storage);
+    // Since outbound Phase 3 a send needs an approved campaign allocation (PLAN-outbound.md §7).
+    if (!(await storage.campaignAllocations.forBusiness(`gb-ch:${ENTITY}`)).length)
+      await allocateTestBusinesses(storage, [ENTITY]);
     const infra = loadInfraConfig();
     const SKILL = readFileSync(join(ROOT, "playbooks/sme_outreach/SKILL.md"), "utf8");
     task = (

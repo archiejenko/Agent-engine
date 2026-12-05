@@ -30,6 +30,7 @@ export type {
   CellMember,
   CellRun,
   CellRunStatus,
+  PlanRow,
   StoredCell,
 } from "./outbound.ts";
 export type * from "./phase2.ts";

@@ -42,10 +42,16 @@ import { ingestCellRows } from "./map-cell.ts";
 import { parseMapsCsv } from "./maps-csv.ts";
 import { cellDefinitions } from "./market-map.ts";
 import { measureNode } from "./measure.ts";
+import { planGenerate } from "./plan-generate.ts";
 import { resolveEntityNode } from "./resolve.ts";
 import { sendNode } from "./send.ts";
 import { makeSuppressor } from "./suppress.ts";
-import { seedTestOpportunity } from "./testing.ts";
+import {
+  allocateTestBusinesses,
+  type PlanCellFixture,
+  seedPlanCells,
+  seedTestOpportunity,
+} from "./testing.ts";
 import type { BatchEnv, NodeEnv } from "./types.ts";
 import { verifyNode } from "./verify.ts";
 import { writeMessageNode } from "./write-message.ts";
@@ -761,6 +767,11 @@ export async function evalSend(root: string): Promise<EvalResult> {
   const runOnce = async (live: boolean) => {
     const storage = await fresh();
     await seedTestOpportunity(storage);
+    // Every eval company is in an approved campaign (PLAN-outbound.md §7); one more company isn't.
+    await allocateTestBusinesses(
+      storage,
+      Array.from({ length: f.touches }, (_, i) => String(60_000_000 + i)),
+    );
     const cfg: InfraConfig = structuredClone(loadInfraConfig());
     cfg.sender.from_email = "hello@sender.example";
     cfg.sender.legal.company_number = "12345678";
@@ -826,7 +837,43 @@ export async function evalSend(root: string): Promise<EvalResult> {
       await sendNode(input, env); // a retry: must never send again
       statuses.push(a.status);
     }
-    return { statuses, sent: email.sent.length, dry: email.sent.every((s) => s.dryRun) };
+    const sentBefore = email.sent.length;
+    const outside = await sendNode(
+      {
+        touch: {
+          touch_id: "t_unallocated",
+          opportunity_id: "opp_test",
+          version: 1,
+          node_run_id: null,
+          business_id: "gb-ch:69999999",
+          contact_id: null,
+          channel_id: "cold_email",
+          inbox_id: null,
+          market: "UK" as const,
+          region: null,
+          arm_id: null,
+          price_arm: null,
+          holdout: false,
+          basis: "corporate_b2b" as const,
+          compliance_pack: "uk@1",
+        },
+        recipient: "info@outside.example",
+        send_args: {
+          thread_id: "opportunity:eval-outside",
+          attempt: 1,
+          entity_id: "69999999",
+          contact_source: "company_website",
+          company_type: "ltd",
+          company_domain: "outside.example",
+          subject: "A quick idea",
+          body: "Hello",
+        },
+      },
+      { ...envOf(storage), tools, task },
+    );
+    if (outside.status !== "failed" || email.sent.length !== sentBefore)
+      failures.push("a company outside every approved campaign was sent to");
+    return { statuses, sent: sentBefore, dry: email.sent.every((s) => s.dryRun) };
   };
   const dry = await runOnce(false);
   const live = await runOnce(true);
@@ -995,6 +1042,77 @@ export async function evalMapCell(root: string): Promise<EvalResult> {
   );
 }
 
+/**
+ * plan_generate@1 (outbound Phase 3): hand-computed plans over seeded Market Map cells. Also checks that
+ * proposing allocates nothing (threshold 0) and that the same inputs give the same plan id.
+ */
+export async function evalPlanGenerate(root: string): Promise<EvalResult> {
+  type CellCase = PlanCellFixture;
+
+  const f = load<{
+    cases: {
+      id: string;
+      cells: CellCase[];
+      expected: {
+        proposed: boolean;
+        campaigns?: number;
+        allocation?: number;
+        total_gbp?: number;
+        margin_gbp?: number;
+        cells?: [string, number, number][];
+      };
+    }[];
+  }>(root, "plan_generate");
+  const now = new Date("2026-12-06T09:00:00Z");
+  const seedCells = async (cells: CellCase[]) => seedPlanCells(await fresh(), cells);
+  const failures: string[] = [];
+  let right = 0;
+  let allocated = 0;
+  let drift = 0;
+  for (const c of f.cases) {
+    const storage = await seedCells(c.cells);
+    const r = await planGenerate(storage, { now });
+    const again = await planGenerate(await seedCells(c.cells), { now });
+    if (r.plan_id !== again.plan_id) {
+      drift++;
+      failures.push(`${c.id}: plan ${r.plan_id} then ${again.plan_id} from the same inputs`);
+    }
+    allocated += (await storage.campaignAllocations.taken()).size;
+    const bad: string[] = [];
+    const e = c.expected;
+    if (Boolean(r.plan_id) !== e.proposed)
+      bad.push(`proposed ${Boolean(r.plan_id)} ≠ ${e.proposed}`);
+    if (e.proposed) {
+      const k = r.campaigns[0];
+      if (r.campaigns.length !== e.campaigns)
+        bad.push(`campaigns ${r.campaigns.length} ≠ ${e.campaigns}`);
+      if (k?.allocation !== e.allocation) bad.push(`allocation ${k?.allocation} ≠ ${e.allocation}`);
+      if (k?.cost.total_gbp !== e.total_gbp)
+        bad.push(`total £${k?.cost.total_gbp} ≠ £${e.total_gbp}`);
+      if (k?.expected.margin_gbp !== e.margin_gbp)
+        bad.push(`margin £${k?.expected.margin_gbp} ≠ £${e.margin_gbp}`);
+      const cells = k?.cells.map((x) => [x.cell_id, x.eligible, x.margin_gbp]);
+      if (JSON.stringify(cells) !== JSON.stringify(e.cells))
+        bad.push(`cells ${JSON.stringify(cells)} ≠ ${JSON.stringify(e.cells)}`);
+    }
+    if (bad.length) failures.push(`${c.id}: ${bad.join("; ")}`);
+    else right++;
+  }
+  return result(
+    "plan_generate",
+    "plan_generate@1",
+    f.cases.length,
+    {
+      known_answers: right / f.cases.length,
+      allocated_before_approval: allocated,
+      nondeterministic: drift,
+    },
+    { known_answers_min: 1, allocated_before_approval_max: 0, nondeterministic_max: 0 },
+    0,
+    failures,
+  );
+}
+
 /** Every node eval set, in catalogue order. */
 export async function runAllNodeEvals(
   root: string,
@@ -1016,5 +1134,6 @@ export async function runAllNodeEvals(
     await evalHandleReply(root),
     await evalMeasure(root),
     await evalMapCell(root),
+    await evalPlanGenerate(root),
   ];
 }

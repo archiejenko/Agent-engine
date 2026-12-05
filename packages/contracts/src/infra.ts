@@ -119,6 +119,16 @@ export const ToolRegistration = z
      * payment). The registry reserves this on the budget before the call and settles the real cost after.
      */
     max_cost_gbp: z.number().positive().optional(),
+    /**
+     * Outbound hard gate (PLAN-outbound.md §7): the action this tool performs on one business. The
+     * registry refuses the call, dry run or not, unless that business holds a campaign allocation Archie
+     * approved whose state allows the action.
+     */
+    requires_allocation: z
+      .enum(["enrich", "report", "verify_email", "contacts_find", "write", "letter", "send"])
+      .optional(),
+    /** The argument naming the business (a CH number or business id), when the call carries one. */
+    business_arg: z.string().min(1).optional(),
   })
   .superRefine((t, ctx) => {
     if ((t.external || t.serves_customer) && t.allowed_lanes.includes("licensed")) {

@@ -25,6 +25,7 @@ import {
   draftCardContext,
   isOpportunityDraftTask,
 } from "./opportunity-draft.ts";
+import { applyPlanAnswer } from "./outbound-plan.ts";
 import { settleUnknownSend } from "./outreach.ts";
 import { applyGraphPlanOption, parsePlanRef } from "./plans.ts";
 import { decidePrintBatch } from "./playbooks/sme_letter.ts";
@@ -882,6 +883,20 @@ async function apply(
       // source_ref "spot:<task id>". Record-only: the ladder reads the answer on its next tick; a failed
       // sample raises an alert at once. A defaulted card is not a review (rule 19).
       await applySampleAnswer(storage, x, option, { defaulted: o.defaulted });
+      return;
+    case "outbound_plan":
+      // source_ref "plan:<id>". The only path that creates campaign allocations (PLAN-outbound.md §7);
+      // a default allocates nothing and isn't recorded as Archie's rejection (rule 19).
+      await applyPlanAnswer(storage, x, option, {
+        approvalId: o.approvalId,
+        defaulted: o.defaulted,
+        payload: o.payload,
+        now: d.now?.() ?? new Date(),
+      });
+      return;
+    case "outbound_capacity":
+    case "outbound_overallocation":
+      // Record-only: Archie buys the inboxes, the engine buys nothing; an over-allocated send was already refused.
       return;
     case "top_up_or_pause":
       // Pausing is the safe default: no new work starts, so nothing more is spent (rule 19).

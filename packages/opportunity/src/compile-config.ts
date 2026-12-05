@@ -259,8 +259,10 @@ const DAY = 86_400;
 /**
  * service_retainer × cold_email (opportunity #1). One run = one company already chosen by the segment
  * filters (deterministic code before the run, never a model):
- * detect_signal → has_signal → brief → write_message → verify → comply → approval (D1: Archie sees every
- * draft) → suppression_check → contact_cooldown → send.
+ * allocation_gate (outbound Phase 3: only a business Archie approved into this campaign; nothing is
+ * briefed or written otherwise) → detect_signal → has_signal → brief → write_message → verify → comply →
+ * approval (D1: Archie sees every draft) → suppression_check → contact_cooldown → send. send@1 checks
+ * the allocation again at send time.
  * Replies don't wait inside this graph: they arrive per inbox on the shared inbound path (Smartlead
  * webhook / inbox poll → handle_reply@1 → the one suppress()), which serves every touch. That also keeps
  * the graph inside the policy's depth limit (10) without raising a safety limit. `measure` runs per
@@ -289,6 +291,14 @@ const serviceRetainerColdEmail: Template = (c, hash, lib) => {
   });
   const sig = c.signals[0] as OpportunityConfig["signals"][number];
   const nodes: GraphNode[] = [
+    {
+      id: "allocation",
+      kind: "function",
+      ref: "allocation_gate",
+      reads: ["recipient", "touch"],
+      writes: ["outreach_allowed"],
+      budget: { maxCostGbp: 0, maxDurationS: 60 },
+    },
     sub("detect", "detect_signal@1", ["business_id", "as_of"], ["signal_hit", "signal_facts"], {
       signal_id: sig.definition_id.split("@")[0],
       min_confidence: sig.min_confidence,
@@ -374,6 +384,7 @@ const serviceRetainerColdEmail: Template = (c, hash, lib) => {
     inputs: ["business_id", "as_of", "recipient", "touch", "offer", "template", "arm"],
     nodes,
     edges: [
+      { from: "allocation", to: "detect", when: yes("outreach_allowed") },
       { from: "detect", to: "has_signal" },
       { from: "has_signal", to: "brief", when: yes("signal_hit") },
       { from: "brief", to: "write" },
@@ -384,7 +395,7 @@ const serviceRetainerColdEmail: Template = (c, hash, lib) => {
       { from: "suppression", to: "cooldown", when: yes("outreach_allowed") },
       { from: "cooldown", to: "send", when: yes("outreach_allowed") },
     ],
-    entry: "detect",
+    entry: "allocation",
     exits: ["send"],
     planner: {
       model: "none",

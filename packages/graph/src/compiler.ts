@@ -554,7 +554,7 @@ export async function compile(
         );
   }
 
-  // ---- 12 outreach: suppression and cooldown on every path into an outreach send.
+  // ---- 12 outreach: the allocation gate, suppression and cooldown on every path into an outreach send.
   const fnSeen = new Map<string, Set<string>>();
   for (const id of order) {
     const ps = fpred(id);
@@ -573,7 +573,7 @@ export async function compile(
   }
   for (const n of spec.nodes) {
     if (!(info.get(n.id) as NodeInfo).outreachSend) continue;
-    for (const fn of ["suppression_check", "contact_cooldown"])
+    for (const fn of ["allocation_gate", "suppression_check", "contact_cooldown"])
       if (!fnSeen.get(n.id)?.has(fn))
         err("outreach", n.id, `an outreach send without ${fn} on every path`);
   }

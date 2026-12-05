@@ -8,6 +8,7 @@ export const EVAL_MANIFEST: Record<string, string> = {
   handle_reply: "d2136bc3ebe65decb49ba5e89b58f6ff4b57501b8e2358db0e428a507e01743d",
   map_cell: "30af26a8c6d3dab451caca16123e2fa33585f8fd4a4bd9901bdeaa33d2304b39",
   measure: "88e0bece9c20040a4290f21a1f1ae798cf60982526bec7a2f6d9811878dbeb07",
+  plan_generate: "40abb672ed6d4a7fd3c4c9922f46d1206ab8c2c8d0ca6e31a377e2a73c878151",
   resolve_entity: "f564912f84cb1e854cce282e93f38f6a9928c318fd379411dbb5be9eda0a096c",
   send: "b177ee63bf402670364d877ea9eee7629a660717955681da5005180a157d3b94",
   verify: "7db4ec1ba90943f415347668359ed1b830f64ac54cc985f98feb76a20c491bd5",

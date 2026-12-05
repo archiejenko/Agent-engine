@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type InfraConfig, loadInfraConfig, loadSmartleadConfig } from "@ae/config";
 import {
+  allocateForTest,
   createTask,
   KeyRing,
   parsePlaybook,
@@ -75,12 +76,17 @@ const entityFor = (to: string) => {
   for (const ch of to) h = (h * 31 + ch.charCodeAt(0)) % 100_000_000;
   return String(h).padStart(8, "0");
 };
-const send = (to: string, attempt = 1) =>
-  tools.call("send_email", sendArgs(to, attempt, entityFor(to)), {
+const send = async (to: string, attempt = 1) => {
+  // Since outbound Phase 3 a send needs an approved campaign allocation (PLAN-outbound.md §7).
+  const entity = entityFor(to);
+  if (!(await storage.campaignAllocations.forBusiness(`gb-ch:${entity}`)).length)
+    await allocateForTest(storage, cfg, [entity]);
+  return tools.call("send_email", sendArgs(to, attempt, entity), {
     task,
     role: "operator",
     step_tools: ["send_email"],
   });
+};
 
 async function webhook(
   body: Record<string, unknown>,

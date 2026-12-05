@@ -341,6 +341,7 @@
           "cost_gbp_per_call": 0.0008,
           "max_cost_gbp": 0.04,
           "provider_cap": "header",
+          "requires_allocation": "contacts_find",
           "http": {
             "method": "POST",
             "args_in": "body"
@@ -406,6 +407,7 @@
           "cost_gbp_per_call": 0.0063,
           "max_cost_gbp": 0.0063,
           "provider_cap": "fixed_price",
+          "requires_allocation": "verify_email",
           "http": {
             "method": "GET",
             "args_in": "query"

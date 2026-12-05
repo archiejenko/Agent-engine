@@ -242,6 +242,26 @@ const RAW: unknown[] = [
       "maps_scrape_results",
     ],
   },
+  {
+    // Outbound Phase 3 (PLAN-outbound.md §9). Proposes; never allocates. Allocation happens only when
+    // Archie approves the plan card through /api/decisions/:id/decide.
+    node_id: "plan_generate",
+    version: 1,
+    description:
+      "Ranks mapped cells × ready offers by expected margin and proposes campaigns as one plan card; allocates nothing.",
+    inputs: [f("now", "string", "plan time (ISO)")],
+    outputs: [
+      f("plan", "json", "campaigns with cells, allocation, costs, expected ranges, stage gate"),
+      f("decision", "json", "the outbound_plan card, safe default reject", true),
+    ],
+    uses_llm: false,
+    llm_reason: null,
+    urgency: "none",
+    external: false,
+    expected_cost_gbp: 0,
+    failure_modes: ["bad_input", "no_data"],
+    eval_set: "plan_generate",
+  },
 ];
 
 export const NODE_CATALOGUE: NodeContract[] = RAW.map((r) => NodeContract.parse(r));

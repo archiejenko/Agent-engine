@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { getJson } from "./api.ts";
+import { OutboundPlanDecision } from "./OutboundPlan.tsx";
 import { recordReview } from "./reviewTimer.ts";
 
 interface Option {
@@ -42,6 +43,9 @@ const TYPE: Record<string, string> = {
   board: "Board",
   graph_plan: "Plan",
   promotion: "Promotion",
+  outbound_plan: "Outbound plan",
+  outbound_capacity: "Inboxes",
+  outbound_overallocation: "Campaign full",
 };
 
 function due(deadline: string) {
@@ -121,6 +125,12 @@ function draftText(d: Decision): string {
 }
 
 function Card({ d, onDone }: { d: Decision; onDone: (msg: string) => void }) {
+  // The outbound plan has its own card: one sub-card per campaign, keep / leave out / narrow.
+  if (d.type === "outbound_plan") return <OutboundPlanDecision onDone={onDone} />;
+  return <DecisionCard d={d} onDone={onDone} />;
+}
+
+function DecisionCard({ d, onDone }: { d: Decision; onDone: (msg: string) => void }) {
   const original = isDraft(d) ? draftText(d) : "";
   const [text, setText] = useState(original);
   const [busy, setBusy] = useState(false);

@@ -11,6 +11,7 @@
     "@ae/config": "workspace:*",
     "@ae/contracts": "workspace:*",
     "@ae/graph": "workspace:*",
+    "@ae/guardrails": "workspace:*",
     "@ae/infra": "workspace:*",
     "@ae/nodes": "workspace:*",
     "@ae/opportunity": "workspace:*",

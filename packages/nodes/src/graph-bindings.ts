@@ -2,7 +2,7 @@ import { type InfraConfig, tradingDisclosure } from "@ae/config";
 import type { CompiledGraph, Lane, NodeResult } from "@ae/contracts";
 import type { Bindings, NodeContext, NodeOutcome, RunState } from "@ae/graph";
 import { runGraph } from "@ae/graph";
-import { isSuppressed } from "@ae/guardrails";
+import { checkAllocation, isSuppressed } from "@ae/guardrails";
 import {
   type CompanyBrief,
   composeEmail,
@@ -173,6 +173,22 @@ export function opportunityBindings(d: OpportunityBindingDeps): Bindings {
       if (n.kind === "function") {
         if (!recipient || !touch) throw new BindingError(`${n.id} needs recipient and touch`);
         const at = d.now().toISOString();
+        // The hard gate (PLAN-outbound.md §7): only a business Archie allocated to THIS campaign, in a
+        // state that allows writing to it. It runs first, so nothing is briefed or drafted otherwise;
+        // send@1 checks the allocation again (action send) at send time.
+        if (n.ref === "allocation_gate")
+          return {
+            status: "done",
+            writes: {
+              outreach_allowed: (
+                await checkAllocation(d.storage, {
+                  business_id: touch.business_id,
+                  opportunity_id: touch.opportunity_id,
+                  action: "write",
+                })
+              ).allowed,
+            },
+          };
         if (n.ref === "suppression_check")
           return {
             status: "done",

@@ -41,6 +41,7 @@ import {
 import { KeyFailedError, KeyRing } from "../keys.ts";
 import { parsePlaybook } from "../playbook.ts";
 import { createTask } from "../tasks.ts";
+import { allocateForTest } from "../testing-allocations.ts";
 import { ToolBlockedError, ToolRegistry } from "../tools.ts";
 
 /**
@@ -173,10 +174,18 @@ async function setup(
   ).driver.run("UPDATE tasks SET budget_gbp = 5 WHERE task_id = ?", [task.task_id]);
   task = { ...task, budget_gbp: 5 };
   if (o.live !== false) await setKillSwitch(storage, "global", false, "test");
+  // Per-business tools need an approved campaign allocation (outbound Phase 3, PLAN-outbound.md §7).
+  await allocateForTest(storage, infra, [GATED_BUSINESS], { state: "approved" });
 }
 
+const GATED_BUSINESS = "12345678";
 const call = (tool: string, args: Record<string, unknown>) =>
-  tools.call(tool, args, { task, role: "researcher", step_tools: [tool] });
+  tools.call(tool, args, {
+    task,
+    role: "researcher",
+    step_tools: [tool],
+    allocation: { business_id: GATED_BUSINESS },
+  });
 
 const costFor = async (tool: string) =>
   (await storage.costEvents.range({ from: "2000-01-01", to: "2100-01-01" })).filter(

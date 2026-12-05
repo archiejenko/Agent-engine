@@ -266,6 +266,108 @@ const GATES: Record<string, { files: string[]; checks: Check[]; notes: string[] 
       "Expected margins use ASSUMED reply and close rates (rule 23) and are labelled assumed on every view.",
     ],
   },
+  "3": {
+    files: [
+      "packages/nodes/src/__tests__/plan-generate.test.ts",
+      "packages/nodes/src/__tests__/evals.test.ts",
+      "packages/nodes/src/__tests__/nodes.test.ts",
+      "packages/graph/src/__tests__/compiler.test.ts",
+      "packages/graph/src/__tests__/nodes.test.ts",
+      "packages/storage/src/__tests__/placement.test.ts",
+      "apps/api/src/hard-gate.test.ts",
+      "apps/api/src/plan-routes.test.ts",
+      "tests/outbound-plan-ui.test.ts",
+      "tests/architecture.test.ts",
+    ],
+    checks: [
+      {
+        criterion:
+          "THE HARD GATE: a business with no approved allocation is touched by nothing, at every entry point, with every kill switch off",
+        tests: [
+          "the gate itself refuses every action for a business with no allocation",
+          "tool registry: every allocation-gated tool is refused, live, before it runs",
+          "playbook runner: sme_outreach and sme_letter run no step for the company",
+          "graph: an opportunity touch is refused before it starts; nothing is briefed, written or sent",
+          "API: approving a draft through /api/decisions/:id/decide sends nothing once the allocation is gone",
+          "fails closed: a forged allocation row without Archie's plan approval is refused",
+          "passes: an approved allocation opens exactly the actions its state allows, then closes",
+        ],
+      },
+      {
+        criterion:
+          "The compiler refuses any outreach graph whose send isn't behind allocation_gate",
+        tests: [
+          "rule outreach: rejects a send without the allocation gate",
+          "compiles the valid base graph",
+        ],
+      },
+      {
+        criterion:
+          "plan_generate@1 reproduces the hand-computed plan; deterministic, idempotent, free",
+        tests: [
+          "passes: reproduces the hand-computed fixture",
+          "passes: deterministic and idempotent (same inputs, same plan, one card)",
+          "fails: no ready offer fits, so nothing is proposed",
+          "every node eval set passes in the sandbox setup",
+          "the deterministic node files import no model code",
+        ],
+      },
+      {
+        criterion:
+          "Archie's answer: approve allocates exactly the listed businesses; edits only narrow; left-out campaigns are rejections; the safe default allocates nothing",
+        tests: [
+          "passes: approve allocates exactly the listed businesses with the owner approval",
+          "passes: an edit narrows a campaign and makes it version 2; left-out campaigns are rejections",
+          "fails: an edit that widens a campaign is refused and nothing is allocated",
+          "passes: leaving a campaign out allocates nothing for it and records its cells as rejected",
+          "passes: an unanswered plan allocates nothing, spends nothing and isn't a rejection",
+        ],
+      },
+      {
+        criterion:
+          "No re-proposal within 30 days unless the cell's data changes; arms cap 6; capacity card is record-only",
+        tests: [
+          "passes: rejected cells aren't re-proposed within 30 days",
+          "passes: a changed data hash brings the cell back inside the 30 days",
+          "passes: with five arms live, only the best cell is proposed",
+          "fails: nothing is proposed once six arms are live",
+          "passes: a capacity card opens when the inboxes can't carry the sends (record-only)",
+        ],
+      },
+      {
+        criterion:
+          "Architecture: allocations created only from the approved plan; state moves only in send@1 and the plan path; test helpers only in tests",
+        tests: [
+          "allocations are created only from Archie's approved plan",
+          "allocation state moves only in send@1, the plan path and the test helper",
+          "the test allocation and plan-seeding helpers are used only by tests, gates and evals",
+          "no SQL outside the storage package writes campaign_allocations",
+          "every entry point checks the gate",
+          "owner approvals are created only by the decisions path",
+          "every table is in exactly one store",
+          "no foreign key crosses a store",
+        ],
+      },
+      {
+        criterion:
+          "The plan job proposes one card on the cron and allocates nothing; plan card at 390 px (seeded, Needs you, edit + approve, empty, error), no sideways scroll, answered only through /decide",
+        tests: [
+          "passes: the cron enqueues it; it opens one plan card and allocates nothing; the view shows it",
+          "fails: the plan view answers nothing (no POST route); a simulated plan is hidden unless asked",
+          "seeded: one sub-card per campaign, figures from plan_generate, no sideways scroll",
+          "Needs you shows the same card inline, with its campaigns",
+          "passes: leave one out, drop a place, narrow the number, approve: exactly that is allocated",
+          "fails: with every campaign left out, approve is disabled; nothing is allocated",
+          "empty: no plan waiting, said plainly",
+          "error: the API fails, the page says so and offers a retry",
+        ],
+      },
+    ],
+    notes: [
+      "Fakes only: £0 external spend. plan_generate@1 is deterministic and calls no tool or model (£0 on fakes, estimate £0).",
+      "Every per-lead cost, P(paid) and inbox price on the plan card is ASSUMED (rule 23) and labelled so.",
+    ],
+  },
 };
 
 const gate = GATES[values.phase as string];

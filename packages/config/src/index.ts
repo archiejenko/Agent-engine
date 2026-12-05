@@ -886,6 +886,14 @@ export const IntegrationTool = z
      * Defaults to `arg` when `max_charge_arg` is set.
      */
     provider_cap: z.enum(["arg", "header", "fixed_price"]).optional(),
+    /**
+     * The outbound hard gate (PLAN-outbound.md §7): the per-business action this tool performs. The
+     * registry refuses it unless the business (named in the call's context) holds an approved
+     * campaign allocation whose state allows the action.
+     */
+    requires_allocation: z
+      .enum(["enrich", "report", "verify_email", "contacts_find", "write", "letter", "send"])
+      .optional(),
     /** REST tools: the HTTP method and where the caller's (and fixed) arguments go. */
     http: z
       .strictObject({ method: z.enum(["GET", "POST"]), args_in: z.enum(["query", "body"]) })

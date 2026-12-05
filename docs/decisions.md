@@ -1967,3 +1967,30 @@ Plan: `brain/build-reports/os-country-aware-plan.md`. Gate: `docs/gates/os-m0b.m
   (Archie, Phase 8). `market_map` tasks fall under the default £5/day playbook cap, so the £50 mapping
   run needs Archie's recorded spend-tier raise before Phase 8.
 - **Who:** Claude (implementing the approved plan), 2026-12-05.
+
+## 2026-12-05 — Outbound Phase 3 (plan generator + hard gate): how it was built
+
+- **The gate checks the plan approval, not a campaign id.** An allocation opens an action only when its
+  `approval_id` is Archie's recorded "approve" on an `outbound_plan` decision, its opportunity version is
+  approved/running/scaled with an owner approval of its own, and its state allows the action. A forged row
+  (any other approval) is refused. Tests that need a sendable business go through the same plan decision
+  (`allocateForTest`), never a direct insert.
+- **The gate sits at every entry point:** the tool registry (tools tagged `requires_allocation`:
+  `people_email_find`, `verify_email`, `send_email`, `prepare_letter`), the playbook runner (sme_outreach →
+  write, sme_letter → letter), the opportunity touch's start (refused before a task, run or cost exists),
+  the first node of every compiled outreach graph (`allocation_gate`, required by the compiler on every path
+  to a send) and send@1 again at send time. A refusal at the graph's entry means no brief or draft is paid
+  for an unallocated business.
+- **`graph-policy.max_depth` 10 → 11**, because opportunity graphs gained the `allocation` node.
+- **Opportunity #1's touches are refused until Phase 4**, when its signed config gains `origin = signal` and
+  an allocation (a new version Archie signs), as PLAN-outbound.md §1 says. Before that nothing of it is
+  sent. This is the principle "no lead is touched outside an approved campaign" taking effect.
+- **The synthetic world** (gates, simulator) allocates its universe through one approved synthetic plan, so
+  the older gates keep sending to simulated businesses.
+- **`plan_generate@1`** is catalogued (deterministic, £0) with its own eval set (`evals/plan_generate/`),
+  runs on the cron as `plan_outbound`, and proposes one card. A new plan isn't made while one is open.
+- **Plan card money is labelled assumed:** per-lead rates, P(paid) and inbox prices are placeholders
+  (rule 23), so both the plan and the capacity card carry `money_kind = assumed`.
+- **Edits only narrow:** an edit may drop places or lower the number (at least 1; to send none, leave the
+  campaign out). Anything wider is refused and nothing is allocated.
+- **Who:** Claude (implementing the approved plan), 2026-12-05.

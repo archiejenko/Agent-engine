@@ -1,7 +1,13 @@
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { loadCompaniesHouseConfig, loadModelsConfig, loadUniverseConfig } from "@ae/config";
+import {
+  loadCompaniesHouseConfig,
+  loadInfraConfig,
+  loadModelsConfig,
+  loadUniverseConfig,
+} from "@ae/config";
+import { allocateForTest } from "@ae/infra";
 import { costGbp, type FakeModel, FakeWebFetcher, FakeWebsiteFinder } from "@ae/ports";
 import type { Storage } from "@ae/storage";
 import {
@@ -24,7 +30,14 @@ import { generateSites } from "@ae/verification/synthetic-websites";
 export async function buildSyntheticWorld(
   storage: Storage,
   model: FakeModel,
-  o: { count: number; seed?: number; log?: (m: string) => void; costMode?: "live" | "sandbox" },
+  o: {
+    count: number;
+    seed?: number;
+    log?: (m: string) => void;
+    costMode?: "live" | "sandbox";
+    /** Approve the universe into one synthetic campaign (default true). */
+    allocate?: boolean;
+  },
 ) {
   const log = o.log ?? (() => {});
   const ctx = defaultContext();
@@ -71,5 +84,15 @@ export async function buildSyntheticWorld(
     },
   );
   log(`websites: ${w.companies} companies, ${w.found} sites, ${w.quarantined} quarantined`);
+  // Since outbound Phase 3 no company is touched outside an approved campaign (PLAN-outbound.md §7):
+  // the synthetic universe is approved into one synthetic campaign through a real outbound_plan
+  // decision, so the older gates' send paths still run. A gate that proves the refusal opts out.
+  if (o.allocate !== false)
+    await allocateForTest(
+      storage,
+      loadInfraConfig(),
+      members.map((m) => m.entity_id),
+      { campaign: "synthetic_world", synthetic: true },
+    );
   return { ctx, universe, websites: w, extraction_cost_gbp: extractionCost, set };
 }
