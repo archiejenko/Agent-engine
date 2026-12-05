@@ -15,6 +15,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { type DecisionDeps, decide } from "../decisions.ts";
 import { type LadderEvidence, ladderEvidence, ladderStep, NO_EVIDENCE } from "../ladder.ts";
 import { autonomyLadderTick, LADDER_CARD_TYPE } from "../ladder-job.ts";
+import { SAMPLE_CARD_TYPE } from "../spot-check.ts";
 
 /**
  * v4 Phase 5 (4): the autonomy ladder per node, per opportunity (PLAN.md §5.5). Gate: demotion fires on
@@ -457,5 +458,69 @@ describe("Archie's S2 lock on the ledgers", () => {
     for (let i = 0; i < 5; i++) await draft("opp_ok", "real", { decision: "edit" });
     await autonomyLadderTick(storage, { dcfg: d.dcfg, now: NOW });
     expect((await rungs("opp_ok")).send).toBe("S2");
+  });
+});
+
+// ---- Archie (2026-12-05): unanswered Sample review cards demote the send node
+
+describe("Sample review cards left unanswered", () => {
+  let c = 0;
+  /** A Sample review card that closed at `at`: answered by Archie, or left to default (null). */
+  async function sampleCard(opp: string, at: Date, answer: "looks_right" | "skip" | null) {
+    const card = await storage.decisions.open({
+      type: SAMPLE_CARD_TYPE,
+      source_ref: `spot:t${++c}`,
+      summary: "sample",
+      money_at_stake_gbp: 0,
+      money_kind: "none",
+      options: [
+        { key: "looks_right", label: "Looks right", effect: "" },
+        { key: "problem", label: "Something's wrong", effect: "" },
+        { key: "skip", label: "Skip", effect: "" },
+      ],
+      recommended: "skip",
+      safe_default: "skip",
+      deadline: at.toISOString(),
+      context: { opportunity_id: opp, version: 1, touch_id: `x${c}`, task_id: `t${c}` },
+      synthetic: false,
+    });
+    await storage.decisions.close(card.id, {
+      status: answer ? "decided" : "defaulted",
+      chosen_option: answer ?? "skip",
+      decided_by: answer ? "archie" : "default",
+      at: at.toISOString(),
+    });
+  }
+  const day = 86_400_000;
+
+  it("GATE: fewer than half answered in the rolling 7 days drops send to D1 on the next tick, with one alert saying why", async () => {
+    await add("opp_quiet", { synthetic: false });
+    await setRung("opp_quiet", "send", "S2", false);
+    // Two answered (one of them "Skip", still an answer), two defaulted: exactly half, so it stays.
+    await sampleCard("opp_quiet", new Date(NOW.getTime() - 2 * day), "looks_right");
+    await sampleCard("opp_quiet", new Date(NOW.getTime() - 3 * day), "skip");
+    await sampleCard("opp_quiet", new Date(NOW.getTime() - 1 * day), null);
+    await sampleCard("opp_quiet", new Date(NOW.getTime() - 1 * day), null);
+    // Cards that closed before the window don't count, answered or not.
+    await sampleCard("opp_quiet", new Date(NOW.getTime() - 9 * day), null);
+    await autonomyLadderTick(storage, { dcfg: d.dcfg, now: NOW });
+    expect((await rungs("opp_quiet")).send).toBe("S2");
+
+    // One more defaulted inside the window: 2 of 5 answered (40%) → back to drafts.
+    await sampleCard("opp_quiet", NOW, null);
+    await autonomyLadderTick(storage, { dcfg: d.dcfg, now: NOW });
+    expect((await rungs("opp_quiet")).send).toBe("D1");
+    const alerts = (await storage.alerts.list({ limit: 50 })).filter(
+      (a) => a.kind === "autonomy_demoted",
+    );
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0]?.message).toMatch(
+      /only 2 of 5 Sample review cards answered in the last 7 days \(fewer than 50%\)/,
+    );
+    // The next tick doesn't demote or alert again.
+    await autonomyLadderTick(storage, { dcfg: d.dcfg, now: NOW });
+    expect(
+      (await storage.alerts.list({ limit: 50 })).filter((a) => a.kind === "autonomy_demoted"),
+    ).toHaveLength(1);
   });
 });

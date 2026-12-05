@@ -1220,6 +1220,10 @@ export const AllocatorConfig = z.strictObject({
       bounce_max: z.number().min(0).max(1),
       complaint_max: z.number().min(0).max(1),
       compliance_blocks_max: z.number().int().min(0),
+      // Archie (2026-12-05): fewer than half of the Sample review cards closed in any rolling window
+      // answered → back to drafts. Enforced so the config can only tighten it.
+      sample_answered_min: z.number().min(0.5).max(1),
+      sample_window_days: z.number().int().min(7).max(30),
     }),
   }),
 });

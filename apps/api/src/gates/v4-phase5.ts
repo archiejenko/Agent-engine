@@ -123,6 +123,13 @@ const CHECKS: { criterion: string; tests: string[] }[] = [
     ],
   },
   {
+    criterion:
+      "9. Unanswered samples (Archie, 2026-12-05): if fewer than half of the Sample review cards that closed in any rolling 7 days were answered, the send node drops back to drafts on the next tick, with one alert saying why; cards outside the window don't count",
+    tests: [
+      "GATE: fewer than half answered in the rolling 7 days drops send to D1 on the next tick, with one alert saying why",
+    ],
+  },
+  {
     criterion: "Safety layer: every safety path has an owner (CODEOWNERS)",
     tests: ["every safety path has an owner"],
   },
@@ -147,10 +154,12 @@ export async function runV4Phase5Gate(root: string): Promise<{ criteria: GateCri
       a.autonomy.promote_s2.max_comply_blocks === 0 &&
       a.autonomy.promote_s2.max_verify_failures === 0 &&
       a.autonomy.promote_s2.max_complaints === 0 &&
-      a.autonomy.spot_check.share >= 0.2
+      a.autonomy.spot_check.share >= 0.2 &&
+      a.autonomy.demote.sample_answered_min >= 0.5 &&
+      a.autonomy.demote.sample_window_days === 7
         ? "passed"
         : "failed",
-    evidence: `${a.cost_kinds.rules.length} cost-kind rules (default ${a.cost_kinds.default}); bandit floor ${a.bandit.floor_share * 100}% until ${a.bandit.floor_until_sends} sends, prior Beta(${a.bandit.prior.alpha}, ${a.bandit.prior.beta}); buckets ${a.portfolio.bucket_shares.exploit}/${a.portfolio.bucket_shares.adjacent}/${a.portfolio.bucket_shares.explore}, max ${a.portfolio.max_share * 100}% each, floor £${a.portfolio.stage_floor_gbp}, weekly total £${a.portfolio.weekly_total_gbp} (assumed), advice only until ${a.portfolio.applied_after_revenue_opportunities} opportunities have real revenue; ranking prior 1 sale in ${(a.ranking.prior.alpha + a.ranking.prior.beta) / a.ranking.prior.alpha} sends; reuse bonus cap ${a.ranking.reuse_bonus_cap}; ladder climbs ${a.autonomy.climbing_nodes.join(", ")} from ${a.autonomy.start_rung}; S2 locked until ${a.autonomy.promote_s2.min_real_sends} real sends, edit rate ≤ ${a.autonomy.promote_s2.edit_rate_max * 100}%, comply/verify/complaint breaches ${a.autonomy.promote_s2.max_comply_blocks}/${a.autonomy.promote_s2.max_verify_failures}/${a.autonomy.promote_s2.max_complaints}; spot-check ${a.autonomy.spot_check.share * 100}% of S2 sends`,
+    evidence: `${a.cost_kinds.rules.length} cost-kind rules (default ${a.cost_kinds.default}); bandit floor ${a.bandit.floor_share * 100}% until ${a.bandit.floor_until_sends} sends, prior Beta(${a.bandit.prior.alpha}, ${a.bandit.prior.beta}); buckets ${a.portfolio.bucket_shares.exploit}/${a.portfolio.bucket_shares.adjacent}/${a.portfolio.bucket_shares.explore}, max ${a.portfolio.max_share * 100}% each, floor £${a.portfolio.stage_floor_gbp}, weekly total £${a.portfolio.weekly_total_gbp} (assumed), advice only until ${a.portfolio.applied_after_revenue_opportunities} opportunities have real revenue; ranking prior 1 sale in ${(a.ranking.prior.alpha + a.ranking.prior.beta) / a.ranking.prior.alpha} sends; reuse bonus cap ${a.ranking.reuse_bonus_cap}; ladder climbs ${a.autonomy.climbing_nodes.join(", ")} from ${a.autonomy.start_rung}; S2 locked until ${a.autonomy.promote_s2.min_real_sends} real sends, edit rate ≤ ${a.autonomy.promote_s2.edit_rate_max * 100}%, comply/verify/complaint breaches ${a.autonomy.promote_s2.max_comply_blocks}/${a.autonomy.promote_s2.max_verify_failures}/${a.autonomy.promote_s2.max_complaints}; spot-check ${a.autonomy.spot_check.share * 100}% of S2 sends; back to drafts if under ${a.autonomy.demote.sample_answered_min * 100}% of Sample review cards are answered in ${a.autonomy.demote.sample_window_days} days`,
   });
 
   const out = join(mkdtempSync(join(tmpdir(), "ae-gate-v4p5-")), "results.json");

@@ -1695,3 +1695,17 @@ Choices made while building:
     reviews.
   - Holdout touches, interested replies, sandbox/probe runs and drafts comply or the checker flagged always
     go to the card, whatever the rung.
+
+## 2026-12-05 — Unanswered Sample review cards demote the send node
+
+- **What (Archie):** if fewer than half of the Sample review cards that closed (answered or defaulted) in
+  the last 7 days were answered, the send node drops back to D1 on the next ladder tick, with one
+  `autonomy_demoted` alert saying why. He also kept the "approved without edit ≥ 90%" rule.
+- **Choices:**
+  - "Answered" = any choice Archie made, "Skip" included; "unanswered" = the card defaulted. Cards still
+    open don't count yet; cards that closed before the window don't count.
+  - Exactly half answered is not "fewer than half", so it stays.
+  - Config `autonomy.demote.sample_answered_min` (≥ 0.5, schema-enforced) and `sample_window_days` (7).
+  - The window reads each card's `decided_at` (when it was answered or defaulted). `decisions.close`
+    takes an optional time so tests can place cards in and out of the window; production still stamps
+    the current time.

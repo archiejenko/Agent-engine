@@ -94,7 +94,7 @@
     "_moot": "The split is moot until there is a second opportunity: with one running opportunity it all goes to that one (up to its stage cap and the 40% ceiling). weekly_total_gbp is Archie's to set; the floor and reuse costs stay placeholders."
   },
   "autonomy": {
-    "_why": "PLAN.md §5.5: the autonomy ladder, per node, per opportunity (never per run). Only nodes with external effects climb (send, later publish/list); research nodes stay at R0. Promotion to D1 is automatic; D1 → S2 is automatic only once Archie's lock is met (promote_s2: 50 real sends, edit rate ≤ 10% on his approvals, zero comply, verify and complaint breaches; promotion evidence never counts synthetic, dry-run, sandbox or holdout sends). At S2 a send no longer waits for the Email draft card; spot_check.share of them (seeded by touch) go on a Sample review card after they're sent; V3 needs Archie's recorded approval on a gate card (rule 14). Demotion is automatic and immediate. Nothing climbs past the config's autonomy_ceiling. Real outcomes only (synthetic counts only inside a synthetic opportunity). positive_rate_min is an ASSUMED stage pass line.",
+    "_why": "PLAN.md §5.5: the autonomy ladder, per node, per opportunity (never per run). Only nodes with external effects climb (send, later publish/list); research nodes stay at R0. Promotion to D1 is automatic; D1 → S2 is automatic only once Archie's lock is met (promote_s2: 50 real sends, edit rate ≤ 10% on his approvals, zero comply, verify and complaint breaches; promotion evidence never counts synthetic, dry-run, sandbox or holdout sends). At S2 a send no longer waits for the Email draft card; spot_check.share of them (seeded by touch) go on a Sample review card after they're sent; V3 needs Archie's recorded approval on a gate card (rule 14). Demotion is automatic and immediate. Nothing climbs past the config's autonomy_ceiling. Real outcomes only (synthetic counts only inside a synthetic opportunity). positive_rate_min is an ASSUMED stage pass line. Archie (2026-12-05): if fewer than half of the Sample review cards that closed (answered or defaulted) in the last sample_window_days were answered, the send node drops back to D1 on the next tick, with one alert saying why.",
     "climbing_nodes": ["send"],
     "start_rung": "D1",
     "promote_s2": {
@@ -122,7 +122,9 @@
       "sample_approval_min": 0.85,
       "bounce_max": 0.03,
       "complaint_max": 0.0008,
-      "compliance_blocks_max": 0
+      "compliance_blocks_max": 0,
+      "sample_answered_min": 0.5,
+      "sample_window_days": 7
     }
   }
 }

@@ -160,3 +160,10 @@ passed).
    with a sale). Also enforced by the config schema (at least 2).
 4. **New phases are paused.** Next work is only what the live cutover needs (Stages 6 and 6b, and the
    offer-page hostname), so the first 50 real sends can go out as soon as warm-up finishes.
+
+### Addition (2026-12-05)
+
+- **Unanswered samples:** if fewer than half of the Sample review cards that closed in any rolling 7 days
+  were answered, the sending step drops back to drafts on the next check, with one alert saying why
+  (gate check 9). "Skip" counts as answered; a card left to default doesn't.
+- The "approved without edit ≥ 90%" rule stays (Archie).

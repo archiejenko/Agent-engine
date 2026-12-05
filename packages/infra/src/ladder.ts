@@ -53,6 +53,9 @@ export interface LadderEvidence {
   /** After-the-fact Sample review cards Archie answered (defaulted ones don't count), and passed. */
   sample_reviewed: number;
   sample_approved: number;
+  /** Sample review cards that closed in the rolling window (answered or defaulted), and answered. */
+  sample_window_closed: number;
+  sample_window_answered: number;
   /** Compliance blocks traced to this node since it reached its current rung. */
   compliance_blocks: number;
 }
@@ -73,6 +76,8 @@ export const NO_EVIDENCE: LadderEvidence = {
   positives: 0,
   sample_reviewed: 0,
   sample_approved: 0,
+  sample_window_closed: 0,
+  sample_window_answered: 0,
   compliance_blocks: 0,
 };
 
@@ -135,6 +140,13 @@ export function ladderStep(
     if (e.sends > 0 && rate(e.complaints, e.sends) >= d.complaint_max)
       breaches.push(
         `complaint rate ${(rate(e.complaints, e.sends) * 100).toFixed(2)}% ≥ ${d.complaint_max * 100}%`,
+      );
+    if (
+      e.sample_window_closed > 0 &&
+      rate(e.sample_window_answered, e.sample_window_closed) < d.sample_answered_min
+    )
+      breaches.push(
+        `only ${e.sample_window_answered} of ${e.sample_window_closed} Sample review cards answered in the last ${d.sample_window_days} days (fewer than ${d.sample_answered_min * 100}%)`,
       );
     if (e.compliance_blocks > d.compliance_blocks_max)
       breaches.push(`${e.compliance_blocks} compliance block(s) traced to ${o.node_id}`);
@@ -206,7 +218,14 @@ export function ladderStep(
 export async function ladderEvidence(
   storage: Storage,
   c: Pick<OpportunityConfig, "opportunity_id">,
-  o: { since?: string; synthetic: boolean; promotion?: boolean },
+  o: {
+    since?: string;
+    synthetic: boolean;
+    promotion?: boolean;
+    /** For the rolling sample-answer window (defaults to the current time). */
+    now?: Date;
+    cfg?: AllocatorConfig;
+  },
 ): Promise<LadderEvidence> {
   const strict = o.promotion === true;
   const counts = (x: { synthetic: boolean }) =>
@@ -294,9 +313,23 @@ export async function ladderEvidence(
   // promotion only real live sends' reviews count; for demotion every answered review does (a flagged
   // dry-run send still says the node isn't ready), except simulated ones on a real opportunity.
   const counted = new Set(touches.map((t) => t.touch_id));
+  // The rolling window (Archie, 2026-12-05): cards that closed in the last N days, answered or not.
+  const cfgA = o.cfg ?? loadAllocatorConfig();
+  const nowMs = (o.now ?? new Date()).getTime();
+  const windowStart = nowMs - cfgA.autonomy.demote.sample_window_days * 86_400_000;
   for (const x of await storage.decisions.list({ type: SAMPLE_CARD_TYPE, limit: 100_000 })) {
     const ctx = x.context as { opportunity_id?: string; touch_id?: string };
-    if (ctx.opportunity_id !== c.opportunity_id || x.status !== "decided" || !counts(x)) continue;
+    if (ctx.opportunity_id !== c.opportunity_id || !counts(x)) continue;
+    const closedAt = x.decided_at ? Date.parse(x.decided_at) : Number.NaN;
+    if (
+      (x.status === "decided" || x.status === "defaulted") &&
+      closedAt >= windowStart &&
+      closedAt <= nowMs
+    ) {
+      e.sample_window_closed++;
+      if (x.status === "decided") e.sample_window_answered++;
+    }
+    if (x.status !== "decided") continue;
     if (strict && !counted.has(ctx.touch_id ?? "")) continue;
     if (x.chosen_option === SAMPLE_OK) {
       e.sample_reviewed++;
@@ -351,10 +384,17 @@ export async function ladderTick(
     }
     const rung = (row?.rung ?? "R0") as Rung;
     const since = row ? { since: row.since } : {};
-    const evidence = await ladderEvidence(storage, c, { synthetic: o.synthetic, ...since });
+    const evidence = await ladderEvidence(storage, c, {
+      synthetic: o.synthetic,
+      now: o.now,
+      cfg,
+      ...since,
+    });
     const promotion = await ladderEvidence(storage, c, {
       synthetic: o.synthetic,
       promotion: true,
+      now: o.now,
+      cfg,
       ...since,
     });
     const days = row ? Math.floor((o.now.getTime() - Date.parse(row.since)) / 86_400_000) : 0;

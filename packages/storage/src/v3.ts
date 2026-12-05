@@ -287,12 +287,14 @@ export function v3Storage(db: SqlDriver, bodies: Bodies, blobs: BlobStore) {
           chosen_option: string | null;
           decided_by: string;
           approval_id?: string | null;
+          /** When it closed, on the caller's clock (defaults to now). */
+          at?: string;
         },
       ) =>
         (
           await db.run(
             "UPDATE decisions SET status = ?, chosen_option = ?, decided_by = ?, approval_id = ?, decided_at = ? WHERE id = ? AND status = 'open'",
-            [c.status, c.chosen_option, c.decided_by, c.approval_id ?? null, nowIso(), id],
+            [c.status, c.chosen_option, c.decided_by, c.approval_id ?? null, c.at ?? nowIso(), id],
           )
         ).changes === 1,
       setError: async (id: string, error: string) => {
