@@ -64,7 +64,7 @@ Plan: `PLAN-outbound.md` §9 and §11 Phase 6 (approved 2026-12-05). Checks: `pn
 | Cost on fakes ≤ 1.5× estimate | pass: `answer_reply` £0.0013 per run against a £0.01 estimate. Every other new step is deterministic (£0) |
 | Paid calls carry a cap | no new paid tool. `answer_reply` is a model call under the existing realtime caps |
 | UI at 390 px | account panel (customer, not a customer, error) and the inboxes card: no sideways scroll (`tests/outbound-account-ui.test.ts`). Screens are in `docs/screens/outbound-6/` |
-| CI | see the commit below |
+| CI | green: https://github.com/archiejenko/Agent-engine/actions/runs/47648945742 (commit b149a78) |
 
 ## Changed old tests (why)
 - `nodes/evals.test`: 19 eval sets (was 18), because `answer_reply` was added.
