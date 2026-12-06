@@ -171,6 +171,53 @@ const chNumberOf = (id: string): string | null => {
   return /^[A-Z0-9]{8}$/i.test(n) ? n.toUpperCase() : null;
 };
 
+interface CustomerAccount {
+  customer: boolean;
+  lifetime_value_gbp: number;
+  payments: number;
+  first_paid_at: string | null;
+  offers_bought: string[];
+  cross_sell: { allowed: boolean; why: string; offer_id: string | null; next_at: string | null };
+}
+
+/** Outbound Phase 6: lifetime value and the cross-sell window (one per 60 days). Read-only. */
+function AccountPanel({ id }: { id: string }) {
+  const [a, setA] = useState<CustomerAccount | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => {
+    getJson<CustomerAccount>(`/api/outbound/customers/${encodeURIComponent(id)}?synthetic=1`).then(
+      (x) => {
+        setA(x);
+        setErr(null);
+      },
+      (e: Error) => setErr(e.message),
+    );
+  }, [id]);
+  return (
+    <div data-testid="crm-account">
+      <h3>Account</h3>
+      {err && <p role="alert">Couldn't load the account: {err}</p>}
+      {a && !a.customer && <p className="muted">Not a customer yet.</p>}
+      {a?.customer && (
+        <>
+          <p>
+            Lifetime value <b>£{a.lifetime_value_gbp.toFixed(2)}</b> from {a.payments}{" "}
+            {a.payments === 1 ? "payment" : "payments"}
+            {a.first_paid_at ? `, customer since ${a.first_paid_at.slice(0, 10)}` : ""}.
+            {a.offers_bought.length > 0 && <> Bought: {a.offers_bought.join(", ")}.</>}
+          </p>
+          <p>
+            Next offer:{" "}
+            {a.cross_sell.allowed
+              ? `${a.cross_sell.offer_id} can be offered now (once per 60 days).`
+              : `${a.cross_sell.why}${a.cross_sell.next_at ? `; next from ${a.cross_sell.next_at.slice(0, 10)}` : ""}.`}
+          </p>
+        </>
+      )}
+    </div>
+  );
+}
+
 function CompanyView({ id }: { id: string }) {
   const ch = chNumberOf(id);
   const [h, setH] = useState<CompanyHistory | null>(null);
@@ -251,6 +298,7 @@ function CompanyView({ id }: { id: string }) {
               ))}
             </>
           )}
+          <AccountPanel id={id} />
           {ch && <SalesLinks entity={ch} />}
           <h3>Work</h3>
           <table>

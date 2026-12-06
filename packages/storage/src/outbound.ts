@@ -357,6 +357,107 @@ export function outboundStorage(db: SqlDriver) {
         return r?.at ?? null;
       },
     },
+    /**
+     * Outbound Phase 6 (PLAN-outbound.md §9): the cross-sell log (one cross-sell per customer per 60 days,
+     * checked in code) and a customer's lifetime value from the sales ledger (real, live-mode rows only).
+     */
+    outboundAccounts: {
+      lastCrossSell: async (
+        businessId: string,
+      ): Promise<{ offer_id: string; at: string } | null> => {
+        const [r] = await db.all<{ offer_id: string; touched_at: string }>(
+          `SELECT offer_id, touched_at FROM cross_sell_log WHERE business_id = ?
+           ORDER BY touched_at DESC LIMIT 1`,
+          [businessId],
+        );
+        return r ? { offer_id: r.offer_id, at: r.touched_at } : null;
+      },
+      addCrossSell: async (r: {
+        business_id: string;
+        offer_id: string;
+        touch_id: string | null;
+        touched_at: string;
+        synthetic: boolean;
+      }): Promise<void> => {
+        await db.run(
+          `INSERT INTO cross_sell_log (business_id, offer_id, touch_id, touched_at, synthetic)
+           VALUES (?, ?, ?, ?, ?) ON CONFLICT (business_id, touched_at) DO NOTHING`,
+          [r.business_id, r.offer_id, r.touch_id, r.touched_at, b(r.synthetic)],
+        );
+      },
+      /**
+       * Per origin, from the ledger only (rule 12): real sends (sent, not holdout, not synthetic), real
+       * live-mode sales credited to those sends (paid less refunds), and real spend on the businesses
+       * whose FIRST send was in that origin. The origin bandit reads this.
+       */
+      originLedger: async (): Promise<
+        { origin: string; sends: number; paid_gbp: number; cost_gbp: number }[]
+      > => {
+        const sends = await db.all<{ origin: string; n: number }>(
+          `SELECT origin, COUNT(*) AS n FROM touches
+           WHERE origin IS NOT NULL AND sent_at IS NOT NULL AND holdout = 0 AND synthetic = 0
+           GROUP BY origin`,
+        );
+        const paid = await db.all<{ origin: string; gbp: number }>(
+          `SELECT t.origin AS origin, COALESCE(SUM(s.amount_gbp), 0) AS gbp
+           FROM opportunity_sales s JOIN touches t ON t.touch_id = s.touch_id
+           WHERE t.origin IS NOT NULL AND s.test_mode = 0 AND s.synthetic = 0 AND t.synthetic = 0
+           GROUP BY t.origin`,
+        );
+        const cost = await db.all<{ origin: string; gbp: number }>(
+          `WITH firsts AS (
+             SELECT t.business_id, t.origin FROM touches t
+             WHERE t.origin IS NOT NULL AND t.sent_at IS NOT NULL AND t.synthetic = 0
+               AND t.sent_at = (SELECT MIN(u.sent_at) FROM touches u
+                                WHERE u.business_id = t.business_id AND u.origin IS NOT NULL
+                                  AND u.sent_at IS NOT NULL AND u.synthetic = 0)
+             GROUP BY t.business_id)
+           SELECT f.origin AS origin, COALESCE(SUM(c.amount_gbp), 0) AS gbp
+           FROM cost_events c JOIN firsts f ON f.business_id = c.business_id
+           WHERE c.dry_run = 0 AND c.synthetic = 0
+           GROUP BY f.origin`,
+        );
+        const r6 = (x: number) => Math.round(Number(x) * 1e6) / 1e6;
+        return ["icp", "signal", "local"].map((origin) => ({
+          origin,
+          sends: Number(sends.find((x) => x.origin === origin)?.n ?? 0),
+          paid_gbp: r6(paid.find((x) => x.origin === origin)?.gbp ?? 0),
+          cost_gbp: r6(cost.find((x) => x.origin === origin)?.gbp ?? 0),
+        }));
+      },
+      lifetime: async (
+        businessId: string,
+        o: { includeSynthetic?: boolean } = {},
+      ): Promise<{
+        paid_gbp: number;
+        payments: number;
+        first_paid_at: string | null;
+        last_paid_at: string | null;
+        offers: string[];
+      }> => {
+        const syn = o.includeSynthetic ? "" : " AND s.synthetic = 0";
+        const [t] = await db.all<{ paid: number; n: number; first: string; last: string }>(
+          `SELECT COALESCE(SUM(s.amount_gbp), 0) AS paid, SUM(CASE WHEN s.event = 'paid' THEN 1 ELSE 0 END) AS n,
+             MIN(CASE WHEN s.event = 'paid' THEN s.at END) AS first,
+             MAX(CASE WHEN s.event = 'paid' THEN s.at END) AS last
+           FROM opportunity_sales s WHERE s.business_id = ? AND s.test_mode = 0${syn}`,
+          [businessId],
+        );
+        const offers = await db.all<{ offer_id: string }>(
+          `SELECT DISTINCT t.offer_id FROM opportunity_sales s JOIN touches t ON t.touch_id = s.touch_id
+           WHERE s.business_id = ? AND s.event = 'paid' AND s.test_mode = 0 AND t.offer_id IS NOT NULL${syn}
+           ORDER BY t.offer_id`,
+          [businessId],
+        );
+        return {
+          paid_gbp: Math.round(Number(t?.paid ?? 0) * 100) / 100,
+          payments: Number(t?.n ?? 0),
+          first_paid_at: t?.first ?? null,
+          last_paid_at: t?.last ?? null,
+          offers: offers.map((r) => r.offer_id),
+        };
+      },
+    },
     /** report@1's output (outbound Phase 5): one per business × campaign × offer. */
     outboundReports: {
       put: async (r: OutboundReportRow): Promise<void> => {

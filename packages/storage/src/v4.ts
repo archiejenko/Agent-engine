@@ -950,6 +950,10 @@ export function v4Storage(db: SqlDriver, bodies: Bodies) {
             warmup_started_at: (r.warmup_started_at as string | null) ?? null,
             daily_limit: Number(r.daily_limit),
             health: r.health as "warming" | "ok" | "paused",
+            // Outbound Phase 6 (columns from 0043): the sending provider and warm-up day.
+            provider: (r.provider as string | null) ?? null,
+            warmup_day: Number(r.warmup_day ?? 0),
+            health_reason: (r.health_reason as string | null) ?? null,
           })),
         setHealth: async (
           inboxId: string,

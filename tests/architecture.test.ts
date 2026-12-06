@@ -558,3 +558,57 @@ describe("outbound Phase 5: send rules, contacts and reports (PLAN-outbound.md ย
     for (const v of sets) expect(v).toMatch(/^false$|=== "valid"$/);
   });
 });
+
+describe("outbound Phase 6: send and reply (PLAN-outbound.md ยง9)", () => {
+  const read = (f: string) => readFileSync(join(ROOT, f), "utf8");
+
+  it("send@1 refuses a named-person touch without an LIA before the gate or any call", () => {
+    const s = read("packages/nodes/src/send.ts");
+    const lia = s.indexOf('"named_without_lia"');
+    expect(lia).toBeGreaterThan(-1);
+    expect(lia).toBeLessThan(s.indexOf("checkAllocation("));
+    expect(lia).toBeLessThan(s.indexOf('tools.call(\n      "send_email"'));
+  });
+
+  it("the reply agent and customer code never send or spend: no registry call, no send tool", () => {
+    for (const f of [
+      "packages/nodes/src/reply-agent.ts",
+      "packages/nodes/src/customers.ts",
+      "packages/nodes/src/outbound-send.ts",
+    ])
+      expect(read(f)).not.toMatch(/\btools\.call\(|send_email|ToolRegistry/);
+  });
+
+  it("a pricing question is checked before the answer model is called", () => {
+    const r = read("packages/nodes/src/reply-agent.ts");
+    const fn = r.slice(r.indexOf("export async function answerReplyNode"));
+    expect(fn.indexOf("isPricingException(")).toBeGreaterThan(-1);
+    expect(fn.indexOf("isPricingException(")).toBeLessThan(fn.indexOf("model.complete("));
+  });
+
+  it("an answer is all-or-nothing: every sentence goes through checkSentence", () => {
+    expect(read("packages/nodes/src/reply-agent.ts")).toMatch(
+      /for \(const s of parsed\.sentences\) \{\s*const why = checkSentence\(s, brief\);\s*if \(why\) return done\(\{ action: "to_archie"/,
+    );
+  });
+
+  it("send capacity uses the sender's own inbox rule (one rule, not two)", () => {
+    expect(read("packages/nodes/src/outbound-send.ts")).toMatch(/inboxLimits\(/);
+  });
+
+  it("every suppression holds the waiting lead (the one suppression function calls holdSuppressed)", () => {
+    expect(read("packages/nodes/src/suppress.ts")).toMatch(/holdSuppressed\(/);
+  });
+
+  it("cross-sells are logged only through recordCrossSell (which checks the 60-day window)", () => {
+    const offenders = files
+      .filter(
+        (f) =>
+          !/^packages\/storage\//.test(f) &&
+          f !== "packages/nodes/src/customers.ts" &&
+          !/__tests__\/|\.test\.tsx?$/.test(f),
+      )
+      .filter((f) => /\.addCrossSell\(|INSERT[^"'`]*INTO\s+cross_sell_log/i.test(read(f)));
+    expect(offenders).toEqual([]);
+  });
+});

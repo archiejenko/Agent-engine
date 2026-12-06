@@ -35,6 +35,7 @@ function specWithNode(ref: string) {
 describe("v4 core node catalogue (Phase 3)", () => {
   it("has the plan's nodes, each with a contract, a cost and an eval set", () => {
     expect(NODE_CATALOGUE.map((c) => `${c.node_id}@${c.version}`).sort()).toEqual([
+      "answer_reply@1",
       "brief@1",
       "comply@1",
       "contacts_find@1",
@@ -75,10 +76,11 @@ describe("v4 core node catalogue (Phase 3)", () => {
     expect(NODE_CATALOGUE.filter((c) => c.external).map((c) => c.node_id)).toEqual(["send"]);
   });
 
-  it("only handle_reply and icp_research (Archie waits for it) are real-time; every other model node is batched", () => {
+  it("only handle_reply, answer_reply (a person waits for both) and icp_research (Archie waits for it) are real-time; every other model node is batched", () => {
     const llm = NODE_CATALOGUE.filter((c) => c.uses_llm);
     expect(llm.filter((c) => c.urgency === "realtime").map((c) => c.node_id)).toEqual([
       "handle_reply",
+      "answer_reply",
       "icp_research",
     ]);
     expect(llm.filter((c) => c.urgency !== "realtime").every((c) => c.urgency === "batch")).toBe(

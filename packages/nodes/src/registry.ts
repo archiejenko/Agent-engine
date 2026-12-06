@@ -13,6 +13,7 @@ import { mapCellNode } from "./map-cell.ts";
 import { measureNode } from "./measure.ts";
 import { nextBestOfferNode } from "./next-best-offer.ts";
 import { planGenerateNode } from "./plan-generate.ts";
+import { answerReplyNode } from "./reply-agent.ts";
 import { reportNode } from "./report.ts";
 import { resolveEntityNode } from "./resolve.ts";
 import { sendNode } from "./send.ts";
@@ -60,6 +61,7 @@ export const NODE_IMPLS: Record<string, { env: NodeEnvKind; run: Run }> = {
   "write_message@1": { env: "batch", run: writeMessageNode },
   "enrich@1": { env: "enrich", run: enrichNode },
   "handle_reply@1": { env: "realtime", run: handleReplyNode },
+  "answer_reply@1": { env: "realtime", run: answerReplyNode },
   "map_cell@1": { env: "map", run: mapCellNode },
   "plan_generate@1": { env: "deterministic", run: planGenerateNode },
   "icp_research@1": { env: "grounded", run: icpResearchNode },

@@ -34,6 +34,7 @@ import {
 import {
   addSignalOrigins,
   cellDefinitions,
+  classifyReplies,
   httpDownload,
   icpResearchNode,
   importRegistryCounts,
@@ -82,6 +83,8 @@ export type Job =
   | { kind: "origins" }
   /** Outbound Phase 5: size the next 7 days, then contacts → verify → comply pre-check → report. */
   | { kind: "enrich_queue"; max?: number }
+  /** Outbound Phase 6: classify every reply not yet classified (within 5 minutes; the cron's period). */
+  | { kind: "replies" }
   /** v3 Phase 6: the planner answers Archie's question on an idea card. */
   | { kind: "idea_question"; card_id: string; text: string; by: string }
   /** Task graph runtime (graph plan G2): run one role node, then wake its graph_run. */
@@ -124,6 +127,7 @@ export function scheduledJobs(): Job[] {
     { kind: "plan_outbound" },
     { kind: "origins" },
     { kind: "enrich_queue" },
+    { kind: "replies" },
   ];
 }
 
@@ -269,6 +273,11 @@ export async function handleJob(rt: JobRuntime, job: Job): Promise<unknown> {
       await storage.runtimeStatus.beat("origins", out);
       return out;
     }
+    case "replies": {
+      const r = await repliesJob(rt, now);
+      await storage.runtimeStatus.beat("replies", r);
+      return r;
+    }
     case "enrich_queue": {
       const r = await enrichQueueJob(rt, now, job.max);
       await storage.runtimeStatus.beat("enrich_queue", r);
@@ -400,6 +409,30 @@ export class LocalJobQueue {
  * The paid steps (people finder, NeverBounce, report) run only while external actions are allowed for
  * this playbook; otherwise queued businesses wait, untouched.
  */
+/**
+ * Outbound Phase 6: the reply agent's tick. Classifies stored provider replies of the last 2 days that
+ * aren't classified yet (rules first, the model only when none matched); a model-found opt-out is
+ * suppressed at once through the one suppression function (which also holds the waiting lead).
+ */
+async function repliesJob(rt: JobRuntime, now: Date) {
+  const s = rt.service;
+  return classifyReplies(
+    {
+      storage: s.storage,
+      ctx: s.ctx,
+      now: () => now,
+      synthetic: s.synthetic,
+      lane: "paid_own_use",
+      run_id: `replies:${now.toISOString()}`,
+      model: s.model,
+    },
+    {
+      since: new Date(now.getTime() - 2 * 86_400_000).toISOString(),
+      suppress: s.suppress,
+    },
+  );
+}
+
 async function enrichQueueJob(rt: JobRuntime, now: Date, max?: number) {
   const storage = rt.service.storage;
   const synthetic = rt.service.synthetic;

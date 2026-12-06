@@ -39,6 +39,10 @@ export interface Recipient {
   ch_matched: boolean;
   company_domain: string | null;
   contact_source: { source_id: string; registered: boolean; harvested: boolean };
+  /** Outbound Phase 6: the enriched contact, so comply re-checks the named-person rules at draft time. */
+  kind?: "role_address" | "named_person";
+  email_verified?: "valid" | "invalid" | "disposable" | "catchall" | "unknown" | null;
+  named?: { source_id: string; tool_id: string; fetched_at: string; lia_ref: string } | null;
 }
 export interface TouchInput {
   touch_id: string;
@@ -54,6 +58,14 @@ export interface TouchInput {
   /** v4 Phase 5: how the price arm was chosen. */
   arm_policy?: "hash" | "bandit" | "holdout" | null;
   holdout: boolean;
+  /** Outbound Phase 6: what the send carries (PLAN-outbound.md §9); none on older touches. */
+  origin?: "icp" | "signal" | "local" | null;
+  contact_id?: string | null;
+  contact_kind?: "role_address" | "named_person" | null;
+  offer_id?: string | null;
+  signal_ids?: string[];
+  source_ids?: string[];
+  lia_ref?: string | null;
 }
 
 export interface OpportunityBindingDeps {
@@ -96,7 +108,15 @@ export function complyInputFor(
         recipient_type: o.recipient.recipient_type,
         company_type: o.recipient.company_type,
         ch_matched: o.recipient.ch_matched,
+        ...(o.recipient.kind
+          ? {
+              kind: o.recipient.kind,
+              email_verified: o.recipient.email_verified ?? null,
+              business_domain: o.recipient.company_domain,
+            }
+          : {}),
       },
+      ...(o.recipient.named !== undefined ? { named: o.recipient.named } : {}),
       contact_source: o.recipient.contact_source,
       message: {
         from_name: s.name,
@@ -306,7 +326,7 @@ export function opportunityBindings(d: OpportunityBindingDeps): Bindings {
                 touch: {
                   ...touch,
                   node_run_id: c.runId,
-                  contact_id: null,
+                  contact_id: touch.contact_id ?? null,
                   basis: (report.basis ?? "corporate_b2b") as "corporate_b2b",
                   compliance_pack: report.pack,
                 },

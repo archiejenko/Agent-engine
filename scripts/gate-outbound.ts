@@ -604,6 +604,122 @@ const GATES: Record<string, { files: string[]; checks: Check[]; notes: string[] 
       "Rank-based offers (marketing, reputation) are refused as not_available: the Local Falcon tool isn't registered until Phase 8.",
     ],
   },
+  "6": {
+    files: [
+      "packages/nodes/src/__tests__/send-reply.test.ts",
+      "packages/nodes/src/__tests__/smartlead.test.ts",
+      "packages/nodes/src/__tests__/evals.test.ts",
+      "packages/graph/src/__tests__/nodes.test.ts",
+      "tests/outbound-account-ui.test.ts",
+      "tests/structured-output.test.ts",
+      "tests/architecture.test.ts",
+    ],
+    checks: [
+      {
+        criterion:
+          "Every send carries origin, contact_id, offer_id and (named person) lia_ref; a named person without an LIA is refused in prep and again in send@1",
+        tests: [
+          "passes: a role-address touch carries origin, contact, offer, signals and sources",
+          "stores the outbound fields on the touch (round trip)",
+          "fails: a named person without an LIA is refused; with one, the LIA travels on the touch",
+          "fails: send@1 refuses a named-person touch with no LIA, and records nothing",
+          "send@1 refuses a named-person touch without an LIA before the gate or any call",
+          "fails: an address that isn't valid, or a lead that isn't enriched, is never prepared",
+        ],
+      },
+      {
+        criterion:
+          "Capacity is read from inboxes (the sender's own rule); breakers re-tested in the new flow",
+        tests: [
+          "passes: limit minus today's queued leads; tomorrow it's back",
+          "fails: a paused inbox (breaker trip) has no capacity and is never picked",
+          "send capacity uses the sender's own inbox rule",
+          "queue: each inbox's sends left today; a paused inbox sends nothing",
+        ],
+      },
+      {
+        criterion: "Existing I3 (Smartlead) suite unchanged and green",
+        tests: [
+          "config: one step, tracking off",
+          "campaigns: created one-step with tracking off",
+          "the queued-lead pull",
+          "webhooks: signed, once only",
+          "bounces feed the breaker",
+          "sending through Smartlead, under every existing check",
+          "replies come in through the existing inbox processing",
+          "addition 2: the sweep re-reads every campaign",
+          "addition 3: hostile replies count as complaints",
+          "addition 4: no live send before the real-model evals pass",
+        ],
+      },
+      {
+        criterion:
+          "Reply classified within the 5-minute window on the fake clock; late replies counted",
+        tests: [
+          "passes: a reply is classified on the next 5-minute tick (fake clock), once",
+          "fails: a reply left past 5 minutes is counted late",
+        ],
+      },
+      {
+        criterion:
+          "Answers from verified facts only: an answer citing no fact is blocked; pricing exceptions go to Archie before any model call",
+        tests: [
+          "passes: an answer whose every sentence cites a verified fact",
+          "fails: an answer citing no fact (or a number no fact has) is blocked and goes to Archie",
+          "fails: a pricing question never reaches the model; it's Archie's",
+          "a pricing question is checked before the answer model is called",
+          "an answer is all-or-nothing",
+          "ANSWER_PROMPT.schema is accepted",
+          "every node eval set passes in the sandbox setup",
+        ],
+      },
+      {
+        criterion:
+          "Opt-out → suppression + the queued lead pulled (held) at once; positive → booking or checkout; replies sent on the ladder (D5)",
+        tests: [
+          "opt-out → suppression and the waiting lead is held at once",
+          "holdSuppressed holds approved, queued and enriched leads",
+          "every suppression holds the waiting lead",
+          "positive → checkout for a priced ready offer, booking link when set, else Archie",
+          "reply sending follows the ladder (D5)",
+          "the reply agent and customer code never send or spend",
+        ],
+      },
+      {
+        criterion:
+          "Customers: lifetime value; cross-sell refused at day 59, allowed at day 60; only paying customers",
+        tests: [
+          "crossSellAllowed: refused at day 59, allowed at day 60",
+          "lifetime value counts real live-mode payments only",
+          "fails: a second cross-sell inside 60 days is refused (day 59); day 60 is allowed",
+          "fails: someone who hasn't paid is never cross-sold",
+          "cross-sells are logged only through recordCrossSell",
+        ],
+      },
+      {
+        criterion:
+          "Origin split: 40/30/30 until 200 real sends per origin, then margin per £ from the ledger (10% floor); synthetic, holdout and test rows never count",
+        tests: [
+          "fails: with 199 sends in one origin the configured split stays",
+          "passes: at 200 sends each, the split follows margin per £ with a 10% floor",
+          "fails: no positive margin anywhere keeps the configured split",
+          "the ledger counts real sends, live sales and real spend by origin",
+        ],
+      },
+      {
+        criterion: "Account panel at 390 px (customer, not a customer, error), no sideways scroll",
+        tests: [
+          "customer: lifetime value, offers bought, and the cross-sell window",
+          "not a customer: says so, offers nothing",
+          "error: the account API fails, the panel says so",
+        ],
+      },
+    ],
+    notes: [
+      "Fakes only: £0 external spend. No migration this phase (the columns came with Phase 1's 0043 and 0044).",
+      "Every send stays dry-run (rule 9). Named-person sends stay blocked until Archie records an LIA.",
+    ],
+  },
 };
 
 const gate = GATES[values.phase as string];

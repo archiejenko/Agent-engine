@@ -4,6 +4,7 @@ import { loadFieldRegistry } from "@ae/config";
 import { IDEA_ANSWER_SCHEMA } from "@ae/infra";
 import {
   ADJUDICATE_PROMPT,
+  ANSWER_PROMPT,
   BRIEF_PROMPT,
   EXTRACT_PROMPT,
   ICP_PROMPT,
@@ -34,6 +35,8 @@ const SENT_SCHEMAS: Record<string, unknown> = {
   // Outbound Phase 4 (sent to Gemini; held to the same limits so either provider accepts them)
   "ICP_PROMPT.schema": ICP_PROMPT.schema,
   "LIST_PROMPT.schema": LIST_PROMPT.schema,
+  // Outbound Phase 6
+  "ANSWER_PROMPT.schema": ANSWER_PROMPT.schema,
 };
 
 const ROOT = join(import.meta.dirname, "..");

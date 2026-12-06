@@ -13,12 +13,22 @@ export interface QueueView {
   in_pipeline: number;
   slots: number;
   split: Record<Origin, number>;
+  split_mode?: "configured" | "bandit";
+  split_why?: string;
   waiting: Record<Origin, number>;
   next_pull: Record<Origin, number>;
   states: Record<string, Record<string, number>>;
   held: { reason: string; n: number }[];
   arms: { live: number; cap: number };
   named_person_sends: boolean;
+  inboxes?: {
+    inbox_id: string;
+    provider: string | null;
+    health: "warming" | "ok" | "paused";
+    daily_limit: number;
+    sent_today: number;
+    left_today: number;
+  }[];
   never_contacted: {
     businesses: number;
     spent_gbp: number;
@@ -41,6 +51,8 @@ const REASON: Record<string, string> = {
   "route:held": "Not a company we may email, and no letter route",
   "contacts:none": "No address to write to",
   "offer:none": "No offer fits",
+  "suppressed:opt_out": "Asked not to be contacted",
+  "suppressed:complaint": "Complained: never contacted again",
 };
 const why = (r: string) =>
   REASON[r] ??
@@ -110,9 +122,34 @@ export function QueuePage() {
               </tbody>
             </table>
             <p className="muted">
+              {view.split_why ? (
+                <span data-testid="queue-split-why">
+                  {view.split_mode === "bandit" ? "Split moved by results: " : "Split as set: "}
+                  {view.split_why}.{" "}
+                </span>
+              ) : null}
               A share one origin can't use goes to the others. Live arms: {view.arms.live} of{" "}
               {view.arms.cap}.
             </p>
+          </div>
+          <div className="card" data-testid="queue-inboxes">
+            <h3>Inboxes today</h3>
+            {(view.inboxes ?? []).length === 0 ? (
+              <p className="muted">No inbox yet. Sends start once an inbox is warmed up.</p>
+            ) : (
+              <ul>
+                {(view.inboxes ?? []).map((i) => (
+                  <li key={i.inbox_id}>
+                    {i.inbox_id}
+                    {i.provider ? ` (${i.provider})` : ""}:{" "}
+                    {i.health === "paused"
+                      ? "paused by a safety breaker, sends nothing"
+                      : `${i.left_today} of ${i.daily_limit} sends left${i.health === "warming" ? ", warming up" : ""}`}
+                    .
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
           <div className="card" data-testid="queue-held">
             <h3>Held</h3>

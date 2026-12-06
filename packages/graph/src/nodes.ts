@@ -182,6 +182,7 @@ const RAW: unknown[] = [
       "outcome_unknown",
       "breaker_tripped",
       "blocked",
+      "named_without_lia",
     ],
     eval_set: "send",
   },
@@ -199,6 +200,29 @@ const RAW: unknown[] = [
     expected_cost_gbp: 0.004,
     failure_modes: ["bad_input", "low_confidence", "model_error"],
     eval_set: "handle_reply",
+  },
+  {
+    node_id: "answer_reply",
+    version: 1,
+    description:
+      "Answers a question in a reply from the business's verified facts only (every sentence cites a fact), or hands it to Archie; pricing questions never reach the model.",
+    inputs: [
+      f("business_id", "string", "the business"),
+      f("question", "json", "subject and body of the reply", true),
+      f("as_of", "string", "point in time for the facts"),
+    ],
+    outputs: [
+      f("action", "string", "answer | to_archie"),
+      f("sentences", "json", "cited sentences (answer only)"),
+    ],
+    uses_llm: true,
+    llm_reason:
+      "Wording an answer from verified facts; code drops it unless every sentence cites a fact. Real-time: a person is waiting.",
+    urgency: "realtime",
+    external: false,
+    expected_cost_gbp: 0.01,
+    failure_modes: ["model_error"],
+    eval_set: "answer_reply",
   },
   {
     node_id: "measure",

@@ -62,6 +62,13 @@ export async function sendNode(
   if (prior && prior.status === "sent")
     return done({ touch_id: t.touch_id, sent: !prior.dry_run, dry_run: prior.dry_run });
 
+  // Outbound Phase 6: a named-person send needs its contact and Archie's LIA reference, here too (the
+  // schema checks the contact; the LIA is checked in code).
+  if (t.contact_kind === "named_person" && (!t.contact_id || !t.lia_ref))
+    return failed(
+      "named_without_lia",
+      "a named-person send needs its contact and a legitimate interests assessment reference",
+    );
   const gate = await checkAllocation(env.storage, {
     business_id: t.business_id,
     opportunity_id: t.opportunity_id,

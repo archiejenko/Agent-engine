@@ -52,6 +52,77 @@ export function splitCapacity(
   return out;
 }
 
+export interface OriginLedgerRow {
+  origin: string;
+  sends: number;
+  paid_gbp: number;
+  cost_gbp: number;
+}
+
+export interface OriginShares {
+  mode: "configured" | "bandit";
+  why: string;
+  shares: Record<Origin, number>;
+  margin_per_gbp: Record<Origin, number | null>;
+}
+
+/** Smallest share any origin keeps once the bandit moves the split, so no origin stops learning. */
+export const ORIGIN_FLOOR = 0.1;
+
+/**
+ * The origin split (PLAN-outbound.md §8): the configured 40/30/30 until EVERY origin has
+ * `bandit_after_sends_per_origin` real sends; then each origin keeps a 10% floor and the rest goes in
+ * proportion to its margin per £ ((paid − cost) / cost, ledger only, rule 12). If no origin has a
+ * positive margin the configured split stays. Pure and deterministic.
+ */
+export function originShares(
+  ledger: OriginLedgerRow[],
+  q: Pick<SendRulesConfig["queue"], "origin_split" | "bandit_after_sends_per_origin">,
+): OriginShares {
+  const row = (o: Origin) =>
+    ledger.find((r) => r.origin === o) ?? { origin: o, sends: 0, paid_gbp: 0, cost_gbp: 0 };
+  const margin = Object.fromEntries(
+    ORIGINS.map((o) => {
+      const r = row(o);
+      return [o, r.cost_gbp > 0 ? (r.paid_gbp - r.cost_gbp) / r.cost_gbp : null];
+    }),
+  ) as Record<Origin, number | null>;
+  const short = ORIGINS.filter((o) => row(o).sends < q.bandit_after_sends_per_origin);
+  if (short.length)
+    return {
+      mode: "configured",
+      why: `waiting for ${q.bandit_after_sends_per_origin} real sends in ${short.join(", ")}`,
+      shares: { ...q.origin_split },
+      margin_per_gbp: margin,
+    };
+  const pos = Object.fromEntries(ORIGINS.map((o) => [o, Math.max(0, margin[o] ?? 0)])) as Record<
+    Origin,
+    number
+  >;
+  const total = ORIGINS.reduce((s, o) => s + pos[o], 0);
+  if (total <= 0)
+    return {
+      mode: "configured",
+      why: "no origin has a positive margin per £ yet",
+      shares: { ...q.origin_split },
+      margin_per_gbp: margin,
+    };
+  const free = 1 - ORIGIN_FLOOR * ORIGINS.length;
+  const raw = ORIGINS.map((o) => Math.round((ORIGIN_FLOOR + (free * pos[o]) / total) * 1000));
+  // Integer thousandths that add to exactly 1000: the remainder goes to the biggest share.
+  const big = raw.indexOf(Math.max(...raw));
+  raw[big] = (raw[big] ?? 0) + 1000 - raw.reduce((s, x) => s + x, 0);
+  return {
+    mode: "bandit",
+    why: "every origin has enough real sends: split by margin per £ (10% floor each)",
+    shares: Object.fromEntries(ORIGINS.map((o, i) => [o, (raw[i] ?? 0) / 1000])) as Record<
+      Origin,
+      number
+    >,
+    margin_per_gbp: margin,
+  };
+}
+
 export interface QueuePlan {
   capacity_per_day: number;
   horizon_days: number;
@@ -59,6 +130,7 @@ export interface QueuePlan {
   slots: number;
   waiting: Record<Origin, number>;
   per_origin: Record<Origin, number>;
+  split: OriginShares;
   queued: { opportunity_id: string; business_id: string; origin: Origin }[];
 }
 
@@ -83,7 +155,8 @@ export async function pullQueue(
   const waiting = Object.fromEntries(
     ORIGINS.map((x) => [x, byOrigin.get(x)?.length ?? 0]),
   ) as Record<Origin, number>;
-  const per = splitCapacity(slots, waiting, cfg.origin_split);
+  const split = originShares(await storage.outboundAccounts.originLedger(), cfg);
+  const per = splitCapacity(slots, waiting, split.shares);
   const queued: QueuePlan["queued"] = [];
   for (const origin of ORIGINS)
     for (const a of (byOrigin.get(origin) ?? []).slice(0, per[origin])) {
@@ -109,6 +182,7 @@ export async function pullQueue(
     slots,
     waiting,
     per_origin: per,
+    split,
     queued,
   };
 }
@@ -193,6 +267,29 @@ export async function runQueuedLead(
     at: at(),
   });
   return { state: "enriched", report_id: r.output.report_id, offer_id, contact_id };
+}
+
+/**
+ * Outbound Phase 6: an opt-out (or complaint) holds the business's waiting lead at once, in every
+ * campaign: approved, queued or enriched → held, so it's never enriched or sent. Called by the one
+ * suppression function. Sent and later states are left as they are (they're history).
+ */
+export async function holdSuppressed(
+  storage: Storage,
+  businessId: string,
+  o: { source: string; at: string },
+): Promise<number> {
+  let held = 0;
+  for (const a of await storage.campaignAllocations.forBusiness(businessId))
+    if (["approved", "queued", "enriched"].includes(a.state)) {
+      await storage.campaignAllocations.setState(a.opportunity_id, a.business_id, "held", {
+        reason: `suppressed:${o.source}`,
+        actor: "suppress",
+        at: o.at,
+      });
+      held++;
+    }
+  return held;
 }
 
 export const LEAD_ENRICH_PLAYBOOK = "lead_enrich";

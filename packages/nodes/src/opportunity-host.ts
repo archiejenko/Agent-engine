@@ -24,6 +24,7 @@ import {
   type TouchInput,
 } from "./graph-bindings.ts";
 import { messageVersion } from "./origins.ts";
+import { prepareOutboundTouch } from "./outbound-send.ts";
 
 /**
  * v4 Phase 4b: hosts compiled opportunity graphs in the Workers runtime (and the local engine). The
@@ -194,6 +195,50 @@ export async function touchStartFor(
     arm_policy: pick.policy,
     holdout: o.holdout,
   };
+  // Outbound Phase 6 (PLAN-outbound.md §9): an enriched lead in this campaign sends to its verified
+  // contact, from an inbox with capacity left today, and the touch carries origin, contact, offer, signals,
+  // sources and (named person) the LIA reference. Anything that can't be sent now refuses the start.
+  const enriched = (await d.storage.campaignAllocations.forBusiness(business_id)).find(
+    (a) => a.opportunity_id === c.opportunity_id && a.state === "enriched",
+  );
+  if (enriched) {
+    const p = await prepareOutboundTouch(d.storage, enriched, {
+      now: d.now(),
+      lane: c.lane === "open" ? "open" : "paid_own_use",
+    });
+    if (!p.ok) return { refused: `outbound: ${p.reason}` };
+    const t = p.input.touch;
+    const contact = (await d.storage.contacts.forBusiness(business_id)).find(
+      (x) => x.contact_id === t.contact_id,
+    );
+    recipient.email = p.input.recipient;
+    recipient.kind = t.contact_kind ?? "role_address";
+    recipient.email_verified = contact?.verify_result ?? null;
+    recipient.contact_source = {
+      source_id: p.input.send_args.contact_source,
+      registered: true,
+      harvested: false,
+    };
+    recipient.named =
+      t.contact_kind === "named_person" && contact
+        ? {
+            source_id: contact.source_id,
+            tool_id: contact.tool_id ?? "",
+            fetched_at: contact.fetched_at,
+            lia_ref: t.lia_ref ?? "",
+          }
+        : null;
+    Object.assign(touch, {
+      inbox_id: t.inbox_id,
+      origin: t.origin ?? null,
+      contact_id: t.contact_id,
+      contact_kind: t.contact_kind ?? null,
+      offer_id: t.offer_id ?? null,
+      signal_ids: t.signal_ids ?? [],
+      source_ids: t.source_ids ?? [],
+      lia_ref: t.lia_ref ?? null,
+    });
+  }
   // Outbound Phase 4 (PLAN-outbound.md §4.4): signal priority. A business with a signal in the last 30
   // days gets the signal version of the message; otherwise (or after 30 days) the generic one. Rules only.
   const message_version = await messageVersion(d.storage, business_id, { now: d.now() });

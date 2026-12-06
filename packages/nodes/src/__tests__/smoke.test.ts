@@ -206,7 +206,10 @@ describe("dry-run smoke test: 50 touches", () => {
       },
       { ...env, tools, task },
     );
-    expect(again.status === "failed" && again.failure).toBe("suppressed_at_send");
+    // Outbound Phase 6: an opt-out also holds the business's lead, so a second send is refused one layer
+    // earlier, at the allocation gate. The send-time suppression re-check itself is tested in nodes.test
+    // ("an address suppressed after comply ran is refused at send time").
+    expect(again.status === "failed" && again.failure).toBe("not_allocated");
     expect(email.sent).toHaveLength(50);
   }, 120_000);
 });

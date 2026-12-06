@@ -17,6 +17,13 @@ const FACTUAL_WORDS =
   /\b(award|winning|largest|biggest|best|leading|founded|established|since|employs?|staff|turnover|offices?)\b/i;
 
 export const NODE_FAKE_HANDLERS: Record<string, (req: ModelRequest) => string> = {
+  /** answer_reply@1 (outbound Phase 6): answers with the first fact's own statement, citing it. */
+  answer_reply: (req) => {
+    const m = req.user.match(/- fact_id (\S+) \(key: "[^"]*"\): (.+)/);
+    return JSON.stringify({
+      sentences: m ? [{ text: `The company ${(m[2] as string).trim()}.`, fact_ids: [m[1]] }] : [],
+    });
+  },
   brief: (req) => {
     const facts = [...req.user.matchAll(/- fact_id (\S+) \(key: "([^"]*)"\): (.+)/g)].map((m) => ({
       id: m[1] as string,

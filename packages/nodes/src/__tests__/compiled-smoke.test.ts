@@ -291,9 +291,11 @@ describe("compiled opportunity #1: 50-touch dry-run smoke test", () => {
     //    no signal → stopped at has_signal (no brief, no model spend);
     const noSignal = await runFor(50);
     expect([noSignal.s.status, noSignal.s.stoppedAt]).toEqual(["stopped", "has_signal"]);
-    //    an opted-out company → stopped at comply (its suppression rule) before Archie sees a draft;
+    //    an opted-out company → stopped before Archie sees a draft. Since outbound Phase 6 an opt-out also
+    //    holds its lead, so it stops at the first node (the allocation gate), before comply's own
+    //    suppression rule (still tested by comply's eval set and the late case below);
     const opted = await runFor(optedOut[0] as number);
-    expect([opted.s.status, opted.s.stoppedAt]).toEqual(["stopped", "comply"]);
+    expect([opted.s.status, opted.s.stoppedAt]).toEqual(["stopped", "allocation"]);
     //    suppressed WHILE its draft waits for Archie → the graph's own suppression_check stops it;
     const late = await runFor(52, async () => {
       await suppress({

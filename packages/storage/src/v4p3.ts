@@ -31,6 +31,17 @@ export interface TouchRow {
   synthetic: boolean;
   sent_at: string | null;
   created_at: string;
+  /**
+   * Outbound Phase 6 (columns from migration 0043): which origin, which contact (and what kind), which
+   * offer, the signals and sources behind it, and for a named-person send the LIA reference. Optional:
+   * older touches carry none.
+   */
+  origin?: "icp" | "signal" | "local" | null;
+  contact_kind?: "role_address" | "named_person" | null;
+  offer_id?: string | null;
+  signal_ids?: string[];
+  source_ids?: string[];
+  lia_ref?: string | null;
 }
 
 export type ReplyClass =
@@ -102,6 +113,12 @@ export function v4p3Storage(db: SqlDriver) {
     synthetic: b(r.synthetic),
     sent_at: (r.sent_at as string | null) ?? null,
     created_at: r.created_at as string,
+    origin: (r.origin as TouchRow["origin"]) ?? null,
+    contact_kind: (r.contact_kind as TouchRow["contact_kind"]) ?? null,
+    offer_id: (r.offer_id as string | null) ?? null,
+    signal_ids: j(r.signal_ids) ?? [],
+    source_ids: j(r.source_ids) ?? [],
+    lia_ref: (r.lia_ref as string | null) ?? null,
   });
   const toJob = (r: Record<string, unknown>): ModelJobRow => ({
     custom_id: r.custom_id as string,
@@ -139,8 +156,9 @@ export function v4p3Storage(db: SqlDriver) {
         const r = await db.run(
           `INSERT INTO touches (touch_id, opportunity_id, version, node_run_id, business_id, contact_id,
              channel_id, inbox_id, market, region, arm_id, price_arm, holdout, basis, compliance_pack,
-             status, effect_key, dry_run, synthetic, sent_at, created_at, arm_policy)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)
+             status, effect_key, dry_run, synthetic, sent_at, created_at, arm_policy,
+             origin, contact_kind, offer_id, signal_ids, source_ids, lia_ref)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?)
            ON CONFLICT (touch_id) DO NOTHING`,
           [
             t.touch_id,
@@ -164,6 +182,12 @@ export function v4p3Storage(db: SqlDriver) {
             t.synthetic ? 1 : 0,
             now(),
             t.arm_policy ?? null,
+            t.origin ?? null,
+            t.contact_kind ?? null,
+            t.offer_id ?? null,
+            JSON.stringify(t.signal_ids ?? []),
+            JSON.stringify(t.source_ids ?? []),
+            t.lia_ref ?? null,
           ],
         );
         return r.changes > 0;
@@ -384,6 +408,19 @@ export function v4p3Storage(db: SqlDriver) {
             x.received_at,
           ],
         );
+      },
+      /** Which of these reply ids are already classified (outbound Phase 6: classify each once). */
+      known: async (replyIds: string[]): Promise<Set<string>> => {
+        const out = new Set<string>();
+        for (let i = 0; i < replyIds.length; i += 90) {
+          const chunk = replyIds.slice(i, i + 90);
+          for (const r of await db.all(
+            `SELECT reply_id FROM replies WHERE reply_id IN (${chunk.map(() => "?").join(", ")})`,
+            chunk,
+          ))
+            out.add(r.reply_id as string);
+        }
+        return out;
       },
       forTouches: async (touchIds: string[]) => {
         if (!touchIds.length) return [];

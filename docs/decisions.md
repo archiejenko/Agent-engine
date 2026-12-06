@@ -2059,3 +2059,32 @@ Plan: `brain/build-reports/os-country-aware-plan.md`. Gate: `docs/gates/os-m0b.m
   sends exist, Phase 6); letters for `sme_letter` routes (held for now).
 - **Who:** Claude (implementing the approved plan), 2026-12-05.
 
+
+## 2026-12-05 — Outbound Phase 6: send and reply
+
+- **Every send carries its outbound fields** (`origin`, `contact_id` + `contact_kind`, `offer_id`, signal
+  and source ids, `lia_ref` for a named person). `prepareOutboundTouch` builds the touch from an
+  `enriched` allocation, re-reading verify = valid and the comply pre-check at send time. A named person
+  without an LIA is refused there AND in `send@1` (`named_without_lia`), before the gate or any call.
+- **Capacity comes from the inboxes by the sender's own rule** (`inboxLimits`: warm-up limit capped by the
+  provider's, 0 when a breaker paused it, minus today's queued leads). One rule, so the inbox a touch names
+  is the one Smartlead would use. No second capacity rule was written.
+- **Reply agent:** classification runs on every 5-minute tick (rules first, model only when no rule
+  matched); late replies are counted. Opt-outs the model finds are suppressed through the one suppression
+  function, which now also **holds the business's waiting lead** (`holdSuppressed`, reason
+  `suppressed:<source>`).
+- **`answer_reply@1`** (realtime, writer role) answers a question from verified facts only. All or
+  nothing: one sentence that cites no fact, a fact we don't hold, or a number no fact has sends the whole
+  answer to Archie. Pricing questions go to Archie before any model call (word list in `send-rules.json`).
+- **Positive replies** get the booking link if one is set (`reply.booking_url`, null today), otherwise the
+  checkout link of the send's priced, fulfilment-ready offer, otherwise Archie.
+- **Reply sending follows the ladder (D5):** R0 draft only, D1 approve each, S2 send with sampled review,
+  V3 send. Built as a pure mapping; every reply stays a draft while dry-run is on.
+- **Customers:** lifetime value from the sales ledger (live-mode, non-synthetic). One cross-sell per 60
+  days, of the next ready offer they haven't bought; day 59 refused, day 60 allowed; written only through
+  `recordCrossSell`.
+- **Origin bandit (deferred from Phase 5):** the split stays 40/30/30 until every origin has 200 real
+  sends, then each origin keeps a 10% floor and the rest follows margin per £ from the ledger (rule 12).
+  Spend is credited to the origin of a business's first send.
+- **No migration:** the touch columns came with 0043/0044.
+- **Who:** Claude (implementing the approved plan), 2026-12-05.

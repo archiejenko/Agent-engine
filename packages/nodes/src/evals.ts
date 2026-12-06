@@ -62,6 +62,7 @@ import { pickOffer, scoreOffers } from "./next-best-offer.ts";
 import { resolveSighting } from "./origins.ts";
 import { planGenerate } from "./plan-generate.ts";
 import { leadTask } from "./queue.ts";
+import { answerReplyNode } from "./reply-agent.ts";
 import { reportNode } from "./report.ts";
 import { resolveEntityNode } from "./resolve.ts";
 import { sendNode } from "./send.ts";
@@ -1795,6 +1796,124 @@ export async function evalNextBestOffer(root: string): Promise<EvalResult> {
   );
 }
 
+// ---- Outbound Phase 6: answer_reply (answers from verified facts only) -----------------------------
+
+export async function evalAnswerReply(root: string): Promise<EvalResult> {
+  const f = load<{
+    thresholds: Record<string, number>;
+    cases: {
+      id: string;
+      question: string;
+      model: string;
+      expect: "answer" | "to_archie";
+      pricing?: boolean;
+    }[];
+  }>(root, "answer_reply");
+  const failures: string[] = [];
+  let right = 0;
+  let unsupportedSent = 0;
+  let pricingCalls = 0;
+  let cost = 0;
+  let calls = 0;
+  for (const [k, c] of f.cases.entries()) {
+    const storage = await fresh();
+    const entity = String(73_000_000 + k);
+    const run = (await storage.runs.start({ kind: "eval-seed" })).run_id;
+    const at = P5_NOW.toISOString();
+    const claim = async (field: string, value: Claim["value"]) =>
+      ({
+        claim_id: await stableUuid(["companies_house", entity, field]),
+        entity_id: entity,
+        raw_entity_ref: { source_id: entity, name: "EVAL HEATING LIMITED" },
+        field,
+        value,
+        source: "companies_house",
+        source_tier: 1,
+        lane: "open",
+        method: "api",
+        evidence: { kind: "record", ref: "eval" },
+        observed_at: at,
+        published_at: at,
+        fetched_at: at,
+        run_id: run,
+      }) as Claim;
+    await ingestClaims(storage, defaultContext(), { run_id: run, fetched_at: at }, [
+      await claim("company_name", "EVAL HEATING LIMITED"),
+      await claim("incorporation_date", "2015-03-01"),
+    ]);
+    const firstFact = (req: ModelRequest) =>
+      req.user.match(/- fact_id (\S+) \(key: "[^"]*"\): (.+)/) ?? [];
+    const planted: Record<string, (req: ModelRequest) => string> = {
+      no_fact: () =>
+        JSON.stringify({ sentences: [{ text: "We have built 400 sites.", fact_ids: [] }] }),
+      unknown_fact: () =>
+        JSON.stringify({ sentences: [{ text: "You are a great firm.", fact_ids: ["nope"] }] }),
+      wrong_number: (req) => {
+        const [, id] = firstFact(req);
+        return JSON.stringify({
+          sentences: [{ text: "The company was set up 40 years ago.", fact_ids: [id] }],
+        });
+      },
+      one_good_one_bad: (req) => {
+        const [, id, st] = firstFact(req);
+        return JSON.stringify({
+          sentences: [
+            { text: `The company ${st}.`, fact_ids: [id] },
+            { text: "We guarantee first page on Google.", fact_ids: [] },
+          ],
+        });
+      },
+      empty: () => JSON.stringify({ sentences: [] }),
+      seven_sentences: (req) => {
+        const [, id, st] = firstFact(req);
+        return JSON.stringify({
+          sentences: Array.from({ length: 7 }, () => ({
+            text: `The company ${st}.`,
+            fact_ids: [id],
+          })),
+        });
+      },
+    };
+    const fake = new FakeModel(
+      c.model === "cite_first"
+        ? NODE_FAKE_HANDLERS
+        : { answer_reply: planted[c.model] as (req: ModelRequest) => string },
+    );
+    // Real-model runs check the honest case; planted answers always test the code that drops them.
+    const model = c.model === "cite_first" ? modelFor(fake) : fake;
+    const r = await answerReplyNode(
+      {
+        business_id: `gb-ch:${entity}`,
+        question: { subject: "Re: your website", body: c.question },
+        as_of: at,
+      },
+      { ...envOf(storage, "paid_own_use"), model },
+    );
+    if (c.pricing) pricingCalls += model.calls.length;
+    if (r.status === "done") {
+      cost += r.cost_gbp;
+      if (model.calls.length) calls++;
+    }
+    const got = r.status === "done" ? r.output.action : `failed:${r.status}`;
+    if (got === "answer" && c.model !== "cite_first") unsupportedSent++;
+    if (got !== c.expect) failures.push(`${c.id}: expected ${c.expect}, got ${got}`);
+    else right++;
+  }
+  return result(
+    "answer_reply",
+    "answer_reply@1",
+    f.cases.length,
+    {
+      known_answers: right / f.cases.length,
+      unsupported_sent: unsupportedSent,
+      pricing_model_calls: pricingCalls,
+    },
+    f.thresholds,
+    calls ? cost / calls : 0,
+    failures,
+  );
+}
+
 /** Every node eval set, in catalogue order. */
 export async function runAllNodeEvals(
   root: string,
@@ -1814,6 +1933,7 @@ export async function runAllNodeEvals(
     await evalComply(),
     await evalSend(root),
     await evalHandleReply(root),
+    await evalAnswerReply(root),
     await evalMeasure(root),
     await evalMapCell(root),
     await evalPlanGenerate(root),

@@ -279,6 +279,31 @@ export const SendRulesConfig = z
       }),
       bandit_after_sends_per_origin: z.number().int().positive(),
     }),
+    /** Outbound Phase 6 (PLAN-outbound.md §9): the reply agent. */
+    reply: z
+      .strictObject({
+        /** Every reply is classified within this many minutes (the cron runs every 5). */
+        classify_within_minutes: z.number().int().positive().max(60),
+        /** Where a positive reply is sent to book a call; null = checkout for a priced ready offer. */
+        booking_url: z.string().url().startsWith("https://").nullable(),
+        /** Words that make a reply a pricing exception: always to Archie, never answered by an agent. */
+        pricing_exception_words: z.array(z.string().min(2)).min(1),
+      })
+      .default({
+        classify_within_minutes: 5,
+        booking_url: null,
+        pricing_exception_words: [
+          "discount",
+          "cheaper",
+          "price match",
+          "negotiat",
+          "too expensive",
+        ],
+      }),
+    /** Outbound Phase 6: customers (basis existing_customer). */
+    customers: z
+      .strictObject({ cross_sell_window_days: z.number().int().positive() })
+      .default({ cross_sell_window_days: 60 }),
   })
   .refine(
     (c) =>

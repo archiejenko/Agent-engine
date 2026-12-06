@@ -2,6 +2,7 @@ import type { SuppressFn, SuppressRequest } from "@ae/infra";
 import type { SmartleadApi } from "@ae/ports";
 import type { Storage } from "@ae/storage";
 import { PROVIDER, pullQueuedLeads, sha256Hex } from "./email-provider.ts";
+import { holdSuppressed } from "./queue.ts";
 
 /**
  * `suppress()`: the one suppression function (Archie, 2026-12-02). In order:
@@ -84,6 +85,11 @@ export function makeSuppressor(o: {
           }
       }
     }
-    return { keys, pulled: pulled.withdrawn + pulled.unknown };
+    // Outbound Phase 6: the business's waiting lead (approved, queued or enriched) is held too.
+    const held =
+      business && r.source !== "bounce"
+        ? await holdSuppressed(s, business, { source, at: deps.now().toISOString() })
+        : 0;
+    return { keys, pulled: pulled.withdrawn + pulled.unknown + held };
   };
 }
