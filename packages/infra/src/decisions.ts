@@ -25,7 +25,7 @@ import {
   draftCardContext,
   isOpportunityDraftTask,
 } from "./opportunity-draft.ts";
-import { applyPlanAnswer } from "./outbound-plan.ts";
+import { applyHeldAnswer, applyPlanAnswer } from "./outbound-plan.ts";
 import { settleUnknownSend } from "./outreach.ts";
 import { applyGraphPlanOption, parsePlanRef } from "./plans.ts";
 import { decidePrintBatch } from "./playbooks/sme_letter.ts";
@@ -907,6 +907,15 @@ async function apply(
       });
       return;
     }
+    case "outbound_held":
+      // source_ref "held:<opportunity id>:<day>". One batched card per campaign per day (outbound
+      // Phase 7); only Archie's "release" moves anything (held → released), a default keeps them held.
+      await applyHeldAnswer(storage, x, option, {
+        approvalId: o.approvalId,
+        defaulted: o.defaulted,
+        now: d.now?.() ?? new Date(),
+      });
+      return;
     case "outbound_capacity":
     case "outbound_overallocation":
       // Record-only: Archie buys the inboxes, the engine buys nothing; an over-allocated send was already refused.

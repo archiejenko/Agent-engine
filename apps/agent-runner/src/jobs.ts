@@ -44,6 +44,7 @@ import {
   localSignalsForQueue,
   MAPS_SOURCE,
   MARKET_MAP_PLAYBOOK,
+  openHeldCards,
   planGenerate,
   providerSweep,
   pullQueue,
@@ -457,7 +458,9 @@ async function enrichQueueJob(rt: JobRuntime, now: Date, max?: number) {
     },
     { max: max ?? 20, includeSynthetic: synthetic },
   );
-  return { ...out, ...ran };
+  // Outbound Phase 7: one batched card per campaign per day for what this left held (asks only).
+  const held = await openHeldCards(storage, { now });
+  return { ...out, ...ran, held_cards: held.opened.length };
 }
 
 async function mapCellsJob(rt: JobRuntime, now: Date, max?: number) {

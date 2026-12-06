@@ -330,3 +330,31 @@ export async function applyPlanAnswer(
     rejected: left.map((c) => c.campaign_id),
   };
 }
+
+/**
+ * Outbound Phase 7: Archie's answer on a batched held-items card (`outbound_held`, source_ref
+ * "held:<opportunity id>:<day>"). "release" moves the businesses listed on the card, if they are still
+ * held, to `released` (they can be planned again later). "keep", or a default, changes nothing (rule 19).
+ * Nothing is spent or sent either way.
+ */
+export async function applyHeldAnswer(
+  storage: Storage,
+  x: DecisionRow,
+  option: string,
+  o: { approvalId: string | null; defaulted: boolean; now: Date },
+): Promise<{ released: number }> {
+  if (o.defaulted || option !== "release" || !o.approvalId) return { released: 0 };
+  const c = x.context as { opportunity_id: string; business_ids: string[] };
+  const listed = new Set(c.business_ids);
+  let released = 0;
+  for (const a of await storage.campaignAllocations.forOpportunity(c.opportunity_id)) {
+    if (!listed.has(a.business_id) || a.state !== "held") continue;
+    await storage.campaignAllocations.setState(a.opportunity_id, a.business_id, "released", {
+      reason: `released by Archie (held card ${x.id})`,
+      actor: `decision:${x.id}`,
+      at: o.now.toISOString(),
+    });
+    released++;
+  }
+  return { released };
+}

@@ -599,3 +599,16 @@ h3,
 .queue-page li {
   overflow-wrap: anywhere;
 }
+
+/* Outbound Phase 7: Command KPIs and the CRM outbound record. */
+.kpis {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  padding: 0;
+  list-style: none;
+}
+.crm-outbound li,
+.kpis li {
+  overflow-wrap: anywhere;
+}

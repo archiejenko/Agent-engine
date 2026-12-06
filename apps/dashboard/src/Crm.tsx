@@ -218,6 +218,126 @@ function AccountPanel({ id }: { id: string }) {
   );
 }
 
+interface CrmDetail {
+  business_id: string;
+  market: string | null;
+  region: string | null;
+  cells: { cell_id: string; rating: number | null; review_count: number | null }[];
+  origins: { first_found_by: string | null; also_seen_by: string[] };
+  signals: { definition_id: string; value: string | null; source_id: string | null; at: string }[];
+  contacts: {
+    contact_id: string;
+    kind: string;
+    email: string | null;
+    source_id: string;
+    provider: string | null;
+    verify_result: string | null;
+    verified_at: string | null;
+  }[];
+  offers: {
+    scores: { offer_id: string; score: number; ready: boolean }[];
+    pick: string | null;
+    why: string;
+  };
+  campaigns: { opportunity_id: string; origin: string; state: string; cell_id: string | null }[];
+  last_touch_at: string | null;
+  value: { expected_gbp: number | null; real_gbp: number };
+  spent_gbp: number;
+}
+
+/** Outbound Phase 7 (prompt §10): the CRM row's outbound fields. Read-only; agents never set a stage. */
+function OutboundPanel({ id }: { id: string }) {
+  const [d, setD] = useState<CrmDetail | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => {
+    getJson<CrmDetail>(`/api/outbound/crm/${encodeURIComponent(id)}`).then(
+      (x) => {
+        setD(x);
+        setErr(null);
+      },
+      (e: Error) => setErr(e.message),
+    );
+  }, [id]);
+  return (
+    <div data-testid="crm-outbound">
+      <h3>Outbound</h3>
+      {err && <p role="alert">Couldn't load the outbound record: {err}</p>}
+      {!d && !err && <p className="muted">Loading…</p>}
+      {d && (
+        <ul className="crm-outbound">
+          <li>
+            Where: {d.market ?? "–"}
+            {d.region ? `, ${d.region}` : ""}
+            {d.cells.length
+              ? ` · cell ${d.cells.map((c) => c.cell_id).join(", ")}`
+              : " · not in a mapped cell"}
+          </li>
+          <li>
+            Found by: {d.origins.first_found_by ?? "–"}
+            {d.origins.also_seen_by.length
+              ? ` (also seen by ${d.origins.also_seen_by.join(", ")})`
+              : ""}
+          </li>
+          <li>
+            Maps rating:{" "}
+            {d.cells.find((c) => c.rating !== null)
+              ? d.cells
+                  .filter((c) => c.rating !== null)
+                  .map((c) => `${c.rating} (${c.review_count ?? 0} reviews)`)
+                  .join("; ")
+              : "–"}
+            {" · rank: not measured yet"}
+          </li>
+          <li>
+            Signals:{" "}
+            {d.signals.length
+              ? d.signals
+                  .map(
+                    (x) => `${x.definition_id} (${x.source_id ?? "engine"}, ${x.at.slice(0, 10)})`,
+                  )
+                  .join("; ")
+              : "none"}
+          </li>
+          <li data-testid="crm-contacts">
+            Contacts:{" "}
+            {d.contacts.length
+              ? d.contacts
+                  .map(
+                    (c) =>
+                      `${c.email ?? "no address"} (${c.kind === "named_person" ? "named person" : "role address"}, from ${c.source_id}${c.provider ? ` via ${c.provider}` : ""}, ${c.verify_result ?? "not checked"})`,
+                  )
+                  .join("; ")
+              : "none found"}
+          </li>
+          <li data-testid="crm-offer">
+            Offer: {d.offers.pick ?? "none"} ({d.offers.why})
+            {d.offers.scores.some((x) => x.score > 0)
+              ? ` · scores ${d.offers.scores
+                  .filter((x) => x.score > 0)
+                  .map((x) => `${x.offer_id} ${x.score}${x.ready ? "" : " (not ready)"}`)
+                  .join(", ")}`
+              : ""}
+          </li>
+          <li>
+            Campaigns:{" "}
+            {d.campaigns.length
+              ? d.campaigns.map((c) => `${c.opportunity_id} (${c.origin}, ${c.state})`).join("; ")
+              : "none"}
+            {d.last_touch_at ? ` · last email ${d.last_touch_at.slice(0, 10)}` : ""}
+          </li>
+          <li data-testid="crm-value">
+            Value:{" "}
+            {d.value.expected_gbp === null
+              ? "–"
+              : `£${d.value.expected_gbp.toFixed(2)} expected (assumed)`}
+            {` · £${d.value.real_gbp.toFixed(2)} paid · £${d.spent_gbp.toFixed(2)} spent on it so far`}
+          </li>
+        </ul>
+      )}
+    </div>
+  );
+}
+
 function CompanyView({ id }: { id: string }) {
   const ch = chNumberOf(id);
   const [h, setH] = useState<CompanyHistory | null>(null);
@@ -298,6 +418,7 @@ function CompanyView({ id }: { id: string }) {
               ))}
             </>
           )}
+          <OutboundPanel id={id} />
           <AccountPanel id={id} />
           {ch && <SalesLinks entity={ch} />}
           <h3>Work</h3>

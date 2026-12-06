@@ -58,6 +58,7 @@ import { z } from "zod";
 import { BRAIN_NOTES } from "./brain.generated.ts";
 import { CACHED_ROUTES, type CacheStore, cacheMiddleware } from "./cache.ts";
 import { claimWebhook, mountClaims } from "./claim-route.ts";
+import { mountCockpit } from "./cockpit-routes.ts";
 import { type AskQuestion, mountIdeas } from "./ideas-routes.ts";
 import { mountInboxes } from "./inboxes-route.ts";
 import { mountLetters } from "./letters-route.ts";
@@ -683,6 +684,7 @@ export function createApp(deps: AppDeps) {
   mountPlan(app, { storage: deps.storage });
   mountResearch(app, { storage: deps.storage });
   mountQueue(app, { storage: deps.storage });
+  mountCockpit(app, { storage: deps.storage });
   mountClaims(app, {
     storage: deps.storage,
     ...(deps.payments ? { payments: deps.payments } : {}),

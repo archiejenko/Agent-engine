@@ -612,3 +612,45 @@ describe("outbound Phase 6: send and reply (PLAN-outbound.md §9)", () => {
     expect(offenders).toEqual([]);
   });
 });
+
+describe("outbound Phase 7: the cockpit (PLAN-outbound.md §11 Phase 7)", () => {
+  const read = (f: string) => readFileSync(join(ROOT, f), "utf8");
+
+  it("the cockpit routes only read: no POST, PUT, PATCH or DELETE (cards resolve only via /decide)", () => {
+    const r = read("apps/api/src/cockpit-routes.ts");
+    expect(r).not.toMatch(/app\.(post|put|patch|delete)\(/);
+    expect(r).not.toMatch(/\bdecide\(|setState\(/);
+  });
+
+  it("the cockpit figures never call a model, a tool or move an allocation", () => {
+    const c = read("packages/nodes/src/cockpit.ts");
+    expect(c).not.toMatch(/\.complete\(|tools\.call\(|ToolRegistry|setState\(|send_email/);
+  });
+
+  it("the dashboard's new screens answer nothing: no decide call, they link to Needs you", () => {
+    for (const f of ["apps/dashboard/src/Missions.tsx"]) {
+      const s = read(f);
+      // No request that writes, and no decide helper: comments may name the /decide path.
+      expect(s).not.toMatch(/method:\s*"POST"|from "\.\/decide\.ts"|postJson\(/);
+    }
+    expect(read("apps/dashboard/src/Missions.tsx")).toMatch(/#\/more\/home\?tab=queue/);
+  });
+
+  it("a held card's answer moves allocations only in the plan module (the allocation allowlist)", () => {
+    const d = read("packages/infra/src/decisions.ts");
+    expect(d).toMatch(/case "outbound_held":[\s\S]*?applyHeldAnswer\(/);
+    expect(read("packages/infra/src/outbound-plan.ts")).toMatch(
+      /export async function applyHeldAnswer[\s\S]*?if \(o\.defaulted \|\| option !== "release" \|\| !o\.approvalId\) return/,
+    );
+  });
+
+  it("the holdout never reaches a cockpit view: every cockpit touch query excludes it", () => {
+    const s = read("packages/storage/src/outbound.ts");
+    const block = s.slice(s.indexOf("outboundCockpit: {"), s.indexOf("touchHistory: {"));
+    const touchQueries = block.match(/FROM touches t[^`]*/g) ?? [];
+    expect(touchQueries.length).toBeGreaterThan(0);
+    for (const q of touchQueries) expect(q).toMatch(/holdout = 0/);
+    const replyQueries = block.match(/FROM replies r[^`]*/g) ?? [];
+    for (const q of replyQueries) expect(q).toMatch(/holdout = 0/);
+  });
+});

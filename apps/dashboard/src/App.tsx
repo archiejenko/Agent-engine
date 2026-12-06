@@ -9,6 +9,7 @@ import { Inbox } from "./Inbox.tsx";
 import { Inboxes } from "./Inboxes.tsx";
 import { ControlsTabs, Keys } from "./Keys.tsx";
 import { MarketMap } from "./Map.tsx";
+import { CommandHead, MissionPage, MissionsPage } from "./Missions.tsx";
 import { OutboundPlanPage } from "./OutboundPlan.tsx";
 import { engineOpen, legacyRoute, redirectOf, tabOf } from "./os/routes.ts";
 import { EmptyState, MorePage, PlaceholderPage, Shell } from "./os/Shell.tsx";
@@ -104,15 +105,10 @@ export function App() {
         <Legacy route={legacy} />
       ) : page === "/more" ? (
         <MorePage />
-      ) : page === "/missions" || page.startsWith("/missions/") ? (
-        <PlaceholderPage
-          title="Missions"
-          coming="Every approved bet as a mission: its challenge, the bet, the scorecard against its targets and the agents working it, step by step. Arrives in M2."
-          links={[
-            { label: "Proposed bets (Ideas)", href: "#/more/ideas" },
-            { label: "Inbox", href: "#/more/inbox" },
-          ]}
-        />
+      ) : page.startsWith("/missions/") ? (
+        <MissionPage id={decodeURIComponent(page.slice("/missions/".length))} />
+      ) : page === "/missions" ? (
+        <MissionsPage />
       ) : page === "/map/plan" ? (
         <OutboundPlanPage />
       ) : page === "/map/research" ? (
@@ -128,8 +124,12 @@ export function App() {
           links={[{ label: "Playbooks and autonomy (Controls)", href: "#/more/controls" }]}
         />
       ) : page === "/" ? (
-        // Until M1 builds Command, the landing page is the old cockpit inside the new shell.
-        <Legacy route="/" />
+        // Command (outbound Phase 7): the headline, KPIs and the top of Needs you, then the old
+        // cockpit below until the rest of M1 replaces it.
+        <>
+          <CommandHead />
+          <Legacy route="/" />
+        </>
       ) : (
         <EmptyState
           title="Nothing here"

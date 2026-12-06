@@ -338,6 +338,191 @@ export function outboundStorage(db: SqlDriver) {
         };
       },
     },
+    /**
+     * Outbound Phase 7 (PLAN-outbound.md §11 Phase 7): the reads behind Missions, the tracks view and the
+     * CRM row. Core store only; every figure is counted here or in code, never by a model. Holdout touches
+     * are never counted or listed (rule 22).
+     */
+    outboundCockpit: {
+      /** Per business in one campaign: sent (and whether only dry runs), replied, positive, paid. */
+      campaignActivity: async (
+        opportunityId: string,
+        o: { includeSynthetic?: boolean } = {},
+      ): Promise<
+        {
+          business_id: string;
+          sent: boolean;
+          sent_real: boolean;
+          replied: boolean;
+          positive: boolean;
+          paid_gbp: number;
+          last_touch_at: string | null;
+        }[]
+      > => {
+        const syn = o.includeSynthetic ? "" : " AND t.synthetic = 0";
+        const touches = await db.all<{
+          business_id: string;
+          real: number;
+          last: string | null;
+        }>(
+          `SELECT t.business_id AS business_id, MAX(CASE WHEN t.dry_run = 0 THEN 1 ELSE 0 END) AS real,
+             MAX(t.sent_at) AS last
+           FROM touches t WHERE t.opportunity_id = ? AND t.sent_at IS NOT NULL AND t.holdout = 0${syn}
+           GROUP BY t.business_id`,
+          [opportunityId],
+        );
+        const replies = await db.all<{ business_id: string; positive: number }>(
+          `SELECT t.business_id AS business_id, MAX(CASE WHEN r.class = 'positive' THEN 1 ELSE 0 END) AS positive
+           FROM replies r JOIN touches t ON t.touch_id = r.touch_id
+           WHERE t.opportunity_id = ? AND t.holdout = 0 AND r.class NOT IN ('bounce', 'auto_reply')${syn}
+           GROUP BY t.business_id`,
+          [opportunityId],
+        );
+        const sales = await db.all<{ business_id: string; gbp: number }>(
+          `SELECT s.business_id AS business_id, SUM(s.amount_gbp) AS gbp FROM opportunity_sales s
+           WHERE s.opportunity_id = ? AND s.test_mode = 0${o.includeSynthetic ? "" : " AND s.synthetic = 0"}
+           GROUP BY s.business_id`,
+          [opportunityId],
+        );
+        const ids = new Set([
+          ...touches.map((t) => t.business_id),
+          ...replies.map((r) => r.business_id),
+          ...sales.map((x) => x.business_id),
+        ]);
+        return [...ids].sort().map((id) => {
+          const t = touches.find((x) => x.business_id === id);
+          const r = replies.find((x) => x.business_id === id);
+          const paid = Number(sales.find((x) => x.business_id === id)?.gbp ?? 0);
+          return {
+            business_id: id,
+            sent: !!t,
+            sent_real: Number(t?.real ?? 0) === 1,
+            replied: !!r,
+            positive: Number(r?.positive ?? 0) === 1,
+            paid_gbp: Math.round(paid * 100) / 100,
+            last_touch_at: t?.last ?? null,
+          };
+        });
+      },
+      /** Spend recorded against a campaign, per node and business (real and simulated apart). */
+      campaignCosts: async (
+        opportunityId: string,
+        o: { includeSynthetic?: boolean } = {},
+      ): Promise<
+        { node_id: string | null; business_id: string | null; dry_run: boolean; gbp: number }[]
+      > =>
+        (
+          await db.all<{
+            node_id: string | null;
+            business_id: string | null;
+            dry_run: number;
+            gbp: number;
+          }>(
+            `SELECT node_id, business_id, dry_run, SUM(amount_gbp) AS gbp FROM cost_events
+             WHERE opportunity_id = ?${o.includeSynthetic ? "" : " AND synthetic = 0"}
+             GROUP BY node_id, business_id, dry_run ORDER BY node_id, business_id`,
+            [opportunityId],
+          )
+        ).map((r) => ({
+          node_id: r.node_id,
+          business_id: r.business_id,
+          dry_run: Number(r.dry_run) === 1,
+          gbp: Math.round(Number(r.gbp) * 1e6) / 1e6,
+        })),
+      /**
+       * Per origin, for the tracks view: allocations, sendable leads (ever enriched or sent), real sends,
+       * replies (not bounces or auto-replies) and positive replies, and real spend on the origin's
+       * allocated businesses (cost events of the same campaign and business).
+       */
+      tracks: async (
+        o: { includeSynthetic?: boolean } = {},
+      ): Promise<
+        {
+          origin: string;
+          allocated: number;
+          sendable: number;
+          sends: number;
+          replies: number;
+          positive: number;
+          spend_gbp: number;
+        }[]
+      > => {
+        const as = o.includeSynthetic ? "" : " AND a.synthetic = 0";
+        const ts = o.includeSynthetic ? "" : " AND t.synthetic = 0";
+        const alloc = await db.all<{ origin: string; n: number; sendable: number }>(
+          `SELECT a.origin AS origin, COUNT(*) AS n,
+             SUM(CASE WHEN a.state IN ('enriched', 'sent') OR EXISTS (
+               SELECT 1 FROM allocation_events e WHERE e.opportunity_id = a.opportunity_id
+                 AND e.business_id = a.business_id AND e.to_state IN ('enriched', 'sent')) THEN 1 ELSE 0 END) AS sendable
+           FROM campaign_allocations a WHERE 1 = 1${as} GROUP BY a.origin`,
+        );
+        const sends = await db.all<{ origin: string; n: number }>(
+          `SELECT t.origin AS origin, COUNT(*) AS n FROM touches t
+           WHERE t.origin IS NOT NULL AND t.sent_at IS NOT NULL AND t.holdout = 0 AND t.dry_run = 0${ts}
+           GROUP BY t.origin`,
+        );
+        const replies = await db.all<{ origin: string; n: number; pos: number }>(
+          `SELECT t.origin AS origin, COUNT(DISTINCT r.touch_id) AS n,
+             COUNT(DISTINCT CASE WHEN r.class = 'positive' THEN r.touch_id END) AS pos
+           FROM replies r JOIN touches t ON t.touch_id = r.touch_id
+           WHERE t.origin IS NOT NULL AND t.holdout = 0 AND t.dry_run = 0
+             AND r.class NOT IN ('bounce', 'auto_reply')${ts}
+           GROUP BY t.origin`,
+        );
+        const spend = await db.all<{ origin: string; gbp: number }>(
+          `SELECT a.origin AS origin, COALESCE(SUM(c.amount_gbp), 0) AS gbp
+           FROM cost_events c JOIN campaign_allocations a
+             ON a.opportunity_id = c.opportunity_id AND a.business_id = c.business_id
+           WHERE c.dry_run = 0${o.includeSynthetic ? "" : " AND c.synthetic = 0"}${as}
+           GROUP BY a.origin`,
+        );
+        const n = (rows: { origin: string; n: number }[], k: string) =>
+          Number(rows.find((r) => r.origin === k)?.n ?? 0);
+        return ["icp", "signal", "local"].map((origin) => ({
+          origin,
+          allocated: n(alloc, origin),
+          sendable: Number(alloc.find((r) => r.origin === origin)?.sendable ?? 0),
+          sends: n(sends, origin),
+          replies: n(replies, origin),
+          positive: Number(replies.find((r) => r.origin === origin)?.pos ?? 0),
+          spend_gbp:
+            Math.round(Number(spend.find((r) => r.origin === origin)?.gbp ?? 0) * 1e6) / 1e6,
+        }));
+      },
+      /** Real spend recorded against one business so far (the CRM row). */
+      businessSpend: async (businessId: string): Promise<{ real_gbp: number; calls: number }> => {
+        const [r] = await db.all<{ gbp: number; n: number }>(
+          `SELECT COALESCE(SUM(amount_gbp), 0) AS gbp, COUNT(*) AS n FROM cost_events
+           WHERE business_id = ? AND dry_run = 0 AND synthetic = 0`,
+          [businessId],
+        );
+        return { real_gbp: Math.round(Number(r?.gbp ?? 0) * 1e6) / 1e6, calls: Number(r?.n ?? 0) };
+      },
+      /** The latest reason each held allocation of a campaign was held for. */
+      heldFor: async (
+        opportunityId: string,
+        o: { includeSynthetic?: boolean } = {},
+      ): Promise<{ business_id: string; reason: string; at: string }[]> =>
+        db.all<{ business_id: string; reason: string; at: string }>(
+          `SELECT a.business_id AS business_id, e.reason AS reason, e.at AS at
+           FROM campaign_allocations a JOIN allocation_events e
+             ON e.opportunity_id = a.opportunity_id AND e.business_id = a.business_id AND e.to_state = 'held'
+           WHERE a.opportunity_id = ? AND a.state = 'held'${o.includeSynthetic ? "" : " AND a.synthetic = 0"}
+             AND e.at = (SELECT MAX(x.at) FROM allocation_events x WHERE x.opportunity_id = a.opportunity_id
+                           AND x.business_id = a.business_id AND x.to_state = 'held')
+           ORDER BY a.business_id`,
+          [opportunityId],
+        ),
+      /** Campaigns (opportunity ids) with allocations, newest approval first. */
+      campaigns: async (
+        o: { includeSynthetic?: boolean } = {},
+      ): Promise<{ opportunity_id: string; plan_id: string | null; approved_at: string }[]> =>
+        db.all<{ opportunity_id: string; plan_id: string | null; approved_at: string }>(
+          `SELECT opportunity_id, MAX(plan_id) AS plan_id, MIN(approved_at) AS approved_at
+           FROM campaign_allocations WHERE 1 = 1${o.includeSynthetic ? "" : " AND synthetic = 0"}
+           GROUP BY opportunity_id ORDER BY approved_at DESC, opportunity_id`,
+        ),
+    },
     /** When we last sent anything to a business (the 90-day cooldown in the comply pre-check). */
     touchHistory: {
       /** The offer last sent to a business since `since` (one offer per contact window). */
@@ -694,6 +879,34 @@ export function outboundStorage(db: SqlDriver) {
             observed_at: r.observed_at,
           };
         }),
+      /** Every signal on a business, newest first, with its source and date (the CRM row). */
+      listFor: async (
+        businessId: string,
+        limit = 50,
+      ): Promise<
+        {
+          definition_id: string;
+          kind: string;
+          value: string | null;
+          source_id: string | null;
+          observed_at: string;
+          untrusted: boolean;
+        }[]
+      > =>
+        (
+          await db.all<{
+            definition_id: string;
+            kind: string;
+            value: string | null;
+            source_id: string | null;
+            observed_at: string;
+            untrusted: number;
+          }>(
+            `SELECT definition_id, kind, value, source_id, observed_at, untrusted FROM signals
+             WHERE business_id = ? ORDER BY observed_at DESC, definition_id LIMIT ?`,
+            [businessId, limit],
+          )
+        ).map((r) => ({ ...r, untrusted: Number(r.untrusted) === 1 })),
       /** The newest signal for a business since `since` (signal priority, §4.4). */
       latestFor: async (
         businessId: string,

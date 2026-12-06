@@ -720,6 +720,89 @@ const GATES: Record<string, { files: string[]; checks: Check[]; notes: string[] 
       "Every send stays dry-run (rule 9). Named-person sends stay blocked until Archie records an LIA.",
     ],
   },
+  "7": {
+    files: [
+      "packages/nodes/src/__tests__/cockpit.test.ts",
+      "packages/nodes/src/__tests__/outbound-e2e.test.ts",
+      "tests/outbound-cockpit-ui.test.ts",
+      "tests/architecture.test.ts",
+    ],
+    checks: [
+      {
+        criterion:
+          "Missions: every campaign with its funnel (registry → mapped → approved → resolved → contact → valid → sent → replied → positive → paid) and cost per step; simulated campaigns hidden unless asked",
+        tests: [
+          "passes: counts each step and divides spend so far by the businesses at it",
+          "fails: a simulated campaign isn't a mission unless asked (rule 10)",
+        ],
+      },
+      {
+        criterion: "Tracks: icp / signal / local side by side from real sends and spend only",
+        tests: [
+          "passes: reply rate = replies ÷ real sends; cost per sendable lead = spend ÷ sendable",
+          "fails: a dry-run send isn't a send (no reply rate from simulations)",
+        ],
+      },
+      {
+        criterion:
+          "The holdout never appears in a mission, a track, a CRM row or Command (rule 22)",
+        tests: [
+          "fails: a holdout touch is never counted as sent, in a mission, a track or a CRM row",
+          "passes: an ordinary touch is counted everywhere",
+          "the holdout never reaches a cockpit view: every cockpit touch query excludes it",
+        ],
+      },
+      {
+        criterion:
+          "Held items: one batched card per campaign per day; default and 'keep' change nothing; only Archie's 'release' through /decide frees them",
+        tests: [
+          "heldGroup: catch-alls are address problems, comply/route are compliance, quarantine its own",
+          "passes: 3 held leads → ONE card, not three; none on the next tick while it's open",
+          "fails: the default (no answer) and 'keep' change nothing (rule 19)",
+          "passes: Archie's 'release' frees only the listed, still-held businesses",
+          "a held card's answer moves allocations only in the plan module (the allocation allowlist)",
+        ],
+      },
+      {
+        criterion:
+          "The cockpit only reads: GET routes, no model or tool calls, no decide button on the new screens",
+        tests: [
+          "the cockpit routes only read: no POST, PUT, PATCH or DELETE (cards resolve only via /decide)",
+          "the cockpit figures never call a model, a tool or move an allocation",
+          "the dashboard's new screens answer nothing: no decide call, they link to Needs you",
+        ],
+      },
+      {
+        criterion:
+          "End to end on fakes: URL → ICP → map → plan → approve → enrich → send (dry run) → CRM, every number matching a hand count. Send step: the touch is built correctly and send_email REFUSES it today (open decision, see the report)",
+        tests: [
+          "1. URL: offer research finds the ICP, and its cell goes on the scrape list",
+          "2. map: the Bolton plumber cell is mapped from the Maps file",
+          "3. plan → approve: one campaign of the 2 eligible companies",
+          "4. enrich: the pull queues both; Alpha is enriched (valid), Beta is held (catch-all)",
+          "5. send (dry run): the touch carries origin, contact and offer, and send_email refuses it today",
+          "6. CRM + Missions: every number matches the hand count",
+          "7. held items: one batched card for the campaign, answered only through decide",
+        ],
+      },
+      {
+        criterion: "Screens at 390 px (seeded, empty, error), no sideways scroll",
+        tests: [
+          "missions: the campaign card, then its funnel with cost per step; no sideways scroll",
+          "missions empty: says how a mission starts, with the action and its cost",
+          "missions error: the API fails, the page says so and offers a retry",
+          "CRM row: cell, origin, rating, contacts, offer, campaign, value and spend",
+          "CRM row error: the outbound API fails, the panel says so",
+          "Command: the headline, KPIs and the top of Needs you (answered there, not here)",
+          "Command empty: says no campaign is running",
+        ],
+      },
+    ],
+    notes: [
+      "Fakes only: £0 external spend. No migration this phase.",
+      "NOT PASSED: the end-to-end send is refused by send_email's existing outreach rules (no contact policy for Maps-listed addresses; role address must be on the business's own website domain, and web_build targets have no website). Loosening that is Archie's decision, so the test pins today's refusal.",
+    ],
+  },
 };
 
 const gate = GATES[values.phase as string];

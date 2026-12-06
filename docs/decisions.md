@@ -2088,3 +2088,23 @@ Plan: `brain/build-reports/os-country-aware-plan.md`. Gate: `docs/gates/os-m0b.m
   Spend is credited to the origin of a business's first send.
 - **No migration:** the touch columns came with 0043/0044.
 - **Who:** Claude (implementing the approved plan), 2026-12-05.
+
+## 2026-12-06 — Outbound Phase 7: the cockpit (stopped on a rule conflict)
+
+- **Missions, Tracks, the CRM row and Command** are read-only views over the ledger. The routes are
+  `GET /api/outbound/missions[/:id]`, `/tracks`, `/crm/:business_id` and `/command`; every figure is
+  counted in code (`packages/nodes/src/cockpit.ts`). Holdout touches never appear (rule 22). Synthetic
+  campaigns appear only on request (rule 10). Real and simulated spend are kept apart.
+- **Cost per step** is the cumulative real spend up to that step ÷ the businesses at it. Each cost event's
+  node is mapped to a step (contacts_find → contact found, verify_email → valid, report/brief/write/send →
+  sent, reply nodes → replied); mapping cost goes to "mapped".
+- **Held leads are batched:** one `outbound_held` decision per campaign per day (72 h deadline). "Keep"
+  is the safe default (rule 19). Only a recorded "release" moves the listed, still-held allocations, via
+  `applyHeldAnswer` in the plan module.
+- **Expected value on the CRM row** = the plan's P(paid) × offer price, labelled assumed (rule 23); real
+  value comes only from live sales.
+- **Not passed:** the E2E send is refused by `send_email`'s existing contact-policy and own-domain checks
+  for Maps-found, no-website businesses. A policy was tried and reverted; loosening it waits for Archie
+  (options A/B/C in `docs/gates/outbound-phase-7.md`).
+- **Who:** Claude (implementing the approved plan), 2026-12-06.
+

@@ -1,5 +1,6 @@
 export * from "./adjudicate.ts";
 export * from "./brief.ts";
+export * from "./cockpit.ts";
 export * from "./comply.ts";
 export * from "./contacts.ts";
 export * from "./customers.ts";
