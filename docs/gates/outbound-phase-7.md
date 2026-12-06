@@ -65,7 +65,7 @@ The tag `outbound-phase-7` was **not** made.
 | End-to-end smoke on fakes | **steps 1–4, 6 and 7 pass; step 5 (send) is refused by the existing outreach rules**: open question below |
 | Cost on fakes ≤ 1.5× estimate | pass: the cockpit is deterministic (£0). The E2E run's spend is the existing per-call fake prices |
 | UI at 390 px | Missions (seeded, empty, error), the funnel, the CRM row (seeded, error) and Command (seeded, empty): no sideways scroll (`tests/outbound-cockpit-ui.test.ts`). Screens are in `docs/screens/outbound-7/` |
-| CI | see the progress line (commit below) |
+| CI | green: https://github.com/archiejenko/Agent-engine/actions/runs/47651822986 (commit d0fcf68) |
 
 ## Changed old tests (why)
 - None was edited. Two old screens changed on purpose:
