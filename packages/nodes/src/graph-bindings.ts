@@ -48,6 +48,9 @@ export interface Recipient {
     fetched_at: string;
     lia_ref: string;
     notice_status?: number | null;
+    provider?: string | null;
+    confidence?: number | null;
+    provider_verified?: boolean | null;
   } | null;
   /** D10: the business-controlled domains with provenance, and (US) whether the business publishes it. */
   controlled_domains?: { domain: string; source: string; field: string; fetched_at: string }[];

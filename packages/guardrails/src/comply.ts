@@ -50,6 +50,10 @@ export interface ComplyInput {
     lia_ref: string;
     /** Decision D11: the Article 14 notice page's live HTTP status (null = not configured or not checked). */
     notice_status?: number | null;
+    /** Decision D12 (US): the people finder that served it, its 0..1 confidence and whether it checked the mailbox. */
+    provider?: string | null;
+    confidence?: number | null;
+    provider_verified?: boolean | null;
   } | null;
   contact_source: { source_id: string; registered: boolean; harvested: boolean };
   message: {
@@ -112,19 +116,26 @@ const matchText = (text: string, p: Record<string, unknown>) =>
 const matchWords = (p: Record<string, unknown>, k: string) =>
   p.normalise_quotes === true ? words(p, k).map(normaliseQuotes) : words(p, k);
 
-/** Each check returns null when it passes, or the reason it blocks. */
-const named = (i: ComplyInput) => i.recipient.kind === "named_person";
+/**
+ * Each check returns null when it passes, or the reason it blocks. D12: in the US, an address the business
+ * publishes on its own listing is a business address, named or not, so the named-person rules don't apply.
+ */
+const named = (i: ComplyInput) =>
+  i.recipient.kind === "named_person" &&
+  !(i.market === "US" && i.recipient.published_by_business === true);
 /** D10: the business-controlled domains; the website domain alone when the caller predates D10. */
 const controlledDomains = (i: ComplyInput) =>
   [
     ...(i.recipient.controlled_domains ?? []).map((c) => lc(c.domain)),
     ...(i.recipient.business_domain ? [lc(i.recipient.business_domain)] : []),
   ].filter(Boolean);
-/** D10: the basis an allowed send records. */
-export const basisFor = (i: ComplyInput, freeMail: string[]) =>
-  i.market === "US" &&
-  i.recipient.published_by_business === true &&
-  freeMail.map(lc).includes(domainOf(i.recipient.email))
+/**
+ * D10/D12: the basis an allowed send records. In the US, any address the business publishes on its own
+ * listing (free-mail or not, named or not) is `business_published_address` (D12 widened D10's free-mail
+ * case). `freeMail` stays in the signature for callers; the UK never records a published basis.
+ */
+export const basisFor = (i: ComplyInput, _freeMail: string[]) =>
+  i.market === "US" && i.recipient.published_by_business === true
     ? ("business_published_address" as const)
     : ("corporate_b2b" as const);
 
@@ -242,6 +253,22 @@ export const CHECKS: Record<CheckFn, Check> = {
     if (i.recipient.email_verified !== "valid") return "a named address must be verified valid";
     return n.source_id && n.tool_id && n.fetched_at ? null : "a named address needs its provenance";
   },
+  // ---- Decision D12 (Archie, 2026-12-07): us@4
+  us_named_contact: (i, p) => {
+    if (!named(i)) return null; // a role address, or an address the business publishes (business address)
+    if (i.recipient.email_verified !== "valid") return "a named address must be verified valid";
+    const n = i.named;
+    if (!n?.source_id || !n.tool_id || !n.fetched_at || !n.provider)
+      return "a named address needs its provenance (source, tool, provider, fetched at)";
+    if (!words(p, "people_finder_sources").includes(n.source_id))
+      return `a named address must come from a people finder, not ${n.source_id}`;
+    if (n.provider_verified !== true)
+      return "the people finder didn't check the mailbox (pattern-guessed or unverified)";
+    const min = typeof p.min_provider_confidence === "number" ? p.min_provider_confidence : 1;
+    return typeof n.confidence === "number" && n.confidence >= min
+      ? null
+      : `the people finder's confidence ${n.confidence ?? "unknown"} is below ${min}`;
+  },
   email_verification_ok: (i) => {
     const v = i.recipient.email_verified ?? null;
     // Catch-all and unknown are never sendable; they are held and counted (PLAN-outbound.md §11 Phase 5).
@@ -318,6 +345,7 @@ export const RECIPIENT_CHECKS: readonly CheckFn[] = [
   "business_controlled_domain",
   "free_mail_published_only",
   "named_person_switch",
+  "us_named_contact",
 ];
 
 export type PrecheckInput = Omit<ComplyInput, "message" | "sender">;

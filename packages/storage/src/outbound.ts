@@ -1534,6 +1534,10 @@ export function outboundStorage(db: SqlDriver) {
                 synthetic: b(c.synthetic),
                 provider: c.provider ?? null,
                 tool_id: c.tool_id ?? null,
+                provider_verified:
+                  c.provider_verified === undefined || c.provider_verified === null
+                    ? null
+                    : b(c.provider_verified),
                 verified_at: c.verified_at ?? null,
                 verify_result: c.verify_result ?? null,
               },
@@ -1608,6 +1612,10 @@ export function outboundStorage(db: SqlDriver) {
           synthetic: Number(r.synthetic) === 1,
           provider: (r.provider as string | null) ?? null,
           tool_id: (r.tool_id as string | null) ?? null,
+          provider_verified:
+            r.provider_verified === null || r.provider_verified === undefined
+              ? null
+              : Number(r.provider_verified) === 1,
           verified_at: (r.verified_at as string | null) ?? null,
           verify_result: (r.verify_result as Contact["verify_result"]) ?? null,
         })),

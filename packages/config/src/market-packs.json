@@ -192,7 +192,7 @@
     },
     {
       "rule_id": "us.opt_out",
-      "version": 1,
+      "version": 2,
       "market": "US",
       "region": null,
       "channel_id": "cold_email",
@@ -205,13 +205,14 @@
           "no more emails",
           "reply stop",
           "reply \"stop\""
-        ]
+        ],
+        "normalise_quotes": true
       },
-      "summary": "Every email gives a clear, working way to opt out.",
+      "summary": "Every email gives a clear, working way to opt out. Quote marks are normalised before matching (straight and curly, single and double are the same), as for uk.opt_out v2; approved by Archie 2026-12-07.",
       "source_url": "https://www.ftc.gov/business-guidance/resources/can-spam-act-compliance-guide-business",
       "checked_against_source": false,
       "checked_at": null,
-      "effective_from": "2026-11-28"
+      "effective_from": "2026-12-07"
     },
     {
       "rule_id": "uk.recipient_type_known",
@@ -578,6 +579,23 @@
       "checked_against_source": false,
       "checked_at": null,
       "effective_from": "2026-12-07"
+    },
+    {
+      "rule_id": "us.named_contact",
+      "version": 1,
+      "market": "US",
+      "region": null,
+      "channel_id": "cold_email",
+      "check_fn": "us_named_contact",
+      "params": {
+        "min_provider_confidence": 0.9,
+        "people_finder_sources": ["treg_people"]
+      },
+      "summary": "Decision D12 (Archie, 2026-12-07): an address the business publishes on its own listing is a business address, named or not. A named contact from a people finder is emailed only when the finder says it checked the mailbox (never pattern-guessed), its confidence is at or above min_provider_confidence, NeverBounce says valid, and its provenance (source, tool, provider, fetched at) is recorded. No LIA is needed in the US; UK D11 is unchanged.",
+      "source_url": "https://www.ftc.gov/business-guidance/resources/can-spam-act-compliance-guide-business",
+      "checked_against_source": false,
+      "checked_at": null,
+      "effective_from": "2026-12-07"
     }
   ],
   "packs": [
@@ -796,6 +814,39 @@
         "us.controlled_domain",
         "us.free_mail_published",
         "us.named_switch"
+      ],
+      "send_windows": {
+        "timezone": "America/New_York",
+        "days": [1, 2, 3, 4, 5],
+        "start": "09:00",
+        "end": "17:00"
+      },
+      "sending_domains": [],
+      "locale": "en-US",
+      "currency": "USD",
+      "status": "draft"
+    },
+    {
+      "pack_id": "us",
+      "version": 4,
+      "market": "US",
+      "region": null,
+      "sources": ["google_places_us"],
+      "compliance_rule_ids": [
+        "us.suppression",
+        "us.lane",
+        "us.channel",
+        "us.contact_source",
+        "us.truthful",
+        "us.opt_out",
+        "us.postal_address",
+        "us.header_accurate",
+        "us.subject_honest",
+        "us.ad_identified",
+        "us.email_verified",
+        "us.controlled_domain",
+        "us.free_mail_published",
+        "us.named_contact"
       ],
       "send_windows": {
         "timezone": "America/New_York",

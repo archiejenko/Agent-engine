@@ -385,6 +385,9 @@ describe("treg tools through the registry (outbound phase 1)", () => {
       email: "jane.doe@example-plumbing.co.uk",
       provider: "tomba",
       domain_match: true,
+      // D12: treg's 0..1 confidence and whether the provider checked the mailbox.
+      confidence: 0.91,
+      verified: true,
     });
     expect(JSON.stringify(await everything())).not.toContain("+44 7700 900000"); // raw's phone
     await expect(

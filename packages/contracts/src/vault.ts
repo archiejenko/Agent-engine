@@ -158,6 +158,12 @@ export const Contact = z
     /** The registry tool that fetched it (e.g. people_email_find). */
     tool_id: z.string().nullable().optional(),
     verified_at: z.iso.datetime().nullable().optional(),
+    /**
+     * Decision D12: the people finder says it checked the mailbox (treg's routed `output.verified`). Null
+     * when the source isn't a people finder or the finder didn't say. A US named contact needs `true`:
+     * anything else is treated as pattern-guessed or unverified and refused.
+     */
+    provider_verified: z.boolean().nullable().optional(),
     /** NeverBounce's raw result code; only `valid` passes the send rules. */
     verify_result: z
       .enum(["valid", "invalid", "disposable", "catchall", "unknown"])

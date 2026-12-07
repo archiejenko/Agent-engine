@@ -33,6 +33,7 @@ export const CheckFn = z.enum([
   "business_controlled_domain",
   "free_mail_published_only",
   "named_person_switch",
+  "us_named_contact",
 ]);
 export type CheckFn = z.infer<typeof CheckFn>;
 

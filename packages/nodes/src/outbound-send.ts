@@ -113,9 +113,11 @@ export async function prepareOutboundTouch(
   if (!contact?.email) return { ok: false, reason: "no_contact" };
   if (contact.verify_result !== "valid")
     return { ok: false, reason: `not_verified:${contact.verify_result ?? "unchecked"}` };
-  if (contact.kind === "named_person" && !cfg.lia_ref) return { ok: false, reason: "no_lia" };
   const business = await storage.vault.businesses.get(id);
   if (!business) return { ok: false, reason: "no_business" };
+  // UK named people need the LIA (D11); a US named contact needs none (D12: comply checks the finder).
+  const ukNamed = contact.kind === "named_person" && business.market === "UK";
+  if (ukNamed && !cfg.lia_ref) return { ok: false, reason: "no_lia" };
   const pre = await precheckContact(storage, {
     business_id: id,
     contact,
@@ -154,7 +156,7 @@ export async function prepareOutboundTouch(
         offer_id: report.offer_id,
         signal_ids: signals.map((s) => s.definition_id),
         source_ids: [contact.source_id, contact.verifier_source_id].filter((x): x is string => !!x),
-        lia_ref: contact.kind === "named_person" ? cfg.lia_ref : null,
+        lia_ref: ukNamed ? cfg.lia_ref : null,
         // D10: why this address may be written to, with the provenance of its domain or listing.
         address_basis:
           pre.basis === "business_published_address"

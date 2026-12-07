@@ -197,6 +197,8 @@ export async function contactsFindNode(
         email: string | null;
         provider: string | null;
         domain_match: boolean | null;
+        confidence?: number | null;
+        verified?: boolean | null;
       }>(r.result);
       cost += price;
       if (!hit?.email || hit.domain_match === false || domainOf(hit.email) !== domain) continue;
@@ -213,7 +215,10 @@ export async function contactsFindNode(
         recipient_type: "corporate",
         source_id: "treg_people",
         lane: "paid_own_use",
-        confidence: 0.8,
+        // D12: the finder's own 0..1 confidence (0 when it gave none: unknown means no), and whether it
+        // checked the mailbox. Kept so the send rules can refuse pattern-guessed results.
+        confidence: hit.confidence ?? 0,
+        provider_verified: hit.verified ?? null,
         market: business.market,
         region: business.region,
         fetched_at: env.now().toISOString(),
@@ -399,6 +404,10 @@ export async function precheckContact(
             fetched_at: c.fetched_at,
             lia_ref: lia ?? "",
             notice_status: o.notice_status ?? null,
+            // D12 (US): the finder, its confidence and whether it checked the mailbox.
+            provider: c.provider ?? null,
+            confidence: c.confidence,
+            provider_verified: c.provider_verified ?? null,
           }
         : null,
     contact_source: { source_id: c.source_id, registered, harvested: false },

@@ -725,6 +725,9 @@ const GATES: Record<string, { files: string[]; checks: Check[]; notes: string[] 
       "packages/nodes/src/__tests__/cockpit.test.ts",
       "packages/nodes/src/__tests__/outbound-e2e.test.ts",
       "packages/nodes/src/__tests__/d10-d11.test.ts",
+      "packages/nodes/src/__tests__/d12.test.ts",
+      "packages/infra/src/__tests__/d12-parser.test.ts",
+      "packages/nodes/src/__tests__/footer.test.ts",
       "tests/outbound-cockpit-ui.test.ts",
       "tests/architecture.test.ts",
     ],
@@ -815,7 +818,36 @@ const GATES: Record<string, { files: string[]; checks: Check[]; notes: string[] 
         tests: [
           "fails: refused while the config is missing (no LIA, no notice URL, notice not 200)",
           "passes: allowed once LIA + a live notice page + a UK CH-matched corporate + a valid contact with provenance",
-          "fails: even with the switch on, a US business (no CH match) or an unverified contact is refused",
+          "fails: even with the switch on, a business without a CH match or an unverified contact is refused",
+        ],
+      },
+      {
+        criterion:
+          "us.opt_out v2 (Archie, 2026-12-07): straight and curly quotes are the same, as in the UK rule; the standard footer passes the US pack (the E2E US email carries only the standard footer)",
+        tests: [
+          "us.opt_out v2: the footer passes the US opt-out rule with",
+          "us.opt_out v2 still refuses a footer with no opt-out wording",
+          "5b. send (dry run): Joe's (US) published Gmail address passes CAN-SPAM, basis business_published_address",
+        ],
+      },
+      {
+        criterion:
+          "D12: in the US an address the business publishes on its own listing is a business address (basis business_published_address), named or not",
+        tests: [
+          "passes: a US Maps address (named-looking, own domain) is stored as a business address and sent with basis business_published_address",
+          "fails: the same kind of address in the UK is still a named person (D11), and a finder address isn't 'published'",
+        ],
+      },
+      {
+        criterion:
+          "D12: a US people-finder named contact only when NeverBounce valid + the finder checked the mailbox + confidence ≥ the config threshold (0.9, us@4) + provenance; pattern-guessed or unverified refused; UK D11 unchanged",
+        tests: [
+          "passes: us@4 carries us.named_contact with min_provider_confidence 0.9 from treg_people",
+          "fails: UK D11 is unchanged (uk@3 still needs the LIA and the switch; it has no D12 rule)",
+          "passes: NeverBounce valid, the finder checked the mailbox, confidence ≥ 0.9 (boundary included), provenance recorded; no LIA needed",
+          "is refused by send_email and by comply",
+          "passes: keeps treg's confidence and verified flag",
+          "fails: anything out of range or not a boolean is dropped (unknown), never clamped; raw's score is never read",
         ],
       },
       {
@@ -834,6 +866,7 @@ const GATES: Record<string, { files: string[]; checks: Check[]; notes: string[] 
     notes: [
       "Fakes only: £0 external spend. Migration 0046 (touches.address_basis + domain_provenance), up/down tested.",
       "Decisions D10 (business-controlled domain + market split) and D11 (named-person switch), Archie 2026-12-07, implemented as packs uk@3/us@3; letters stay off in send-rules.json until Archie switches them on.",
+      "Follow-up (Archie's acceptance, 2026-12-07): us.opt_out v2, D12 (pack us@4, facts migration 0009 contacts.provider_verified), letters per campaign in Phase 9, browser tests one file at a time after the rest (no retries).",
     ],
   },
 };

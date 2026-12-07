@@ -126,7 +126,7 @@ The dashboard's two intended screen changes from the first run (Missions page, C
 - **Expected value** = the plan's assumed P(paid) × the offer's price, labelled assumed (rule 23).
 - New known biases #44–#49 in `docs/known-biases.md`.
 
-## Open items for Archie
+## Open items for Archie (as reported; see the follow-up below for what was settled)
 1. **US opt-out wording (#49).** `us.opt_out` doesn't accept the quoted footer ("reply 'stop'") the way
    `uk.opt_out` v2 does, so US drafts need "reply stop" unquoted. I didn't change the rule (compliance rules are
    yours). Recommendation: give `us.opt_out` the same quote handling as the UK rule.
@@ -134,3 +134,44 @@ The dashboard's two intended screen changes from the first run (Missions page, C
 3. **Named people:** set `lia_ref` and `named_person.notice_url` (the Article 14 page, D4) to switch D11 on.
 4. **US named addresses** found on Maps (e.g. `joe@joesplumbing.com`) are refused (#44); say if you want
    addresses the business publishes on its own listing treated as role contacts.
+
+## Follow-up after acceptance (Archie, 2026-12-07)
+Checks: `pnpm gate:outbound --phase 7` → **13/13 pass** (the 10 above plus 3 new). Fakes only, £0.
+
+What changed:
+1. **us.opt_out v2:** quote marks are normalised as in the UK rule. The E2E US email now carries only the
+   standard footer, and the test checks that.
+2. **Letters** stay off. The Phase 9 checklist (`PLAN-outbound.md`, `docs/live-cutover.md`) now says: real legal
+   details, then one printed test letter opted out through its short URL, then letters on **per campaign, on its
+   approval card**.
+3. **D12, US contacts** (pack us@4, facts migration 0009 `contacts.provider_verified`):
+   - a US address the business publishes on its own listing is a business address
+     (`business_published_address`), named or not;
+   - a US named contact from the people finder needs NeverBounce valid, the finder's mailbox check, confidence
+     ≥ **0.9** (proposed; config) and provenance. Pattern-guessed or unverified results are refused;
+   - UK D11 is unchanged.
+4. **Browser tests** run in their own project, after the rest, one file at a time. No retries.
+
+| Check | Result |
+|---|---|
+| `pnpm check` | pass, **twice in a row**: 180 files, **1,533 tests**, 0 skipped (before: 178 / 1,514) |
+| Pass + fail per new rule | `footer.test.ts` (+5 US), `d12.test.ts` (10), `d12-parser.test.ts` (2) |
+| Architecture tests | pass (55), 2 new: every Playwright file is in the capped project; one worker, after the rest, no retries |
+| Migrations up/down + placement | facts 0009 up → down → up (placement test); `pnpm rehearse:prod` passed (core 46, facts 9, telemetry 6) |
+| E2E on fakes | 9/9 (US step on us@4 with the standard footer) |
+| Cost on fakes | £0: deterministic rules; the finder fields come from the same response |
+| UI at 390 px | no screen changed; the browser suite passes (61 tests, one file at a time) |
+
+Changed old tests (why):
+- `footer.test`: "the US pack is untouched" now checks us.opt_out v2 has the UK rule's params (your decision). The
+  helper body adds the sender's postal address, so it can be used for the US pack.
+- `outbound-e2e` 5b: the extra "To unsubscribe, reply stop." is removed; pack us@3 → us@4.
+- `send-rules.test`: newest pack us@3 → us@4. The US half of "named without an LIA" now checks D12's
+  `us.named_contact` refuses an unverified US named address (the UK half is unchanged).
+- `d10-d11.test` (this phase's own): us@3 → us@4. The D11 "US business refused" line now checks a UK business
+  without a CH match (US named people follow D12).
+- `guardrails.test` config sync: 6 packs / 33 rules → 7 / 34.
+- `integrations-outbound.test` people finder: the parsed answer gains `confidence: 0.91, verified: true` (the
+  fixture now has treg's routing-contract fields).
+- `app.test` health: facts migrations 8 → 9.
+

@@ -231,6 +231,10 @@ Verify against current guidance
 Live run
 - [ ] First 5 real emails: turn the global kill switch off, approve each by hand, check each arrives with sender details + opt-out; reply "no thanks" from a test inbox and confirm suppression
 - [ ] Before the first batch: print one letter and check the opt-out line is readable, type its short URL on a phone and opt out (check `entity:<number>` appears in suppressions), and email the code to your inbox address and check the same. Then remove the test suppression
+- [ ] **Outbound Phase 9 letters (Archie, 2026-12-07):** letters for map-found businesses stay off
+  (`send-rules.json` → `letters.allowed: false`) until (1) the real legal details are in `infra.json` and
+  (2) one printed test letter has been opted out through its short URL (the item above). After that,
+  turn letters on **per campaign, on its approval card** (the Phase 9 "letters" option), never globally.
 - [ ] First print batch: open Letters, read the flagged letters (registered office looks like an accountant's: see `docs/known-biases.md`), leave out any you don't want, approve, download the PDF, print and post. Turn the kill switch off for `sme_letter` so the demo links work; scan one QR from the printed page
 - [ ] Zero guardrail breaches over the first 50 tasks (Controls page); only then consider L2
 

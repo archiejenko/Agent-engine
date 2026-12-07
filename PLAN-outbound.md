@@ -580,6 +580,14 @@ conflict with CLAUDE.md or a rule, or Phase 8/9.
 
 - Preflight: breakers live, Postmaster connected, real-model evals passed (existing hard precondition),
   inboxes warmed, legal details real. Then the first 50 sends, each approved by you.
+- **Letters (Archie, 2026-12-07):** they stay off (`send-rules.json` `letters.allowed: false`) until both:
+  1. the real legal details are in `infra.json` (`sender.legal`, postal address);
+  2. one printed test letter has been opted out through its short URL (`/stop/<code>` adds
+     `entity:<number>` to suppressions).
+
+  Then letters are switched on **per campaign, on that campaign's approval card**, never globally. Build
+  item for Phase 9: a "letters" option on the plan approval card that sets that campaign's
+  `letters_allowed`. The global flag stays false.
 
 ---
 

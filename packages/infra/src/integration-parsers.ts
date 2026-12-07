@@ -225,11 +225,16 @@ export interface FoundEmail {
   provider: string | null;
   /** Whether the hit's mailbox domain matched the domain we sent (we send domain match strict). */
   domain_match: boolean | null;
+  /** D12: treg's 0..1 confidence (each provider's scale mapped by treg); null when not given or invalid. */
+  confidence: number | null;
+  /** D12: the provider says it checked the mailbox; anything but true is treated as pattern-guessed. */
+  verified: boolean | null;
 }
 
 /**
- * treg's routed people finder: `{output, raw, _treg}`. Kept: output.email, the serving provider and the
- * domain match. Dropped: `raw` (the provider's own answer: phones, sources, scores) and every other
+ * treg's routed people finder: `{output, raw, _treg}`. Kept: output.email, output.confidence (0..1),
+ * output.verified (D12; treg's routing contract, read 2026-12-07), the serving provider and the domain
+ * match. Dropped: `raw` (the provider's own answer: phones, sources, scores) and every other
  * personal field (names, LinkedIn URLs): we already hold the name we searched for.
  */
 export function parseTregPeopleEmail(raw: unknown): FoundEmail {
@@ -242,10 +247,15 @@ export function parseTregPeopleEmail(raw: unknown): FoundEmail {
     throw new ResponseFormatError(P, "output.email isn't an email address");
   const provider = meta.served_by ?? null;
   const match = meta.domain_match ?? null;
+  const conf = out.confidence;
   return {
     email: email === null ? null : email.toLowerCase(),
     provider: typeof provider === "string" ? provider.slice(0, 60) : null,
     domain_match: typeof match === "boolean" ? match : null,
+    // Unknown means no: a confidence outside 0..1 is dropped, never clamped.
+    confidence:
+      typeof conf === "number" && Number.isFinite(conf) && conf >= 0 && conf <= 1 ? conf : null,
+    verified: typeof out.verified === "boolean" ? out.verified : null,
   };
 }
 

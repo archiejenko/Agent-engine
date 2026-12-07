@@ -238,6 +238,9 @@ export async function touchStartFor(
             fetched_at: contact.fetched_at,
             lia_ref: t.lia_ref ?? "",
             notice_status: noticeStatus,
+            provider: contact.provider ?? null,
+            confidence: contact.confidence,
+            provider_verified: contact.provider_verified ?? null,
           }
         : null;
     // D10: comply re-checks the address against the business-controlled domains (from storage).

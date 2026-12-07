@@ -2149,3 +2149,54 @@ Plan: `brain/build-reports/os-country-aware-plan.md`. Gate: `docs/gates/os-m0b.m
 - **Why:** UK GDPR Article 14 needs the person told where their data came from, and the LIA must exist before a
   named approach. A US business never has a CH match, so US named people stay off.
 - **Who:** Archie decided (2026-12-07); Claude implemented.
+
+## 2026-12-07 — us.opt_out v2: quote normalisation, as the UK rule (Archie)
+
+- **What:** `us.opt_out` (version 2) treats straight and curly, single and double quote marks as the same before
+  matching, exactly like `uk.opt_out` v2. The patterns are unchanged. The standard footer ("…just reply 'stop' or
+  'no thanks'…") now passes the US pack, so the end-to-end US email carries only the standard footer.
+- **Why:** the same footer goes to both markets; a quoted 'stop' is a clear opt-out in either.
+- **Tests:** `footer.test.ts` (4 quote styles pass, 3 non-opt-out lines refused); the E2E asserts the US email
+  carries the standard footer and no other opt-out wording.
+- **Who:** Archie decided; Claude implemented.
+
+## 2026-12-07 — D12: US contacts (Archie)
+
+- **What:**
+  1. In the US, an address the business publishes on its own Maps/Facebook listing is a **business address**,
+     named or not. It is stored as a role address, comply skips the named-person rules for it, and the send
+     records `basis = business_published_address` (D10 started this for free-mail; D12 covers every published
+     address).
+  2. A US **named** contact from a people finder (`treg_people`) is emailed only when all hold:
+     - NeverBounce says valid;
+     - the finder says it checked the mailbox (treg's `output.verified = true`; stored as
+       `contacts.provider_verified`, facts migration 0009);
+     - the finder's confidence (treg's `output.confidence`, 0–1) is at or above **0.9**
+       (`market-packs.json` → `us.named_contact` → `min_provider_confidence`);
+     - its provenance is recorded (source, tool, provider, fetched at).
+
+     Anything else is refused: a pattern-guessed result (`verified` false or missing), a lower confidence, an
+     unverified address, or a missing provider. No LIA is needed in the US.
+  3. UK D11 is unchanged.
+- **Where:** pack **us@4** = us@3 without `us.named_switch` and `us.named_person_verified`, plus
+  `us.named_contact` (`us_named_contact`). `send_email` re-checks the same rule from storage and reads the
+  threshold from the same pack rule (`packages/infra/src/outreach.ts`). The treg parser keeps `confidence` and
+  `verified` (treg's routing contract for `treg.people.email.find`, read 2026-12-07); `raw` is still dropped. The
+  LIA requirement in prepare and send@1 now applies to UK named people only.
+- **Why 0.9 (proposed, Archie to confirm):** named people deserve a strict start, and two other checks
+  (NeverBounce and the finder's own mailbox check) also apply. 0.9 is a config value; it changes by a new rule
+  version, never in code. Known bias #52.
+- **Who:** Archie decided; Claude implemented and proposed the threshold.
+
+## 2026-12-07 — Letters on per campaign; browser tests capped (Archie)
+
+- **Letters** stay off (`letters.allowed: false`). Phase 9 checklist: (1) real legal details in `infra.json`;
+  (2) one printed test letter opted out through its short URL. Then letters are switched on **per campaign, on
+  its approval card**, never globally (a Phase 9 build item). Added to `PLAN-outbound.md` Phase 9 and
+  `docs/live-cutover.md` Stage 6.
+- **Browser tests** (Playwright) are their own Vitest project, run after every other test, **one file at a
+  time** (`vitest.config.ts`). Two at a time still timed out one `os-shell` test on a 4-CPU machine
+  reproducibly; one at a time passed in two full runs. No retries anywhere (an architecture test checks this, and
+  that every file importing Playwright is in the capped project). Cost: the full suite takes about 6 minutes
+  here.
+- **Who:** Archie decided; Claude implemented.

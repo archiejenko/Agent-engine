@@ -1,6 +1,7 @@
 import {
   type InfraConfig,
   legalDetailsArePlaceholders,
+  loadMarketPacksConfig,
   loadSendRulesConfig,
   type SendRulesConfig,
   tradingDisclosure,
@@ -91,13 +92,32 @@ export async function checkSendDetail(
   const domainOf = (e: string) => e.split("@").pop()?.toLowerCase() ?? "";
   const stored = await storage.contacts.forBusiness(businessId);
   const contactOf = (r: string) => stored.find((c) => c.email?.toLowerCase() === r.toLowerCase());
+  const listing = new Set(rules.listing_sources);
+  // D12: in the US, an address the business publishes on its own listing is a business address,
+  // named or not.
+  const usPublished = (r: string) =>
+    market === "US" &&
+    stored.some((c) => c.email?.toLowerCase() === r.toLowerCase() && listing.has(c.source_id));
   const isNamed = (r: string) => {
+    if (usPublished(r)) return false;
     const c = contactOf(r);
     return c ? c.kind === "named_person" : !ROLE.test(r);
   };
-  // D11: the named-person switch, every condition re-read here (never taken from the caller).
+  const usNamed = usNamedRule();
+  // D11 (UK) / D12 (US): the named-person rules, every condition re-read here (never from the caller).
   const namedBlock = (r: string): string | null => {
     const c = contactOf(r);
+    if (market === "US") {
+      if (c?.verify_result !== "valid") return "not verified valid";
+      if (!c.source_id || !c.tool_id || !c.provider || !c.fetched_at) return "no provenance";
+      if (!usNamed.sources.includes(c.source_id))
+        return `not from a people finder (${c.source_id})`;
+      if (c.provider_verified !== true)
+        return "the people finder didn't check the mailbox (pattern-guessed or unverified)";
+      return c.confidence >= usNamed.min
+        ? null
+        : `the people finder's confidence ${c.confidence} is below ${usNamed.min}`;
+    }
     if (!rules.lia_ref) return "no LIA reference";
     if (o.noticeStatus !== 200) return "the Article 14 notice page isn't live";
     if (market !== "UK" || !/^gb-ch:/i.test(businessId))
@@ -156,8 +176,10 @@ export async function checkSendDetail(
           `${r} isn't on a business-controlled domain (its own domain: website or listing)`,
         );
       provenance.push(own);
+      // D12: a US address the business publishes on its own listing records that basis.
+      if (usPublished(r)) basis = "business_published_address";
     }
-    if (isNamed(r) && !(free.has(d) && market === "US")) {
+    if (isNamed(r)) {
       const why = namedBlock(r);
       if (why) return no(`${r} isn't a role-based business address (named people are off: ${why})`);
     }
@@ -169,6 +191,28 @@ export async function checkSendDetail(
       return no(`${r}: contacted less than ${policy.min_days_between} days ago`);
   }
   return { reason: null, address_basis: basis, provenance };
+}
+
+/**
+ * D12: the US named-contact rule's parameters, from the newest US pack (market-packs.json), so comply and
+ * send_email read one threshold. Missing rule = nothing passes (confidence must reach 1, no sources).
+ */
+function usNamedRule(): { min: number; sources: string[] } {
+  const cfg = loadMarketPacksConfig();
+  const pack = cfg.packs
+    .filter((p) => p.market === "US" && p.region === null)
+    .sort((a, b) => b.version - a.version)[0];
+  const rule = cfg.rules.find(
+    (r) => pack?.compliance_rule_ids.includes(r.rule_id) && r.check_fn === "us_named_contact",
+  );
+  const p = (rule?.params ?? {}) as {
+    min_provider_confidence?: number;
+    people_finder_sources?: string[];
+  };
+  return {
+    min: typeof p.min_provider_confidence === "number" ? p.min_provider_confidence : 1,
+    sources: p.people_finder_sources ?? [],
+  };
 }
 
 export function registerOutreachTools(

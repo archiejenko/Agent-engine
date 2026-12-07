@@ -683,3 +683,36 @@ describe("outbound D10/D11: business-controlled domains, letters and the named s
     expect(o).toMatch(/if \(o\.noticeStatus !== 200\)/);
   });
 });
+
+describe("browser tests are capped, never retried (Archie, 2026-12-07)", () => {
+  const config = readFileSync(join(ROOT, "vitest.config.ts"), "utf8");
+  const listed = [
+    ...(config.match(/BROWSER_TESTS = \[([\s\S]*?)\]/)?.[1] ?? "").matchAll(/"([^"]+)"/g),
+  ].map((m) => m[1]);
+
+  it("every test file that starts a browser is in the capped browser project", () => {
+    const usesBrowser = [
+      ...walk(join(ROOT, "tests")),
+      ...walk(join(ROOT, "apps")),
+      ...walk(join(ROOT, "packages")),
+    ]
+      .map((p) => relative(ROOT, p))
+      .filter((p) => p.endsWith(".test.ts") && p !== "tests/architecture.test.ts")
+      .filter((p) =>
+        /from "playwright"|require\("playwright"\)|@playwright\//.test(
+          readFileSync(join(ROOT, p), "utf8"),
+        ),
+      );
+    expect(usesBrowser.length).toBeGreaterThan(0);
+    expect(usesBrowser.filter((p) => !listed.includes(p))).toEqual([]);
+  });
+
+  it("the browser project runs one file at a time, after the rest, and nothing is retried", () => {
+    expect(config).toMatch(/BROWSER_MAX_WORKERS = 1;/);
+    expect(config).toMatch(/maxWorkers: BROWSER_MAX_WORKERS/);
+    expect(config).toMatch(/name: "browser"[\s\S]*groupOrder: 1/);
+    expect(config).not.toMatch(/\bretry\s*:/);
+    const pkg = readFileSync(join(ROOT, "package.json"), "utf8");
+    expect(pkg).not.toMatch(/--retry/);
+  });
+});

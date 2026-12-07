@@ -455,11 +455,9 @@ export async function contactFor(
   return {
     contact_id: `maps:${(await hex(`${id}|${row.email}`)).slice(0, 32)}`,
     business_id: id,
-    // D10: a US business's published free-mail address is its own inbox, not a named person's.
-    kind:
-      isRoleAddress(row.email) || (o.market === "US" && row.free_mail)
-        ? "role_address"
-        : "named_person",
+    // D12: in the US, any address the business publishes on its own listing is a business address,
+    // named or not (D10 started with free-mail). In the UK a non-role address is still a named person.
+    kind: isRoleAddress(row.email) || o.market === "US" ? "role_address" : "named_person",
     email: row.email,
     email_verified: "unknown",
     verifier_source_id: null,

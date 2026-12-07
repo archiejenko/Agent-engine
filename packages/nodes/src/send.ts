@@ -65,9 +65,10 @@ export async function sendNode(
   if (prior && prior.status === "sent")
     return done({ touch_id: t.touch_id, sent: !prior.dry_run, dry_run: prior.dry_run });
 
-  // Outbound Phase 6: a named-person send needs its contact and Archie's LIA reference, here too (the
-  // schema checks the contact; the LIA is checked in code).
-  if (t.contact_kind === "named_person" && (!t.contact_id || !t.lia_ref))
+  // Outbound Phase 6: a named-person send needs its contact and, in the UK, Archie's LIA reference, here
+  // too (the schema checks the contact; the LIA is checked in code). D12: a US named contact needs no LIA;
+  // comply and send_email check the people finder's verification and confidence instead.
+  if (t.contact_kind === "named_person" && (!t.contact_id || (t.market !== "US" && !t.lia_ref)))
     return failed(
       "named_without_lia",
       "a named-person send needs its contact and a legitimate interests assessment reference",

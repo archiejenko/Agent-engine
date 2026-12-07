@@ -468,9 +468,9 @@ describe("outbound end to end on fakes: URL → map → plan → approve → enr
     cfg.sender.legal.registered_office = "1 Test Street, Manchester";
     const draft = {
       subject: "A free demo homepage",
-      // The US pack's opt-out rule doesn't read the footer's quoted 'stop' (open item for Archie: the
-      // quote normalisation he approved for uk.opt_out v2), so the draft says it plainly as well.
-      body: "This is a commercial message from EJTECH. I've made a free demo homepage for you. To unsubscribe, reply stop.",
+      // No opt-out line of its own: only the standard footer (reply 'stop') satisfies uk.opt_out v2
+      // and us.opt_out v2 (Archie, 2026-12-07).
+      body: "This is a commercial message from EJTECH. I've made a free demo homepage for you.",
       claims: [],
     };
     const env = {
@@ -575,13 +575,16 @@ describe("outbound end to end on fakes: URL → map → plan → approve → enr
     const { p, c, s, email } = await sendDry(joe, results.usOpp as string);
     expect(p.input.touch).toMatchObject({
       market: "US",
-      compliance_pack: "us@3",
+      compliance_pack: "us@4",
       address_basis: "business_published_address",
       domain_provenance: { domain: "gmail.com", source: "treg_local_business", field: "email" },
     });
     expect(c.status === "done" && c.output.basis).toBe("business_published_address");
     expect(s).toMatchObject({ status: "done", output: { sent: false, dry_run: true } });
     expect(email.sent.map((m) => [m.to, m.dryRun])).toEqual([["joesplumbing@gmail.com", true]]);
+    // The standard footer (reply 'stop') is the only opt-out wording, and us.opt_out v2 accepts it.
+    expect(email.sent[0]?.body).toContain(infra.sender.opt_out_text);
+    expect(email.sent[0]?.body).not.toMatch(/unsubscribe|reply stop/i);
   });
 
   it("5c. Dave's Drains (UK, free-mail, unmatched): never approved, so never touched", async () => {

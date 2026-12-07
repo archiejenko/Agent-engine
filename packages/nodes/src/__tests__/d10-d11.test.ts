@@ -249,7 +249,7 @@ describe("D10: US — a free-mail address only when the business publishes it, v
       },
     });
     expect(r.allow).toBe(true);
-    expect(r.pack).toBe("us@3");
+    expect(r.pack).toBe("us@4");
     expect(r.basis).toBe("business_published_address");
   });
 
@@ -353,7 +353,7 @@ describe("D11: the named-person switch, both states", () => {
     expect(r.basis).toBe("corporate_b2b");
   });
 
-  it("fails: even with the switch on, a US business (no CH match) or an unverified contact is refused", async () => {
+  it("fails: even with the switch on, a business without a CH match or an unverified contact is refused", async () => {
     const live = { ...ON, named_person: { notice_url: "https://ejtech.example/notice" } };
     await business(UK, "UK", "acme.co.uk");
     await contact(UK, "jo.bloggs@acme.co.uk", {
@@ -373,6 +373,10 @@ describe("D11: the named-person switch, both states", () => {
         },
       ),
     ).toMatch(/no contact policy/);
-    expect(comply({ ...goodNamed("US") }).blocked_by).toContain("us.named_switch");
+    // No Companies House match: the UK switch stays off for that business. (US named people follow D12.)
+    const n = goodNamed("UK");
+    expect(comply({ ...n, recipient: { ...n.recipient, ch_matched: false } }).blocked_by).toContain(
+      "uk.named_switch",
+    );
   });
 });

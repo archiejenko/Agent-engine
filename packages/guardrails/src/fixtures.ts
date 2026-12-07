@@ -114,6 +114,14 @@ export const BREAK: Record<CheckFn, (i: ComplyInput) => ComplyInput> = {
       notice_status: null,
     },
   }),
+  // D12 (us@4): a pattern-guessed finder result (the provider didn't check the mailbox).
+  us_named_contact: (i) => ({
+    ...goodNamed(i.market),
+    named: {
+      ...(goodNamed(i.market).named as NonNullable<ComplyInput["named"]>),
+      provider_verified: false,
+    },
+  }),
   email_verification_ok: (i) => ({
     ...i,
     recipient: { ...i.recipient, email_verified: "catchall" },
@@ -149,15 +157,18 @@ export function goodNamed(market: Market): ComplyInput {
       lia_ref: "LIA-2026-01",
       // D11: the Article 14 notice page answered 200.
       notice_status: 200,
+      // D12: the finder that served it, its confidence and that it checked the mailbox.
+      provider: "tomba",
+      confidence: 0.95,
+      provider_verified: true,
     },
   };
 }
 
 /**
  * Rules that fail together by design: an unknown recipient type isn't a corporate subscriber; a
- * free-mail or off-domain address isn't on a business-controlled domain (D10); and in the US a named
- * person is never switched on (D11 needs a UK Companies House match), so every named break there also
- * trips the switch.
+ * free-mail or off-domain address isn't on a business-controlled domain (D10); and an off-domain or
+ * LIA-less named address also trips the UK named-person switch (D11). (us@4 has neither named rule: D12.)
  */
 export const ALSO_FAILS: Partial<Record<CheckFn, string[]>> = {
   uk_recipient_type_known: [".corporate_only"],

@@ -240,7 +240,7 @@ describe("comply uk@2 / us@2: one pass and one fail per new rule", () => {
   // published-address rule and the named-person switch).
   it("passes: the newest pack applies (uk@3, us@3)", () => {
     expect(ok(good("UK")).pack).toBe("uk@3");
-    expect(ok(good("US")).pack).toBe("us@3");
+    expect(ok(good("US")).pack).toBe("us@4"); // D12 (2026-12-07)
   });
   it("passes: a named, verified director at a Ltd on its own domain, with provenance and an LIA", () => {
     const r = ok(goodNamed("UK"));
@@ -270,11 +270,11 @@ describe("comply uk@2 / us@2: one pass and one fail per new rule", () => {
     expect(
       ok({ ...i, recipient: { ...i.recipient, email_verified: "unknown" } }).blocked_by,
     ).toContain("uk.named_person_verified");
-    // D11: a US named person is never switched on (needs a UK Companies House match).
-    expect(ok(BREAK.named_person_verified(good("US"))).blocked_by).toEqual([
-      "us.named_person_verified",
-      "us.named_switch",
-    ]);
+    // D12 (us@4): a US named person needs a verified finder result, not an LIA; an unverified one fails.
+    const u = goodNamed("US");
+    expect(
+      ok({ ...u, recipient: { ...u.recipient, email_verified: "unknown" } }).blocked_by,
+    ).toContain("us.named_contact");
   });
   it("fails: a free-mail address is never emailed (UK)", () => {
     expect(ok(BREAK.free_mail_blocked(good("UK"))).blocked_by).toContain("uk.free_mail");
