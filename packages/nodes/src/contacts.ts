@@ -12,6 +12,7 @@ import {
 import { controlledDomains, type DomainProvenance, publishedAddress } from "@ae/infra";
 import type { Storage } from "@ae/storage";
 import { getVerifiedFacts } from "@ae/verification";
+import { titleTargetsFor } from "./origins.ts";
 import { done, failed, lanesFor, type ToolsEnv } from "./types.ts";
 
 /**
@@ -22,6 +23,11 @@ import { done, failed, lanesFor, type ToolsEnv } from "./types.ts";
  * - contacts_find@1: Companies House directors (verified facts) → treg's people finder on the business's
  *   own domain (strict domain match) → the business email we already hold from its listing. A named
  *   address is only looked for at a matched corporate body with its own, non-personal domain.
+ *   US (known bias #50 fix, 2026-12-07): there is no officer register, so treg's people search on the
+ *   business-controlled domain finds a NAME for the campaign's primary title (the backup title only
+ *   when the primary finds nobody), then the people finder looks up that name's address. At most two
+ *   searches and one find per business, each capped at the tools' max_cost_gbp. The address is then
+ *   sendable only under D12 (provider verified, confidence ≥ the pack's threshold, NeverBounce valid).
  * - verify_email@1: NeverBounce. Only `valid` is ever sendable; catch-all and unknown are held and counted.
  */
 
@@ -29,7 +35,7 @@ import { done, failed, lanesFor, type ToolsEnv } from "./types.ts";
 const bodyOf = <T>(x: unknown): T | null =>
   ((x as { body?: T } | null)?.body ?? (x as T | null)) || null;
 
-export const CONTACT_TOOLS = ["people_email_find"] as const;
+export const CONTACT_TOOLS = ["people_email_find", "people_search"] as const;
 export const VERIFY_TOOLS = ["verify_email"] as const;
 
 const domainOf = (email: string) => email.split("@").pop()?.toLowerCase() ?? "";
@@ -70,8 +76,24 @@ export interface ContactsFindOutput {
   calls: number;
   dry_run_calls: number;
   named_found: number;
+  /** US only (bias #50): people searches made, and the title that found the name (null: none). */
+  searches: number;
+  found_title: string | null;
   chosen: { contact_id: string; kind: Contact["kind"]; email: string } | null;
 }
+
+/** The answer of people_email_find, as the treg_people_email parser leaves it. */
+type FindHit = {
+  email: string | null;
+  provider: string | null;
+  domain_match: boolean | null;
+  confidence?: number | null;
+  verified?: boolean | null;
+};
+type SearchHit = {
+  people: { full_name: string; title: string | null; company_domain: string | null }[];
+  provider: string | null;
+};
 
 /**
  * The address we'd write to, best first: a named work address on a business-controlled domain, then a role
@@ -104,11 +126,21 @@ export function chooseContact(
 }
 
 const lc = (s: string) => s.toLowerCase();
+/** Never a people search on a social or directory host, even one a listing names as its website. */
+const SOCIAL = /(^|\.)(facebook|linkedin|instagram|twitter|x|yelp|google|tiktok|youtube)\.com$/;
+/** At most two people searches per US business: the primary title, then the backup. */
+const US_MAX_SEARCHES = 2;
 
 export async function contactsFindNode(
   input: { business_id: string; opportunity_id: string },
   env: ToolsEnv,
-  o: { cfg?: SendRulesConfig; letters_allowed?: boolean; has_postal_address?: boolean } = {},
+  o: {
+    cfg?: SendRulesConfig;
+    letters_allowed?: boolean;
+    has_postal_address?: boolean;
+    /** The campaign's titles (US, bias #50); absent: the config default for the business's size band. */
+    title_targets?: { primary: string; backup: string };
+  } = {},
 ): Promise<NodeResult<ContactsFindOutput>> {
   const cfg = (o.cfg ?? loadSendRulesConfig()).contacts_find;
   const id = canonicalBusinessId(input.business_id);
@@ -148,6 +180,64 @@ export async function contactsFindNode(
   let dryRunCalls = 0;
   let cost = 0;
   const found: Contact[] = [];
+  /** One paid lookup through the registry (allocation-gated, capped, effect-recorded). Null: dry run. */
+  const call = async (tool: (typeof CONTACT_TOOLS)[number], args: Record<string, unknown>) => {
+    const r = await env.tools.call(tool, args, {
+      task: env.task,
+      role: "researcher",
+      step_tools: [...CONTACT_TOOLS],
+      meter: {
+        run_id: env.run_id,
+        node_id: "contacts_find",
+        step_id: "contacts_find",
+        opportunity_id: input.opportunity_id,
+      },
+      allocation: { business_id: id, opportunity_id: input.opportunity_id },
+    });
+    calls++;
+    if (r.dry_run) {
+      dryRunCalls++;
+      return null;
+    }
+    cost += env.tools.get(tool)?.cost_gbp_per_call ?? 0;
+    return r.result;
+  };
+  /** The named person's address at the domain, or null (miss, off-domain, free-mail or dry run). */
+  const findNamed = async (
+    onDomain: string,
+    full_name: string,
+    title: string | null,
+    recipient_type: Contact["recipient_type"],
+  ): Promise<Contact | null> => {
+    const hit = bodyOf<FindHit>(await call("people_email_find", { domain: onDomain, full_name }));
+    if (!hit?.email || hit.domain_match === false || domainOf(hit.email) !== onDomain) return null;
+    if (isFreeMail(hit.email)) return null;
+    return {
+      contact_id: `ct_${crypto.randomUUID()}`,
+      business_id: id,
+      kind: "named_person",
+      email: hit.email,
+      email_verified: "unknown",
+      verifier_source_id: null,
+      name: full_name,
+      title,
+      recipient_type,
+      source_id: "treg_people",
+      lane: "paid_own_use",
+      // D12: the finder's own 0..1 confidence (0 when it gave none: unknown means no), and whether it
+      // checked the mailbox. Kept so the send rules can refuse pattern-guessed results.
+      confidence: hit.confidence ?? 0,
+      provider_verified: hit.verified ?? null,
+      market: business.market,
+      region: business.region,
+      fetched_at: env.now().toISOString(),
+      synthetic: env.synthetic,
+      provider: hit.provider,
+      tool_id: "people_email_find",
+      verified_at: null,
+      verify_result: null,
+    };
+  };
   // A named address only at a matched corporate body, on its own non-personal domain (uk@2).
   const namedAllowed =
     business.market === "UK" && route.route === "email" && !!ch && !!domain && !!corporate;
@@ -168,70 +258,48 @@ export async function contactsFindNode(
       .filter((x) => x.name && cfg.director_roles.includes((x.officer_role ?? "").toLowerCase()))
       .map((x) => chNameToFull(x.name as string))
       .slice(0, cfg.max_directors);
-    const price = env.tools.get("people_email_find")?.cost_gbp_per_call ?? 0;
     for (const full_name of directors) {
       // Already found earlier: never paid for twice.
       if (held.some((c) => c.kind === "named_person" && c.name === full_name)) continue;
-      const r = await env.tools.call(
-        "people_email_find",
-        { domain, full_name },
-        {
-          task: env.task,
-          role: "researcher",
-          step_tools: [...CONTACT_TOOLS],
-          meter: {
-            run_id: env.run_id,
-            node_id: "contacts_find",
-            step_id: "contacts_find",
-            opportunity_id: input.opportunity_id,
-          },
-          allocation: { business_id: id, opportunity_id: input.opportunity_id },
-        },
-      );
-      calls++;
-      if (r.dry_run) {
-        dryRunCalls++;
-        continue;
+      const c = await findNamed(domain as string, full_name, "Director", "corporate");
+      if (c) {
+        found.push(c);
+        break; // one named address per business is enough
       }
-      const hit = bodyOf<{
-        email: string | null;
-        provider: string | null;
-        domain_match: boolean | null;
-        confidence?: number | null;
-        verified?: boolean | null;
-      }>(r.result);
-      cost += price;
-      if (!hit?.email || hit.domain_match === false || domainOf(hit.email) !== domain) continue;
-      if (isFreeMail(hit.email)) continue;
-      found.push({
-        contact_id: `ct_${crypto.randomUUID()}`,
-        business_id: id,
-        kind: "named_person",
-        email: hit.email,
-        email_verified: "unknown",
-        verifier_source_id: null,
-        name: full_name,
-        title: "Director",
-        recipient_type: "corporate",
-        source_id: "treg_people",
-        lane: "paid_own_use",
-        // D12: the finder's own 0..1 confidence (0 when it gave none: unknown means no), and whether it
-        // checked the mailbox. Kept so the send rules can refuse pattern-guessed results.
-        confidence: hit.confidence ?? 0,
-        provider_verified: hit.verified ?? null,
-        market: business.market,
-        region: business.region,
-        fetched_at: env.now().toISOString(),
-        synthetic: env.synthetic,
-        provider: hit.provider,
-        tool_id: "people_email_find",
-        verified_at: null,
-        verify_result: null,
-      });
-      break; // one named address per business is enough
     }
-    if (found.length) await env.storage.contacts.putMany(found);
   }
+  // Known bias #50 fix (US): a name from the business's own domain, by the campaign's titles.
+  let searches = 0;
+  let foundTitle: string | null = null;
+  const usDomain =
+    business.market === "US" && route.route === "email"
+      ? ([domain, ...own].find((d) => !!d && !isFreeMail(`x@${d}`) && !SOCIAL.test(d)) ?? null)
+      : null;
+  const usHeld = held.some((c) => c.kind === "named_person" && c.source_id === "treg_people");
+  if (usDomain && !usHeld) {
+    const titles = o.title_targets ?? titleTargetsFor(business.size_band ?? null);
+    let person: SearchHit["people"][number] | null = null;
+    for (const title of [titles.primary, titles.backup]) {
+      if (searches >= US_MAX_SEARCHES) break;
+      const r = await call("people_search", { company_domain: usDomain, title });
+      searches++;
+      if (!r) continue; // dry run: nothing to read
+      // A row naming another company is never used (strict filters should already have removed it).
+      person =
+        bodyOf<SearchHit>(r)?.people.find(
+          (p) => p.company_domain === null || bareDomain(p.company_domain) === usDomain,
+        ) ?? null;
+      if (person) {
+        foundTitle = title;
+        break; // the backup title only when the primary finds nobody
+      }
+    }
+    if (person) {
+      const c = await findNamed(usDomain, person.full_name, person.title ?? foundTitle, "unknown");
+      if (c) found.push(c);
+    }
+  }
+  if (found.length) await env.storage.contacts.putMany(found);
   const all = [...held, ...found];
   const chosen =
     route.route === "email" ? chooseContact(all, own, { market: business.market }) : null;
@@ -244,6 +312,8 @@ export async function contactsFindNode(
       calls,
       dry_run_calls: dryRunCalls,
       named_found: found.length,
+      searches,
+      found_title: foundTitle,
       chosen: chosen
         ? { contact_id: chosen.contact_id, kind: chosen.kind, email: chosen.email as string }
         : null,

@@ -57,6 +57,10 @@ import type { ModelClient, SmartleadApi, WebFetcher } from "@ae/ports";
 import type { Storage } from "@ae/storage";
 import type { AgentService } from "./service.ts";
 
+/** The kill-switch names of the two Gemini nodes (keys.json lists GEMINI_API_KEY under the same names). */
+export const ICP_RESEARCH_PLAYBOOK = "icp_research";
+export const LIST_BUILD_PLAYBOOK = "list_build";
+
 /**
  * Jobs (v2 Phase 2). On Cloudflare a Cron Trigger enqueues jobs onto the `ae-jobs` queue and the queue
  * consumer runs them (failed messages are retried, then land on the dead-letter queue, which records
@@ -111,7 +115,7 @@ export interface JobRuntime {
    * Outbound Phase 4: the Gemini client for icp_research and list_build (decision D3), built by the
    * composition root from the key ring (rule 20). Absent: approved research waits, queued.
    */
-  gemini?: (model: string) => ModelClient | null;
+  gemini?: (model: string) => ModelClient | null | Promise<ModelClient | null>;
   /** The page fetcher icp_research checks evidence quotes against. */
   web?: WebFetcher;
 }
@@ -228,9 +232,19 @@ export async function handleJob(rt: JobRuntime, job: Job): Promise<unknown> {
       };
       const queued = await storage.offerResearch.queued(3);
       const oc = loadOriginsConfig();
-      const research = rt.gemini?.(oc.icp_research.model) ?? null;
-      const lists = rt.gemini?.(oc.list_build.model) ?? null;
-      if (queued.length && (!research || !lists || !rt.web))
+      // Phase 8 step 0: Gemini spends money, so research sits behind the kill switches like mapping and
+      // enrichment do (global, then each node's own). Checked before the client is even built.
+      const researchAllowed =
+        queued.length > 0 &&
+        (await externalActionsAllowed(storage, rt.service.infra, ICP_RESEARCH_PLAYBOOK)) &&
+        (await externalActionsAllowed(storage, rt.service.infra, LIST_BUILD_PLAYBOOK));
+      const research = researchAllowed
+        ? ((await rt.gemini?.(oc.icp_research.model)) ?? null)
+        : null;
+      const lists = researchAllowed ? ((await rt.gemini?.(oc.list_build.model)) ?? null) : null;
+      if (queued.length && !researchAllowed)
+        out.research = `${queued.length} waiting: kill switch on (no research spend)`;
+      else if (queued.length && (!research || !lists || !rt.web))
         out.research = `${queued.length} waiting: no Gemini client yet (GEMINI_API_KEY, Phase 8)`;
       else if (queued.length && research && lists && rt.web) {
         const done: unknown[] = [];

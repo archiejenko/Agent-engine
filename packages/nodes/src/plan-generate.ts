@@ -24,6 +24,7 @@ import { corporateTypes } from "@ae/guardrails";
 import type { CellMember, DecisionRow, Storage, StoredCell } from "@ae/storage";
 import { businessDomain } from "./contacts.ts";
 import { memberSignals } from "./market-map.ts";
+import { titleTargetsFor } from "./origins.ts";
 import { done, failed, type NodeEnv } from "./types.ts";
 
 /**
@@ -239,6 +240,7 @@ export async function buildCampaigns(arms: RankedArm[], i: PlanInputs): Promise<
           business_ids: chosen,
           letter_only: letters ? chosen.filter((id) => letterIds.has(id)).length : 0,
           ...(letters ? { letters_allowed: true } : {}),
+          ...(market === "US" ? { title_targets: titleTargetsFor(null) } : {}),
         },
         i,
       ),
@@ -295,6 +297,7 @@ export function campaignFigures(
     origin?: PlanCampaign["origin"];
     target?: PlanCampaign["target"];
     letters_allowed?: boolean;
+    title_targets?: PlanCampaign["title_targets"];
   },
   i: Pick<PlanInputs, "plan" | "usdToGbp" | "pPaid">,
 ): PlanCampaign {
@@ -320,6 +323,7 @@ export function campaignFigures(
     allocation: n,
     letter_only: c.letter_only,
     ...(c.letters_allowed ? { letters_allowed: true } : {}),
+    ...(c.title_targets ? { title_targets: c.title_targets } : {}),
     cost: {
       per_lead_gbp: cpl,
       enrichment_gbp: r2(total - sendCost),

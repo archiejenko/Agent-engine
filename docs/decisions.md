@@ -2183,7 +2183,7 @@ Plan: `brain/build-reports/os-country-aware-plan.md`. Gate: `docs/gates/os-m0b.m
   threshold from the same pack rule (`packages/infra/src/outreach.ts`). The treg parser keeps `confidence` and
   `verified` (treg's routing contract for `treg.people.email.find`, read 2026-12-07); `raw` is still dropped. The
   LIA requirement in prepare and send@1 now applies to UK named people only.
-- **Why 0.9 (proposed, Archie to confirm):** named people deserve a strict start, and two other checks
+- **Why 0.9 (confirmed by Archie, 2026-12-07):** named people deserve a strict start, and two other checks
   (NeverBounce and the finder's own mailbox check) also apply. 0.9 is a config value; it changes by a new rule
   version, never in code. Known bias #52.
 - **Who:** Archie decided; Claude implemented and proposed the threshold.
@@ -2199,4 +2199,46 @@ Plan: `brain/build-reports/os-country-aware-plan.md`. Gate: `docs/gates/os-m0b.m
   reproducibly; one at a time passed in two full runs. No retries anywhere (an architecture test checks this, and
   that every file importing Playwright is in the capped project). Cost: the full suite takes about 6 minutes
   here.
+- **Who:** Archie decided; Claude implemented.
+
+## 2026-12-07 — Bias #50 fixed: US named lookup by title on the business's own domain (Archie)
+
+- **What:** for a US business with a business-controlled domain (its website, or the domain of the address it
+  publishes on its own listing; never free-mail or a social site), `contacts_find` now:
+  1. asks treg's people search (`people_search` → `treg.people.search`) who holds the campaign's **primary**
+     title at that domain;
+  2. only if nobody is listed, asks once more for the **backup** title;
+  3. looks up the first listed person's work address with the people finder (`people_email_find`).
+
+  The titles come from the campaign (`PlanCampaign.title_targets`, set on US campaigns from
+  `origins.json` → `campaign.title_targets`); a campaign without them uses the config default for the
+  business's size band. A listed person at another company is never looked up, and the address must be on the
+  same domain. The result is sendable **only under D12** (finder verified, confidence ≥ 0.9, NeverBounce
+  valid, provenance recorded).
+- **Cost:** each call carries the existing `contacts_find` cap, **£0.04**, sent to treg as
+  `X-Treg-Route-Max-Cost`. At most two searches and one finder call per business, so the worst case is
+  £0.12 per business (known bias #54). The search asks for at most 3 rows, in the US only, with treg's strict
+  filters (rows naming another company are removed) and no waterfall (one provider per call, so a billed miss
+  is billed once). A business already holding a finder contact is never searched again.
+- **Privacy:** the parser keeps only each row's name, title and employer domain. Listed emails, phones,
+  LinkedIn URLs, locations and the provider's raw answer are dropped (treg's own guidance: directory rows are
+  unconfirmed). The tool is unpinned like every treg tool, so it can only dry-run until Archie's pinning run.
+- **Threshold:** Archie confirmed `us.named_contact` → `min_provider_confidence` = **0.9**.
+- **Who:** Archie decided; Claude implemented. Remaining limits: known biases #53 and #54.
+
+## 2026-12-07 — Phase 8 step 0: real clients wired into the Worker, behind the kill switches (Archie)
+
+- **What:** the Worker (`apps/api/src/runtime-worker.ts`) now builds the real treg and NeverBounce clients
+  (one `RoutingRestClient`), a Gemini client factory and the real page fetcher
+  (`apps/api/src/outbound-clients.ts`). Nothing about the gates changed:
+  - treg and NeverBounce are only reached through the tool registry (pinned schema, connected source,
+    approved allocation, kill switches, caps, effect records); keys are injected there on live calls only;
+  - Gemini is only built by the `origins` job, **after** it checks the kill switches. This is new: until now
+    research had no kill-switch check of its own because there was no real client. It now checks the global
+    switch and the `icp_research` and `list_build` switches, like mapping and enrichment;
+  - the Gemini key is read only when the client is asked for, never at start-up.
+- **Test:** with every key saved and the kill switches on, a spy standing in for `fetch` sees **zero** calls
+  across contacts_find, verify_email and the map_cells, enrich_queue and origins jobs. A control with the
+  switch off shows the same lookup does reach the spy, key in its header.
+- **Not done (needs Archie):** nothing is pinned, connected or switched on. That is the Phase 8 preflight card.
 - **Who:** Archie decided; Claude implemented.

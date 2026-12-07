@@ -260,6 +260,14 @@ export const PlanCampaign = z
      * with no business-controlled email. Absent = no letters; those businesses are held.
      */
     letters_allowed: z.boolean().optional(),
+    /**
+     * Known bias #50 fix (2026-12-07): the job titles contacts_find looks for at a US business's own
+     * domain (primary, then backup only when the primary finds nobody). Absent: the config default for
+     * the business's size band.
+     */
+    title_targets: z
+      .strictObject({ primary: z.string().min(2).max(80), backup: z.string().min(2).max(80) })
+      .optional(),
     cost: z.strictObject({
       per_lead_gbp: z.number().min(0),
       enrichment_gbp: z.number().min(0),

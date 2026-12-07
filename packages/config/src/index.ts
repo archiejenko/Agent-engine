@@ -877,6 +877,7 @@ export const IntegrationTool = z
       "treg_scrape_job",
       "treg_signed_url",
       "treg_people_email",
+      "treg_people_search",
       "neverbounce_check",
     ]),
     /**

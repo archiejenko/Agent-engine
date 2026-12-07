@@ -781,9 +781,9 @@ const GATES: Record<string, { files: string[]; checks: Check[]; notes: string[] 
           "End to end on fakes: URL → ICP → map → plan → approve → enrich → send (dry run) → CRM, every number matching a hand count. Alpha dry-run sent; Beta held for the batch card; Dave's Drains (UK free-mail, never approved) never touched; a UK no-website company gets a dry-run letter; a US no-website business with a published Gmail gets a dry-run send",
         tests: [
           "1. URL: offer research finds the ICP, and its cell goes on the scrape list",
-          "2. map: the Bolton plumber cell (4 members, 3 matched companies) and the Tampa plumber cell (1)",
-          "3. plan → approve: UK Alpha, Beta, Gamma (1 letter) and US Joe's, allocated only by Archie's answer; Dave's never",
-          "4. enrich: Alpha enriched (valid), Beta held (catch-all), Gamma lettered (dry run), Joe's enriched (valid)",
+          "2. map: the Bolton plumber cell (4 members, 3 matched companies) and the Tampa plumber cell (2)",
+          "3. plan → approve: UK Alpha, Beta, Gamma (1 letter) and US Joe's and Bayshore, allocated only by Archie's answer; Dave's never",
+          "4. enrich: Alpha enriched (valid), Beta held (catch-all), Gamma lettered (dry run), Joe's and Bayshore enriched (valid)",
           "5. send (dry run): Alpha's email passes every check on a business-controlled domain (D10)",
           "5b. send (dry run): Joe's (US) published Gmail address passes CAN-SPAM, basis business_published_address",
           "5c. Dave's Drains (UK, free-mail, unmatched): never approved, so never touched",
@@ -867,6 +867,94 @@ const GATES: Record<string, { files: string[]; checks: Check[]; notes: string[] 
       "Fakes only: £0 external spend. Migration 0046 (touches.address_basis + domain_provenance), up/down tested.",
       "Decisions D10 (business-controlled domain + market split) and D11 (named-person switch), Archie 2026-12-07, implemented as packs uk@3/us@3; letters stay off in send-rules.json until Archie switches them on.",
       "Follow-up (Archie's acceptance, 2026-12-07): us.opt_out v2, D12 (pack us@4, facts migration 0009 contacts.provider_verified), letters per campaign in Phase 9, browser tests one file at a time after the rest (no retries).",
+    ],
+  },
+  // Phase 8 step 0 (Archie, 2026-12-07): bias #50 fixed before any spend, and the real clients wired into
+  // the Worker behind the kill switches. No spend: everything here runs on fakes and a fetch spy.
+  "8-step0": {
+    files: [
+      "packages/nodes/src/__tests__/us-people-search.test.ts",
+      "packages/infra/src/__tests__/people-search-parser.test.ts",
+      "packages/infra/src/__tests__/integrations-outbound.test.ts",
+      "packages/nodes/src/__tests__/outbound-e2e.test.ts",
+      "packages/nodes/src/__tests__/d12.test.ts",
+      "apps/api/src/phase8-step0.test.ts",
+      "apps/api/src/research-routes.test.ts",
+      "tests/architecture.test.ts",
+    ],
+    checks: [
+      {
+        criterion:
+          "Bias #50: a US business with a business-controlled domain gets treg's domain people search for the campaign's primary title, the backup only when the primary finds nobody (config default by size band when the campaign has none)",
+        tests: [
+          "passes: primary title → name → verified address ≥ 0.9 → NeverBounce valid → sendable under us@4",
+          "passes: the backup title is searched only when the primary finds nobody",
+          "passes: no campaign titles → the config default for the size band (Owner, then Managing Director)",
+        ],
+      },
+      {
+        criterion:
+          "Results pass only under D12: finder verified, confidence ≥ 0.9 (confirmed by Archie), NeverBounce valid, provenance recorded",
+        tests: [
+          "fails: a pattern-guessed address (provider not verified) is stored but never sendable",
+          "fails: the finder's confidence below 0.9 is never sendable",
+          "fails: NeverBounce catch-all is never sendable",
+          "passes: us@4 carries us.named_contact with min_provider_confidence 0.9 from treg_people",
+        ],
+      },
+      {
+        criterion:
+          "Never another company, never free-mail or social, never the UK, never without an allocation",
+        tests: [
+          "fails: a listed person at another company is never looked up; an off-domain address is never kept",
+          "fails: no business-controlled domain (free-mail or social only) → no search at all",
+          "fails: a UK business never runs the US search",
+          "fails: without an allocation nothing is searched (the hard gate)",
+        ],
+      },
+      {
+        criterion:
+          "Cap: each call carries the existing contacts_find max_cost_gbp (£0.04) as X-Treg-Route-Max-Cost; at most two searches and one find per business; never paid twice",
+        tests: [
+          "cap: each call carries the existing contacts_find cap; at most two searches and one find per business",
+          "passes: the shipped config loads; every spending tool has max_cost_gbp and a provider cap",
+        ],
+      },
+      {
+        criterion:
+          "The parser keeps a name, a title and the employer domain only: listed emails, phones, LinkedIn URLs and raw are dropped",
+        tests: [
+          "passes: keeps the name, title and employer domain, nothing else",
+          "passes: a miss is an empty list",
+          "fails: a row with only a first name, or no name, is dropped; a non-list is format drift",
+        ],
+      },
+      {
+        criterion:
+          "End to end: a US business publishing an address on its own domain gets its owner found by title and a dry-run send under us@4",
+        tests: [
+          "4. enrich: Alpha enriched (valid), Beta held (catch-all), Gamma lettered (dry run), Joe's and Bayshore enriched (valid)",
+          "5d. send (dry run): Bayshore's owner (US named contact on its own domain) passes us@4 under D12",
+          "6. CRM + Missions: every number matches the hand count",
+        ],
+      },
+      {
+        criterion:
+          "Phase 8 step 0: real treg, NeverBounce and Gemini clients wired into the Worker; with keys saved and kill switches on, ZERO external calls (fetch spied)",
+        tests: [
+          "passes: building the clients makes no call and reads no key",
+          "passes: keys saved, kill switches on: contacts_find and verify are dry runs; nothing goes out",
+          "passes: the scheduled jobs (map_cells, enrich_queue, origins) spend nothing and call nothing",
+          "passes: a playbook's own switch stops research even with the global switch off",
+          "control: with the kill switch off, the same lookup reaches the (spied) network, key injected by the registry",
+          "passes: Archie's 'research' queues it; the job researches, lists and allocates nothing",
+        ],
+      },
+    ],
+    notes: [
+      "No spend and no live call: fakes and a fetch spy only. No migration (PlanCampaign.title_targets is optional JSON inside the plan card).",
+      "New tool people_search (treg.people.search) is unpinned in config, as every treg tool is until Archie's pinning run: dry runs only until then.",
+      "Gemini research (origins job) now sits behind the kill switches (global, icp_research, list_build), like mapping and enrichment.",
     ],
   },
 };

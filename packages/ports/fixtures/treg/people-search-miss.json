@@ -1,0 +1,13 @@
+{
+  "_note": "Shaped from treg's routed contract for treg.people.search (read 2026-12-07), NOT recorded from a live call. A miss is output.people == [].",
+  "status": 200,
+  "headers": {
+    "X-Treg-Cost-Micro": "0",
+    "X-Treg-Call-Id": "call_fixture_search_2"
+  },
+  "body": {
+    "output": { "people": [], "count": 0, "next_cursor": null },
+    "raw": null,
+    "_treg": { "served_by": null }
+  }
+}

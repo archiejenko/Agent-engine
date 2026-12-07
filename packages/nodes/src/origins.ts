@@ -360,6 +360,17 @@ const SIZE_KEY = (band: string | null) => {
   return "default";
 };
 
+/** The job titles to look for at a business of this size band (primary, then backup), from config. */
+export function titleTargetsFor(
+  sizeBand: string | null,
+  cfg: OriginsConfig = loadOriginsConfig(),
+): { primary: string; backup: string } {
+  return (cfg.campaign.title_targets[SIZE_KEY(sizeBand)] ?? cfg.campaign.title_targets.default) as {
+    primary: string;
+    backup: string;
+  };
+}
+
 const PURPOSES = [
   "first touch: the trigger and one offer",
   "follow-up: one proof point",
@@ -372,13 +383,12 @@ export function compileIcpCampaign(
   icp: { segment_id: string; offer_research_id: string; draft: IcpDraft },
   cfg: OriginsConfig = loadOriginsConfig(),
 ): IcpCampaignDraft {
-  const titles =
-    cfg.campaign.title_targets[SIZE_KEY(icp.draft.size_band)] ?? cfg.campaign.title_targets.default;
+  const titles = titleTargetsFor(icp.draft.size_band, cfg);
   return {
     origin: "icp",
     segment_id: icp.segment_id,
     offer_research_id: icp.offer_research_id,
-    title_targets: titles as { primary: string; backup: string },
+    title_targets: titles,
     angle: `${icp.draft.buying_trigger} → ${icp.draft.pain}`,
     sequence: cfg.campaign.step_days.map((day, i) => ({
       step: i + 1,

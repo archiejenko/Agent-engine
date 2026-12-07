@@ -224,6 +224,7 @@ describe("integrations config: every paid tool declares its maximum (outbound ph
       "exa_search",
       "maps_scrape_start",
       "people_email_find",
+      "people_search", // bias #50 fix (2026-12-07): US name lookup on the business's own domain
       "verify_email",
     ]);
     for (const t of paid) {

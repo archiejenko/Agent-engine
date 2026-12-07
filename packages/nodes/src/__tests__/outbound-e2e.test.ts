@@ -81,14 +81,17 @@ import { sendNode } from "../send.ts";
  *   their own Maps listing). Gamma has no business-controlled email, and letters are on for web_build, so
  *   it's eligible for a LETTER. Dave's Drains is free-mail and unmatched in the UK: never eligible, never
  *   allocated, never touched. The UK campaign is Alpha, Beta, Gamma (1 letter).
- * - US (Tampa Bay, D7): one Hillsborough County plumber, Joe's Plumbing, no website, publishes
- *   joesplumbing@gmail.com on its own listing (D10: basis business_published_address). The US campaign is
- *   Joe's alone.
- * - NeverBounce says Alpha's and Joe's addresses are valid and Beta's is a catch-all: Alpha and Joe's are
- *   enriched, Beta is held (one batched card). Gamma gets a letter prepared (a dry run: Archie's print batch
+ * - US (Tampa Bay, D7): two Hillsborough County plumbers, neither with a website. Joe's Plumbing
+ *   publishes joesplumbing@gmail.com on its own listing (D10: basis business_published_address). Bayshore
+ *   Plumbing publishes office@bayshoreplumbing.com, so bayshoreplumbing.com is business-controlled: known
+ *   bias #50's fix (2026-12-07) searches that domain for the campaign's primary title (Owner), finds
+ *   Maria Lopez, and the people finder returns maria@bayshoreplumbing.com (verified, confidence 0.95).
+ *   The US campaign is Joe's and Bayshore.
+ * - NeverBounce says Alpha's, Joe's and Maria's addresses are valid and Beta's is a catch-all: Alpha, Joe's
+ *   and Bayshore are enriched, Beta is held (one batched card). Gamma gets a letter prepared (a dry run: Archie's print batch
  *   is the only way out).
- * - Sends are dry runs (kill switch on): Alpha's and Joe's emails go through every check and are recorded
- *   as dry runs. Nothing is really sent, nobody replies, nobody pays.
+ * - Sends are dry runs (kill switch on): Alpha's, Joe's and Maria's emails go through every check and are
+ *   recorded as dry runs (Maria's under D12: us.named_contact). Nothing is really sent, nobody replies, nobody pays.
  */
 
 const FIX = join(import.meta.dirname, "../../../ports/fixtures");
@@ -136,7 +139,12 @@ const CSV = `${HEADER}\n${[
   row("Dave's Drains", "davesdrains@gmail.com", "BL2 2BB", 3.9, 7, "2000000000000000003"),
   row("Gamma Gas Ltd", "", "BL1 1AA", 4.2, 12, "2000000000000000004"),
 ].join("\n")}\n`;
-const US_CSV = `${HEADER}\nPlumber,Joe's Plumbing,,joesplumbing@gmail.com,,,"100 Main St, Tampa, FL 33602",Tampa,FL,33602,4.8,55,Plumber,Open,Yes,,https://maps.google.com/?cid=3000000000000000001\n`;
+const US_CSV = `${HEADER}
+Plumber,Joe's Plumbing,,joesplumbing@gmail.com,,,"100 Main St, Tampa, FL 33602",Tampa,FL,33602,4.8,55,Plumber,Open,Yes,,https://maps.google.com/?cid=3000000000000000001
+Plumber,Bayshore Plumbing,,office@bayshoreplumbing.com,,,"200 Bay St, Tampa, FL 33602",Tampa,FL,33602,4.5,20,Plumber,Open,Yes,,https://maps.google.com/?cid=3000000000000000002
+`;
+const BAYSHORE_DOMAIN = "bayshoreplumbing.com";
+const MARIA = `maria@${BAYSHORE_DOMAIN}`;
 const POSTCODES: Record<string, string> = { "BL1 1AA": "E08000001", "BL2 2BB": "E08000001" };
 const ALPHA = "gb-ch:11111111";
 const BETA = "gb-ch:22222222";
@@ -182,9 +190,25 @@ function fakeRest(verify: "valid" | "catchall") {
       },
     },
     treg_people: {
+      // Bias #50: the domain search lists Bayshore's owner; any other domain or title is a miss.
+      "treg.people.search": {
+        inputSchema: catalog("treg.people.search"),
+        result: ({ body }: { body: Record<string, unknown> | null }) =>
+          body?.company_domain === BAYSHORE_DOMAIN && body?.title === "Owner"
+            ? fx("treg/people-search-hit.json").body
+            : fx("treg/people-search-miss.json").body,
+        cost_usd: 0.003,
+      },
       "treg.people.email.find": {
         inputSchema: catalog("treg.people.email.find"),
-        result: fx("treg/people-hit.json").body,
+        result: ({ body }: { body: Record<string, unknown> | null }) =>
+          body?.domain === BAYSHORE_DOMAIN && body?.full_name === "Maria Lopez"
+            ? {
+                output: { email: MARIA, confidence: 0.95, verified: true },
+                raw: { score: 95 },
+                _treg: { served_by: "tomba", domain_match: true },
+              }
+            : fx("treg/people-miss.json").body,
         cost_usd: 0.00095,
       },
     },
@@ -327,7 +351,7 @@ describe("outbound end to end on fakes: URL → map → plan → approve → enr
     expect(list.find((e) => e.cell_id === BOLTON)?.reason).toBe("icp");
   });
 
-  it("2. map: the Bolton plumber cell (4 members, 3 matched companies) and the Tampa plumber cell (1)", async () => {
+  it("2. map: the Bolton plumber cell (4 members, 3 matched companies) and the Tampa plumber cell (2)", async () => {
     const map = async (cell: string, csv: string) => {
       const tools = await registry(fakeRest("valid"));
       const task = await mapCellTask(storage, cell, mapping, NOW, false);
@@ -377,22 +401,38 @@ describe("outbound end to end on fakes: URL → map → plan → approve → enr
     // Tampa Bay (D7): the US file keeps the free-mail address the business itself publishes (D10).
     expect((await map(TAMPA, US_CSV)).status).toBe("done");
     const us = await storage.cellMembers.forCell(TAMPA);
-    expect(us).toHaveLength(1);
-    const joe = us[0]?.business_id as string;
+    expect(us).toHaveLength(2);
+    const byEmail = async (email: string) => {
+      for (const m of us)
+        if ((await storage.contacts.forBusiness(m.business_id)).some((c) => c.email === email))
+          return m.business_id;
+      throw new Error(`no member publishes ${email}`);
+    };
+    const joe = await byEmail("joesplumbing@gmail.com");
     results.joe = joe;
+    results.bayshore = await byEmail(`office@${BAYSHORE_DOMAIN}`);
     expect(
       (await storage.contacts.forBusiness(joe)).map((c) => [c.email, c.kind, c.source_id]),
     ).toEqual([["joesplumbing@gmail.com", "role_address", "treg_local_business"]]);
+    // Bayshore's listing address puts its own domain on the business-controlled list (D10).
+    expect(
+      (await controlledDomains(storage, results.bayshore as string)).map((d) => d.domain),
+    ).toContain(BAYSHORE_DOMAIN);
   });
 
-  it("3. plan → approve: UK Alpha, Beta, Gamma (1 letter) and US Joe's, allocated only by Archie's answer; Dave's never", async () => {
+  it("3. plan → approve: UK Alpha, Beta, Gamma (1 letter) and US Joe's and Bayshore, allocated only by Archie's answer; Dave's never", async () => {
     const plan = await planGenerate(storage, { now: NOW, sendRules: RULES });
     const uk = plan.campaigns.find((c) => c.origin === "local" && c.market === "UK");
     const us = plan.campaigns.find((c) => c.origin === "local" && c.market === "US");
     expect(uk?.business_ids.slice().sort()).toEqual([ALPHA, BETA, GAMMA]);
     expect(uk).toMatchObject({ letter_only: 1, letters_allowed: true });
-    expect(us?.business_ids).toEqual([results.joe]);
+    expect(us?.business_ids.slice().sort()).toEqual(
+      [results.joe as string, results.bayshore as string].sort(),
+    );
     expect(us?.letters_allowed).toBeUndefined();
+    // Bias #50: the US campaign carries the titles contacts_find looks for (config default).
+    expect(us?.title_targets).toEqual({ primary: "Owner", backup: "Managing Director" });
+    expect(uk?.title_targets).toBeUndefined();
     expect(plan.campaigns.flatMap((c) => c.business_ids)).not.toContain(results.dave);
     expect((await storage.campaignAllocations.taken()).size).toBe(0);
     const deps = { storage, cfg: infra, dcfg: loadDecisionsConfig(), now: () => NOW };
@@ -406,22 +446,24 @@ describe("outbound end to end on fakes: URL → map → plan → approve → enr
     ]);
     expect((await storage.campaignAllocations.forOpportunity(usOpp)).map((a) => a.state)).toEqual([
       "approved",
+      "approved",
     ]);
     expect(await storage.campaignAllocations.forBusiness(results.dave as string)).toEqual([]);
     results.opp = opp;
     results.usOpp = usOpp;
   });
 
-  it("4. enrich: Alpha enriched (valid), Beta held (catch-all), Gamma lettered (dry run), Joe's enriched (valid)", async () => {
+  it("4. enrich: Alpha enriched (valid), Beta held (catch-all), Gamma lettered (dry run), Joe's and Bayshore enriched (valid)", async () => {
     const pulled = await pullQueue(storage, { now: NOW });
     expect(pulled.queued.map((q) => q.business_id).sort()).toEqual(
-      [ALPHA, BETA, GAMMA, results.joe as string].sort(),
+      [ALPHA, BETA, GAMMA, results.joe as string, results.bayshore as string].sort(),
     );
     for (const [id, opp, verify, want] of [
       [ALPHA, results.opp, "valid", "enriched"],
       [BETA, results.opp, "catchall", "held"],
       [GAMMA, results.opp, "valid", "letter"],
       [results.joe, results.usOpp, "valid", "enriched"],
+      [results.bayshore, results.usOpp, "valid", "enriched"],
     ] as [string, string, "valid" | "catchall", string][]) {
       const a = (await storage.campaignAllocations.forBusiness(id)).find(
         (x) => x.opportunity_id === opp,
@@ -452,6 +494,28 @@ describe("outbound end to end on fakes: URL → map → plan → approve → enr
     expect(letter?.address).toContain("3 Gas Street");
     const g = (await storage.campaignAllocations.forBusiness(GAMMA))[0];
     expect(g?.state).toBe("enriched");
+    // Bias #50: Bayshore's owner, found by title on its own domain, with provenance and the finder's verdict.
+    const maria = (await storage.contacts.forBusiness(results.bayshore as string)).find(
+      (c) => c.kind === "named_person",
+    );
+    expect(maria).toMatchObject({
+      email: MARIA,
+      name: "Maria Lopez",
+      title: "Owner",
+      source_id: "treg_people",
+      tool_id: "people_email_find",
+      provider: "tomba",
+      confidence: 0.95,
+      provider_verified: true,
+      verify_result: "valid",
+      market: "US",
+    });
+    // Joe's has no business-controlled domain (Gmail only): no people search was made for it.
+    expect(
+      (await storage.contacts.forBusiness(results.joe as string)).some(
+        (c) => c.kind === "named_person",
+      ),
+    ).toBe(false);
   });
 
   /** One dry-run send through the real comply step and send_email, as the opportunity host does it. */
@@ -502,8 +566,22 @@ describe("outbound end to end on fakes: URL → map → plan → approve → enr
               registered: true,
               harvested: false,
             },
-            kind: "role_address",
+            kind: p.input.touch.contact_kind ?? "role_address",
             email_verified: contact?.verify_result ?? null,
+            // As the opportunity host sets it (opportunity-host.ts): a named contact's provenance.
+            named:
+              p.input.touch.contact_kind === "named_person" && contact
+                ? {
+                    source_id: contact.source_id,
+                    tool_id: contact.tool_id ?? "",
+                    fetched_at: contact.fetched_at,
+                    lia_ref: p.input.touch.lia_ref ?? "",
+                    notice_status: null,
+                    provider: contact.provider ?? null,
+                    confidence: contact.confidence,
+                    provider_verified: contact.provider_verified ?? null,
+                  }
+                : null,
             // D10, as the opportunity host reads them from storage.
             controlled_domains: await controlledDomains(storage, id),
             published_by_business:
@@ -587,6 +665,22 @@ describe("outbound end to end on fakes: URL → map → plan → approve → enr
     expect(email.sent[0]?.body).not.toMatch(/unsubscribe|reply stop/i);
   });
 
+  it("5d. send (dry run): Bayshore's owner (US named contact on its own domain) passes us@4 under D12", async () => {
+    const bay = results.bayshore as string;
+    const { p, c, s, email } = await sendDry(bay, results.usOpp as string);
+    expect(p.input.recipient).toBe(MARIA);
+    expect(p.input.touch).toMatchObject({
+      market: "US",
+      compliance_pack: "us@4",
+      contact_kind: "named_person",
+      address_basis: "business_controlled_domain",
+      domain_provenance: { domain: BAYSHORE_DOMAIN, source: "treg_local_business", field: "email" },
+    });
+    expect(c).toMatchObject({ status: "done", output: { allow: true, pack: "us@4" } });
+    expect(s).toMatchObject({ status: "done", output: { sent: false, dry_run: true } });
+    expect(email.sent.map((m) => [m.to, m.dryRun])).toEqual([[MARIA, true]]);
+  });
+
   it("5c. Dave's Drains (UK, free-mail, unmatched): never approved, so never touched", async () => {
     const dave = results.dave as string;
     expect(await storage.campaignAllocations.forBusiness(dave)).toEqual([]);
@@ -655,7 +749,7 @@ describe("outbound end to end on fakes: URL → map → plan → approve → enr
     expect(crm.last_touch_at).toBe(NOW.toISOString());
     expect(crm.value.real_gbp).toBe(0);
 
-    // The US mission: Joe's, one dry-run email at its published address.
+    // The US mission: Joe's (its published address) and Bayshore (its owner, bias #50): two dry-run emails.
     const us = await missionFor(storage, results.usOpp as string);
     expect(us?.market).toBe("US");
     expect(
@@ -664,13 +758,14 @@ describe("outbound end to end on fakes: URL → map → plan → approve → enr
           .filter((f) => ["approved", "contact_found", "valid", "sent"].includes(f.step))
           .map((f) => [f.step, f.count]),
       ),
-    ).toEqual({ approved: 1, contact_found: 1, valid: 1, sent: 1 });
+    ).toEqual({ approved: 2, contact_found: 2, valid: 2, sent: 2 });
 
-    // Tracks: no REAL send yet (a dry run isn't a send), so no reply rate and no margin. Allocated 4
-    // (Alpha, Beta, Gamma, Joe's); sendable 3 (Alpha, Gamma's letter and Joe's reached enriched).
+    // Tracks: no REAL send yet (a dry run isn't a send), so no reply rate and no margin. Allocated 5
+    // (Alpha, Beta, Gamma, Joe's, Bayshore); sendable 4 (Alpha, Gamma's letter, Joe's and Bayshore
+    // reached enriched).
     const t = await tracks(storage);
     const local = t.tracks.find((x) => x.origin === "local");
-    expect(local).toMatchObject({ allocated: 4, sendable: 3, sends: 0, reply_rate: null });
+    expect(local).toMatchObject({ allocated: 5, sendable: 4, sends: 0, reply_rate: null });
     expect(t.split_mode).toBe("configured");
   });
 

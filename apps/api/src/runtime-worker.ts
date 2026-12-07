@@ -65,6 +65,7 @@ import {
   sqlRunStore,
 } from "@ae/storage";
 import { CompaniesHouseClient, defaultContext, HttpChangeStream } from "@ae/verification";
+import { outboundClients } from "./outbound-clients.ts";
 
 /**
  * The v2 runtime on Cloudflare (decision D3): Cron → Queue → consumer, a dead-letter queue, Workflows,
@@ -130,6 +131,8 @@ async function runtimeFor(env: Env): Promise<JobRuntime> {
           timeoutMs: loadSmartleadConfig().timeout_ms,
         })
       : null;
+  // Outbound Phase 8 step 0: real treg, NeverBounce, Gemini and page fetcher (outbound-clients.ts).
+  const clients = outboundClients(ring);
   const service = new AgentService({
     storage,
     // v4 Phase 4: the one suppression function; reply opt-outs pull a queued Smartlead lead at once.
@@ -164,6 +167,8 @@ async function runtimeFor(env: Env): Promise<JobRuntime> {
     // Integrations (I1): the real MCP transport. A tool still only goes to the network when it's
     // pinned, its source is connected, its key is set and the kill switch allows spending.
     mcp: new HttpMcpToolClient(),
+    // Outbound Phase 8 step 0: the real treg and NeverBounce clients, behind the same registry gates.
+    rest: clients.rest,
     // v4 Phase 3: non-urgent model work goes through the Batch API, only when the model is live.
     ...(modelKey ? { batch: new AnthropicBatchModel(models.roles, { apiKey: modelKey }) } : {}),
     // Task graph layer (G2): off unless the GRAPH_ENGINE_ENABLED var is "1".
@@ -188,6 +193,9 @@ async function runtimeFor(env: Env): Promise<JobRuntime> {
     refresh: async (id) =>
       client ? liveRefresh(storage, defaultContext(), client, ch, id) : false,
     workflowPort: cloudflareWorkflowPort(env),
+    // Outbound Phase 8 step 0: research only runs once the kill switches allow it (jobs.ts origins).
+    gemini: clients.gemini,
+    web: clients.web,
   };
 }
 

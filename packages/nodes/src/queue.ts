@@ -243,6 +243,7 @@ export async function runQueuedLead(
     ...(o.cfg ? { cfg: o.cfg } : {}),
     letters_allowed: letters,
     has_postal_address: postal,
+    ...(campaign?.title_targets ? { title_targets: campaign.title_targets } : {}),
   });
   if (found.status !== "done") return hold(`contacts:${why(found)}`);
   if (found.output.route === "sme_letter" && campaign) {

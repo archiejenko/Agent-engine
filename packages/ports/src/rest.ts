@@ -240,6 +240,8 @@ export class FakeRestToolClient implements RestToolClient {
       "X-Treg-Route-Max-Cost",
       "Idempotency-Key",
       "X-Treg-Route-Domain-Match",
+      "X-Treg-Route-Strict-Filters",
+      "X-Treg-Route-Waterfall",
       "X-Treg-Meta",
     ],
   ) {}

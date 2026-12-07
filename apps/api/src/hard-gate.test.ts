@@ -142,8 +142,10 @@ describe("the hard gate: an unapproved business is touched by nothing", () => {
     const { storage, service, company, touched } = await unapprovedWorld();
     const gated = service.tools.list().filter((t) => t.requires_allocation);
     // Every per-business action we have a tool for today: contacts, verify, send and letter.
+    // (people_search: the US name lookup, bias #50 fix, 2026-12-07.)
     expect(gated.map((t) => [t.name, t.requires_allocation]).sort()).toEqual([
       ["people_email_find", "contacts_find"],
+      ["people_search", "contacts_find"],
       ["prepare_letter", "letter"],
       ["send_email", "send"],
       ["verify_email", "verify_email"],
@@ -167,7 +169,13 @@ describe("the hard gate: an unapproved business is touched by nothing", () => {
         const err = await service.tools
           .call(
             t.name,
-            { entity_id: company, email: "info@company.example", domain: "company.example" },
+            {
+              entity_id: company,
+              email: "info@company.example",
+              domain: "company.example",
+              company_domain: "company.example",
+              title: "Owner",
+            },
             {
               task,
               role: t.allowed_roles[0] as never,

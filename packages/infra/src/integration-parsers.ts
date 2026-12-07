@@ -259,6 +259,69 @@ export function parseTregPeopleEmail(raw: unknown): FoundEmail {
   };
 }
 
+export interface FoundPerson {
+  /** The listed person's name, as the directory gives it. */
+  full_name: string;
+  /** The listed job title, or null. */
+  title: string | null;
+  /** The employer domain the row names (lower-case), or null when the row names none. */
+  company_domain: string | null;
+}
+export interface PeopleSearch {
+  people: FoundPerson[];
+  /** The serving provider (provenance only). */
+  provider: string | null;
+}
+
+const domainPart = (v: unknown): string | null => {
+  if (typeof v !== "string" || !v.trim()) return null;
+  const d = v
+    .trim()
+    .toLowerCase()
+    .replace(/^https?:\/\//, "")
+    .replace(/^www\./, "")
+    .split(/[/?#]/)[0];
+  return d && /^[a-z0-9.-]{1,253}$/.test(d) ? d : null;
+};
+const text = (v: unknown, max: number): string | null =>
+  typeof v === "string" && v.trim() ? v.trim().replace(/\s+/g, " ").slice(0, max) : null;
+
+/**
+ * treg's routed people search (bias #50, decision 2026-12-07): `{output: {people: [...]}, raw, _treg}`.
+ * The rows are directory listings, so only a NAME, a title and the row's employer domain are kept: the
+ * name is then looked up with people_email_find (which returns treg's confidence and verified flag) and
+ * the address must pass D12. Dropped: every listed email, phone, LinkedIn URL, location and `raw`. A
+ * listed email is never used: it is unconfirmed (treg skill.md, read 2026-12-07). A miss is people == [].
+ */
+export function parseTregPeopleSearch(raw: unknown): PeopleSearch {
+  const P = "treg_people_search";
+  const o = obj(P, raw);
+  const out = obj(P, o.output);
+  if (!Array.isArray(out.people)) throw new ResponseFormatError(P, "output.people isn't a list");
+  const meta = o._treg && typeof o._treg === "object" ? (o._treg as Record<string, unknown>) : {};
+  const people: FoundPerson[] = [];
+  for (const r of out.people.slice(0, 25)) {
+    if (!r || typeof r !== "object") continue;
+    const row = r as Record<string, unknown>;
+    const joined = [text(row.first_name, 60), text(row.last_name, 60)].filter(Boolean).join(" ");
+    const full_name = text(row.full_name, 120) ?? text(row.name, 120) ?? (joined || null);
+    // A name must be at least two words: a first name alone can't be looked up.
+    if (!full_name || full_name.split(" ").length < 2) continue;
+    const company =
+      row.company && typeof row.company === "object"
+        ? (row.company as Record<string, unknown>)
+        : {};
+    people.push({
+      full_name,
+      title: text(row.title, 120) ?? text(row.job_title, 120),
+      company_domain:
+        domainPart(row.company_domain) ?? domainPart(company.domain) ?? domainPart(row.domain),
+    });
+  }
+  const provider = meta.served_by ?? null;
+  return { people, provider: typeof provider === "string" ? provider.slice(0, 60) : null };
+}
+
 export const NEVERBOUNCE_RESULT = [
   "valid",
   "invalid",
@@ -293,6 +356,7 @@ export type ResponseParser =
   | "treg_scrape_job"
   | "treg_signed_url"
   | "treg_people_email"
+  | "treg_people_search"
   | "neverbounce_check";
 
 export function parseResponse(parser: ResponseParser, raw: unknown): unknown {
@@ -311,6 +375,8 @@ export function parseResponse(parser: ResponseParser, raw: unknown): unknown {
       return parseTregSignedUrl(raw);
     case "treg_people_email":
       return parseTregPeopleEmail(raw);
+    case "treg_people_search":
+      return parseTregPeopleSearch(raw);
     case "neverbounce_check":
       return parseNeverBounceCheck(raw);
   }

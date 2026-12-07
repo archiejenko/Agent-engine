@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { AgentService, fakeModel, handleJob, loadPlaybooks, scheduledJobs } from "@ae/agent-runner";
 import { loadDecisionsConfig, loadInfraConfig } from "@ae/config";
-import { expireDecisions } from "@ae/infra";
+import { expireDecisions, setKillSwitch } from "@ae/infra";
 import { fakeGeminiHandlers } from "@ae/nodes";
 import { FakeModel, FakeWebFetcher } from "@ae/ports";
 import type { Storage } from "@ae/storage";
@@ -41,6 +41,9 @@ const HTML = `<html><body><h1>We build websites for local trades</h1><p>Plumbers
 
 async function setup(o: { gemini?: boolean } = {}) {
   const storage: Storage = await openSqliteStorage(":memory:");
+  // Phase 8 step 0 (2026-12-07): Gemini research now sits behind the kill switches, like mapping and
+  // enrichment. These tests are about the research flow, so spending is allowed (on fakes).
+  await setKillSwitch(storage, "global", false, "test: research on a fake Gemini");
   const service = new AgentService({
     storage,
     playbooks: await loadPlaybooks(join(import.meta.dirname, "../../../playbooks")),

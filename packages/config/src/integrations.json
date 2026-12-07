@@ -373,6 +373,58 @@
           "_cost_note": "$0.00095-$0.2178 per hit across 34 providers, misses free (catalog, read 2026-12-05). Cap £0.04 (≈$0.05) per call, sent as X-Treg-Route-Max-Cost: treg refuses (402, nothing charged) a provider above it.",
           "_args_note": "Domain + full name only (no LinkedIn, no free-mail domains). Domain match strict: an off-domain hit is never accepted (uk_named_email_corporate needs the business's own domain). The parser keeps the email, the serving provider and the domain match; the provider's raw answer is dropped.",
           "schema_sha256": null
+        },
+        {
+          "remote_tool": "treg.people.search",
+          "name": "people_search",
+          "description": "Find who holds a job title (for example Owner) at a US business's own website domain, to get a name for people_email_find. Only the name and title are kept; any listed email is ignored.",
+          "allowed_lanes": ["paid_own_use", "licensed"],
+          "allowed_roles": ["researcher"],
+          "external": false,
+          "spends": true,
+          "rate_limit_per_min": 30,
+          "cost_gbp_per_call": 0.008,
+          "max_cost_gbp": 0.04,
+          "provider_cap": "header",
+          "requires_allocation": "contacts_find",
+          "http": {
+            "method": "POST",
+            "args_in": "body"
+          },
+          "fixed_args": {
+            "limit": 3,
+            "country": "US"
+          },
+          "fixed_headers": {
+            "X-Treg-Route-Strict-Filters": "1",
+            "X-Treg-Route-Waterfall": "0"
+          },
+          "args": {
+            "company_domain": {
+              "type": "string",
+              "required": true,
+              "max_length": 253,
+              "refuse_patterns": [
+                "linkedin\\.",
+                "facebook\\.",
+                "gmail\\.",
+                "outlook\\.",
+                "hotmail\\.",
+                "yahoo\\.",
+                "icloud\\.",
+                "aol\\."
+              ]
+            },
+            "title": {
+              "type": "string",
+              "required": true,
+              "max_length": 80
+            }
+          },
+          "response": "treg_people_search",
+          "_cost_note": "$0-$0.1 per hit across 27 providers; 3 of 27 bill a miss (catalog, read 2026-12-07). Cap £0.04 per call (the same max_cost_gbp as people_email_find, Archie 2026-12-07), sent as X-Treg-Route-Max-Cost. limit 3 (most providers bill per row) and Waterfall 0 (one provider per call, so a miss is billed at most once).",
+          "_args_note": "Known bias #50 fix (decision 2026-12-07): US businesses only, company domain + one title from the campaign's title_targets (primary, then backup). Strict filters: rows naming another company leave the answer. The parser keeps name, title and the row's employer domain; listed emails, phones and LinkedIn URLs are dropped. No q, full_name, location or keywords: this is never a search for a person.",
+          "schema_sha256": null
         }
       ]
     },

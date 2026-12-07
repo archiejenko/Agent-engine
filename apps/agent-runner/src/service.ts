@@ -102,6 +102,7 @@ import {
   FakeInbox,
   FakeMcpToolClient,
   FakeModel,
+  FakeRestToolClient,
   FakeWebFetcher,
   type Inbox,
   InMemoryQueue,
@@ -109,6 +110,7 @@ import {
   type ModelClient,
   type ModelRequest,
   type QueueBus,
+  type RestToolClient,
   type WebFetcher,
 } from "@ae/ports";
 import {
@@ -200,6 +202,12 @@ export interface ServiceDeps {
    */
   mcp?: McpToolClient;
   /**
+   * Outbound Phase 8 step 0: the REST transport behind treg and NeverBounce (a RoutingRestClient over the
+   * real clients on Cloudflare). Absent: those tools can't run live. Calls still go through the registry
+   * (allocation gate, caps, kill switches, effect records).
+   */
+  rest?: RestToolClient;
+  /**
    * v4 Phase 3: the Batch API (non-urgent model work). The real adapter on Cloudflare when the model is
    * live; otherwise a fake over this service's model, so batched work runs end to end locally.
    */
@@ -252,6 +260,7 @@ export function assertSandboxPorts(d: ServiceDeps): void {
   live("web fetcher", d.fetcher === undefined || d.fetcher instanceof FakeWebFetcher);
   live("budget port", d.budget === undefined);
   live("MCP client", d.mcp === undefined || d.mcp instanceof FakeMcpToolClient);
+  live("REST client", d.rest === undefined || d.rest instanceof FakeRestToolClient);
   live("batch model", d.batch === undefined || d.batch instanceof FakeBatchModel);
 }
 
@@ -363,6 +372,8 @@ export class AgentService {
     registerIntegrationTools(this.tools, {
       storage: d.storage,
       mcp: d.mcp ?? new FakeMcpToolClient(),
+      // Phase 8 step 0: the real treg and NeverBounce clients on Cloudflare; none locally.
+      ...(d.rest ? { rest: d.rest } : {}),
       sources: new SourceRegistry({ storage: d.storage, fetchers: {}, synthetic: this.synthetic }),
       synthetic: this.synthetic,
       ...(d.now ? { now: () => (d.now as () => Date)().getTime() } : {}),
