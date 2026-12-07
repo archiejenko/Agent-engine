@@ -360,11 +360,17 @@ const SIZE_KEY = (band: string | null) => {
   return "default";
 };
 
-/** The job titles to look for at a business of this size band (primary, then backup), from config. */
+/**
+ * The job titles to look for (primary, then backup), from config: the market's own pair when it has one
+ * (US: Owner, then President), else the size band's.
+ */
 export function titleTargetsFor(
   sizeBand: string | null,
   cfg: OriginsConfig = loadOriginsConfig(),
+  market?: "UK" | "US",
 ): { primary: string; backup: string } {
+  const byMarket = market ? cfg.campaign.title_targets_by_market?.[market] : undefined;
+  if (byMarket) return byMarket;
   return (cfg.campaign.title_targets[SIZE_KEY(sizeBand)] ?? cfg.campaign.title_targets.default) as {
     primary: string;
     backup: string;
@@ -383,7 +389,7 @@ export function compileIcpCampaign(
   icp: { segment_id: string; offer_research_id: string; draft: IcpDraft },
   cfg: OriginsConfig = loadOriginsConfig(),
 ): IcpCampaignDraft {
-  const titles = titleTargetsFor(icp.draft.size_band, cfg);
+  const titles = titleTargetsFor(icp.draft.size_band, cfg, icp.draft.market === "US" ? "US" : "UK");
   return {
     origin: "icp",
     segment_id: icp.segment_id,

@@ -105,7 +105,8 @@ describe("Market Map API", () => {
     };
     expect(body.cells).toHaveLength(240);
     expect(body.mapped_cells).toBe(1);
-    expect(body.budget).toMatchObject({ budget_gbp: 50, left_gbp: 50 });
+    // Archie, 2026-12-07: the Phase 8 run is 33 cells × £1.50 = £49.50 (was £50).
+    expect(body.budget).toMatchObject({ budget_gbp: 49.5, left_gbp: 49.5 });
     expect(body.assumed).toBe(true);
     const bolton = body.cells.find((c) => c.cell_id === BOLTON);
     expect(bolton?.treg_rows).toBeGreaterThan(0);

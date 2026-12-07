@@ -1,7 +1,8 @@
 import { join } from "node:path";
 import { AgentService, fakeModel, handleJob, loadPlaybooks, scheduledJobs } from "@ae/agent-runner";
-import { setKillSwitch } from "@ae/infra";
+import { endPhase, setKillSwitch } from "@ae/infra";
 import { openSqliteStorage } from "@ae/storage/sqlite";
+import { SourceRegistry } from "@ae/verification";
 import { describe, expect, it } from "vitest";
 
 /**
@@ -48,5 +49,58 @@ describe("map_cells job", () => {
     expect(r.skipped).toMatch(/isn't connected/);
     expect(await storage.cellRuns.budgetUsed()).toEqual({ spent: 0, in_flight: 0 });
     expect(await storage.costEvents.range({ from: "2000-01-01", to: "2100-01-01" })).toEqual([]);
+  });
+
+  it("fails: Phase 8 preflight — switches off and source connected, but key unsaved and tools unpinned: nothing is spent", async () => {
+    const { storage, rt } = await setup();
+    await setKillSwitch(storage, "global", false, "test");
+    const sources = new SourceRegistry({ storage, fetchers: {} });
+    await sources.sync();
+    await sources.connect("treg_local_business", "phase 8 test");
+    const r = (await handleJob(rt, { kind: "map_cells" })) as { skipped: string };
+    expect(r.skipped).toMatch(/^preflight: /);
+    expect(r.skipped).toMatch(/TREG_API_TOKEN saved/);
+    expect(r.skipped).toMatch(/not pinned: maps_scrape_validate/);
+    expect(r.skipped).toMatch(/sme_outreach own switch ON/);
+    expect(await storage.cellRuns.budgetUsed()).toEqual({ spent: 0, in_flight: 0 });
+    expect(await storage.costEvents.range({ from: "2000-01-01", to: "2100-01-01" })).toEqual([]);
+    // The temporary-tier card is open for Archie (it changes nothing until he decides), once.
+    const open = (await storage.decisions.list({ status: "open", limit: 100 })).filter(
+      (d) => d.type === "spend_tier",
+    );
+    expect(open.map((d) => d.source_ref)).toEqual(["spend_tier:market_map:S2"]);
+    await handleJob(rt, { kind: "map_cells" });
+    expect(
+      (await storage.decisions.list({ status: "open", limit: 100 })).filter(
+        (d) => d.type === "spend_tier",
+      ),
+    ).toHaveLength(1);
+  });
+
+  it("passes: the temporary-tier card opens on the first tick even with the kill switch on, and changes nothing", async () => {
+    const { storage, rt } = await setup();
+    const r = (await handleJob(rt, { kind: "map_cells" })) as { skipped: string };
+    expect(r.skipped).toMatch(/kill switch/);
+    const open = (await storage.decisions.list({ status: "open", limit: 100 })).filter(
+      (d) => d.type === "spend_tier",
+    );
+    expect(open.map((d) => [d.source_ref, d.safe_default])).toEqual([
+      ["spend_tier:market_map:S2", "keep"],
+    ]);
+    expect(await storage.controls.get("spend_tier:market_map")).toBeNull();
+  });
+
+  it("passes: once Phase 8's end is recorded, the preflight no longer gates the job and no tier card opens", async () => {
+    const { storage, rt } = await setup();
+    await endPhase(storage, "outbound_8", "test", "2026-12-05T09:00:00Z");
+    await setKillSwitch(storage, "global", false, "test");
+    const r = (await handleJob(rt, { kind: "map_cells" })) as { skipped: string };
+    // Back to the pre-Phase-8 gates (here: the source isn't connected).
+    expect(r.skipped).toMatch(/isn't connected/);
+    expect(
+      (await storage.decisions.list({ status: "open", limit: 100 })).filter(
+        (d) => d.type === "spend_tier",
+      ),
+    ).toEqual([]);
   });
 });

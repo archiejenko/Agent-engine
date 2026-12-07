@@ -25,6 +25,8 @@ import { openSqliteStorage } from "@ae/storage/sqlite";
 import { defaultContext, SourceRegistry } from "@ae/verification";
 import { beforeEach, describe, expect, it } from "vitest";
 import { contactsFindNode, precheckContact, verifyEmailNode } from "../contacts.ts";
+import { titleTargetsFor } from "../origins.ts";
+import { US_CONTACT_CAP, usContactCost } from "../phase8.ts";
 import { leadTask } from "../queue.ts";
 import { seedTestOpportunity } from "../testing.ts";
 import type { ToolsEnv } from "../types.ts";
@@ -47,7 +49,7 @@ const infra = loadInfraConfig();
 const US = "us-fl:bayshore-roofing";
 const DOMAIN = "bayshoreroofing.com";
 const NOW = new Date("2026-12-07T10:00:00Z");
-const TITLES = { primary: "Owner", backup: "Managing Director" };
+const TITLES = { primary: "Owner", backup: "President" };
 
 let storage: Storage;
 let integrations: IntegrationsConfig;
@@ -244,9 +246,7 @@ describe("bias #50: US named lookup on the business's own domain", () => {
     const rest = fakeRest({
       byTitle: {
         Owner: [],
-        "Managing Director": [
-          { full_name: "Sam Hill", title: "Managing Director", company_domain: DOMAIN },
-        ],
+        President: [{ full_name: "Sam Hill", title: "President", company_domain: DOMAIN }],
       },
     });
     const r = await contactsFindNode(ids(), await envFor(await registry(rest), US), {
@@ -254,20 +254,44 @@ describe("bias #50: US named lookup on the business's own domain", () => {
     });
     expect(r.status === "done" && r.output).toMatchObject({
       searches: 2,
-      found_title: "Managing Director",
+      found_title: "President",
       named_found: 1,
     });
-    expect(searches(rest).map((c) => c.body?.title)).toEqual(["Owner", "Managing Director"]);
+    expect(searches(rest).map((c) => c.body?.title)).toEqual(["Owner", "President"]);
     // A primary hit never pays for the backup (first test: one search).
   });
 
-  it("passes: no campaign titles → the config default for the size band (Owner, then Managing Director)", async () => {
+  it("passes: no campaign titles → the US config pair (Owner, then President), whatever the size band", async () => {
     await seedUs();
     const rest = fakeRest({ byTitle: {} });
     const r = await contactsFindNode(ids(), await envFor(await registry(rest), US));
     expect(r.status === "done" && r.output).toMatchObject({ searches: 2, named_found: 0 });
-    expect(searches(rest).map((c) => c.body?.title)).toEqual(["Owner", "Managing Director"]);
+    expect(searches(rest).map((c) => c.body?.title)).toEqual(["Owner", "President"]);
     expect(finds(rest)).toHaveLength(0);
+  });
+
+  it("fails: Managing Director is never searched for in the US; the UK size-band pairs are unchanged (Archie, 2026-12-07)", async () => {
+    for (const band of [null, "micro", "small", "medium"])
+      expect(titleTargetsFor(band, undefined, "US")).toEqual({
+        primary: "Owner",
+        backup: "President",
+      });
+    expect(titleTargetsFor(null, undefined, "UK")).toEqual({
+      primary: "Owner",
+      backup: "Managing Director",
+    });
+    expect(titleTargetsFor("small", undefined, "UK").primary).toBe("Managing Director");
+    await seedUs({ id: "us-fl:bayshore-small" });
+    const b = await storage.vault.businesses.get("us-fl:bayshore-small");
+    await storage.vault.businesses.putMany([
+      { ...(b as object), size_band: "small (10-49)" } as never,
+    ]);
+    const rest = fakeRest({ byTitle: {} });
+    await contactsFindNode(
+      ids("us-fl:bayshore-small"),
+      await envFor(await registry(rest), "us-fl:bayshore-small"),
+    );
+    expect(searches(rest).map((c) => c.body?.title)).toEqual(["Owner", "President"]);
   });
 
   it("fails: a pattern-guessed address (provider not verified) is stored but never sendable", async () => {
@@ -300,7 +324,7 @@ describe("bias #50: US named lookup on the business's own domain", () => {
     const rest = fakeRest({
       byTitle: {
         Owner: [{ full_name: "Pat Other", title: "Owner", company_domain: "otherroofing.com" }],
-        "Managing Director": [],
+        President: [],
       },
     });
     const r = await contactsFindNode(ids(), await envFor(await registry(rest), US), {
@@ -415,6 +439,74 @@ describe("bias #50: US named lookup on the business's own domain", () => {
     await contactsFindNode(ids(id2), env, { title_targets: TITLES });
     expect(searches(rest2)).toHaveLength(1);
     expect(finds(rest2)).toHaveLength(1);
+  });
+
+  it("Gate A figure: the actual average cost per US business comes from the cost ledger, within 3 calls / £0.12", async () => {
+    await seedUs();
+    const id2 = await seedUs({ id: "us-fl:bayshore-two", domain: "bayshore-two.com" });
+    // Business 1: both titles miss (2 searches). Business 2: the owner is found (1 search + 1 find).
+    const miss = fakeRest({ byTitle: {} });
+    await contactsFindNode(ids(), await envFor(await registry(miss), US), {
+      title_targets: TITLES,
+    });
+    const hit = fakeRest({
+      byTitle: { Owner: [{ full_name: "Ana Ruiz", title: "Owner", company_domain: null }] },
+    });
+    await contactsFindNode(ids(id2), await envFor(await registry(hit), id2), {
+      title_targets: TITLES,
+    });
+    const window = { from: "2000-01-01", to: "2100-01-01" };
+    const live = (await storage.costEvents.range(window)).filter(
+      (e) => e.node_id === "contacts_find" && !e.dry_run,
+    );
+    const total = live.reduce((t, e) => t + e.amount_gbp, 0);
+    const c = await usContactCost(storage, window);
+    expect(c).toMatchObject({ businesses: 2, calls: 4, max_calls_per_business: 2, over_cap: [] });
+    expect(total).toBeGreaterThan(0);
+    expect(c.cost_gbp).toBeCloseTo(total, 10);
+    expect(c.avg_gbp_per_business).toBeCloseTo(total / 2, 10);
+    expect(c.max_gbp_per_business).toBeLessThanOrEqual(US_CONTACT_CAP.gbp);
+  });
+
+  it("fails: dry-run, synthetic, UK and other nodes' costs never count; a business over the cap is named", async () => {
+    const row = (o: Record<string, unknown>) => ({
+      event_id: crypto.randomUUID(),
+      at: "2026-12-07T10:00:00.000Z",
+      run_id: null,
+      graph_id: null,
+      graph_version: null,
+      node_id: "contacts_find",
+      task_id: "t",
+      opportunity_id: null,
+      revenue_path: null,
+      shape_fingerprint: null,
+      mode: "live" as const,
+      category: "tool" as const,
+      unit: "call:people_search",
+      quantity: 1,
+      unit_price_gbp: 0.04,
+      amount_gbp: 0.04,
+      price_table_version: "test",
+      synthetic: false,
+      dry_run: false,
+      business_id: "us-fl:a",
+      ...o,
+    });
+    await storage.costEvents.add(row({ dry_run: true, amount_gbp: 0 }));
+    await storage.costEvents.add(row({ synthetic: true }));
+    await storage.costEvents.add(row({ business_id: "gb-ch:12345678" }));
+    await storage.costEvents.add(row({ node_id: "verify_email" }));
+    await storage.costEvents.add(row({ mode: "sandbox" }));
+    const window = { from: "2000-01-01", to: "2100-01-01" };
+    expect(await usContactCost(storage, window)).toMatchObject({
+      businesses: 0,
+      calls: 0,
+      avg_gbp_per_business: null,
+    });
+    for (let i = 0; i < 4; i++) await storage.costEvents.add(row({}));
+    const c = await usContactCost(storage, window);
+    expect(c).toMatchObject({ businesses: 1, calls: 4, over_cap: ["us-fl:a"] });
+    expect(c.avg_gbp_per_business).toBeCloseTo(0.16, 10);
   });
 
   it("fails: without an allocation nothing is searched (the hard gate)", async () => {

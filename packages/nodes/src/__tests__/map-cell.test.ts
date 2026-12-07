@@ -276,7 +276,11 @@ describe("mapping budget and provider cap (Archie: £50, £1.50 a cell)", () => 
       max_cost_gbp: 1.5,
       synthetic: false,
     });
-    await storage.cellRuns.update("seed", BOLTON, { status: "done", cost_gbp: 48.5 });
+    // Exactly one cell's cap left, whatever the configured budget (£49.50 since Archie's Phase 8 approval).
+    await storage.cellRuns.update("seed", BOLTON, {
+      status: "done",
+      cost_gbp: cfg.budget_gbp - cfg.per_cell_max_cost_gbp,
+    });
     const tools = await registry(fakeRest());
     const task = await mapCellTask(storage, BOLTON, cfg, now, false);
     expect((await mapCellNode({ cell_id: BOLTON }, envFor(tools, task))).status).toBe("done");

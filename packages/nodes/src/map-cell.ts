@@ -117,6 +117,13 @@ export async function mapCellNode(
   );
   const category = categories.categories.find((c) => c.category === cell.maps_category);
   if (!region || !category) return failed("bad_input", `${input.cell_id} isn't in the config`);
+  // Phase 8 precondition (Archie, 2026-12-07): a UK cell maps only once we hold Companies House
+  // companies for its borough; until then its businesses couldn't be anchored to a company.
+  if (cell.market === "UK" && !((await s.cells.ukCompaniesByLad()).get(cell.region_code) ?? 0))
+    return failed(
+      "bad_input",
+      `${WAITING_CH_DATA}: no Companies House companies held for ${cell.region_name}`,
+    );
   const runId = env.task.task_id;
   const ctx = {
     task: env.task,
@@ -537,10 +544,15 @@ export async function mapCellTask(
  * (a job still running first, then never-mapped cells with the most registered businesses, then the
  * stalest), and stops at the mapping budget.
  */
+/** The card's words for a UK cell held back until its borough has Companies House data. */
+export const WAITING_CH_DATA = "waiting for CH data";
+
 export async function runMarketMap(
   d: MarketMapDeps,
   o: {
     maxCells?: number;
+    /** Map only these cells (Phase 8: the 33 approved standing cells). */
+    only?: string[];
     /**
      * Outbound Phase 4 (PLAN-outbound.md §4.4): the local scrape list (localScrapeList). A listed
      * cell's boost ranks it first; `due_now` maps it even if it isn't stale yet.
@@ -550,6 +562,8 @@ export async function runMarketMap(
 ): Promise<{
   mapped: string[];
   waiting: string[];
+  /** UK cells due but held: no Companies House companies for the borough yet. */
+  waiting_ch_data: string[];
   failed: { cell_id: string; failure: string }[];
   stopped: string | null;
 }> {
@@ -567,7 +581,13 @@ export async function runMarketMap(
   }
   const listed = new Map((o.scrape ?? []).map((e) => [e.cell_id, e]));
   const boost = (id: string) => listed.get(id)?.boost ?? 0;
+  const only = o.only ? new Set(o.only) : null;
+  const chByLad = await d.storage.cells.ukCompaniesByLad();
+  const heldUk = (c: { market: string; region_code: string }) =>
+    c.market === "UK" && !(chByLad.get(c.region_code) ?? 0);
+  const waitingCh: string[] = [];
   const due = cells
+    .filter((c) => !only || only.has(c.cell_id))
     .filter(
       (c) =>
         inFlight.has(c.cell_id) ||
@@ -584,10 +604,17 @@ export async function runMarketMap(
         (a.mapped_at ?? "").localeCompare(b.mapped_at ?? "") ||
         a.cell_id.localeCompare(b.cell_id),
     )
+    // Held UK cells are skipped before the slots are filled, so US cells can run first.
+    .filter((c) => {
+      if (!heldUk(c)) return true;
+      waitingCh.push(c.cell_id);
+      return false;
+    })
     .slice(0, o.maxCells ?? 5);
   const out = {
     mapped: [] as string[],
     waiting: [] as string[],
+    waiting_ch_data: waitingCh,
     failed: [] as { cell_id: string; failure: string }[],
     stopped: null as string | null,
   };

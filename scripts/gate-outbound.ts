@@ -889,7 +889,8 @@ const GATES: Record<string, { files: string[]; checks: Check[]; notes: string[] 
         tests: [
           "passes: primary title → name → verified address ≥ 0.9 → NeverBounce valid → sendable under us@4",
           "passes: the backup title is searched only when the primary finds nobody",
-          "passes: no campaign titles → the config default for the size band (Owner, then Managing Director)",
+          // Renamed by Archie's US titles change (2026-12-07): Owner, then President, for every US size band.
+          "passes: no campaign titles → the US config pair (Owner, then President), whatever the size band",
         ],
       },
       {
@@ -955,6 +956,99 @@ const GATES: Record<string, { files: string[]; checks: Check[]; notes: string[] 
       "No spend and no live call: fakes and a fetch spy only. No migration (PlanCampaign.title_targets is optional JSON inside the plan card).",
       "New tool people_search (treg.people.search) is unpinned in config, as every treg tool is until Archie's pinning run: dry runs only until then.",
       "Gemini research (origins job) now sits behind the kill switches (global, icp_research, list_build), like mapping and enrichment.",
+    ],
+  },
+  // Phase 8 preflight, approved with changes (Archie, 2026-12-07): A. 33 cells, £49.50, UK cells wait for
+  // Companies House data; B. market_map S2 for Phase 8 only; C. US titles Owner/President; the US cost
+  // figure for Gate A. No spend: fakes, the browser at 390 px, and recorded cost events only.
+  "8-preflight": {
+    files: [
+      "packages/nodes/src/__tests__/phase8-preflight.test.ts",
+      "packages/nodes/src/__tests__/us-people-search.test.ts",
+      "apps/api/src/map-cells-job.test.ts",
+      "apps/api/src/map-preflight-route.test.ts",
+      "apps/api/src/phase8-step0.test.ts",
+      "packages/nodes/src/__tests__/map-cell.test.ts",
+      "packages/nodes/src/__tests__/outbound-e2e.test.ts",
+      "tests/outbound-preflight-ui.test.ts",
+      "tests/architecture.test.ts",
+    ],
+    checks: [
+      {
+        criterion:
+          "A. The approved run: the 33 standing cells in priority order (UK: 7 trades × Manchester, Stockport, Bolton; US: 6 trades × Hillsborough, Pinellas) and the £49.50 mapping budget",
+        tests: [
+          "passes: the standing list is the 33 approved cells in priority order, each a configured cell",
+          "passes: with the setup list done, every required check passes",
+        ],
+      },
+      {
+        criterion:
+          "A. Preflight: mapping spends nothing unless every required check passes (key saved, source connected, Maps tools pinned, global and market_map switches off, sending playbooks' switches on, budget and cell count as approved)",
+        tests: [
+          "fails: each missing setup item blocks the preflight on its own",
+          "fails: the Maps source not connected blocks the preflight",
+          "fails: Phase 8 preflight — switches off and source connected, but key unsaved and tools unpinned: nothing is spent",
+          "passes: a fresh deployment shows the 33 cells, UK ones waiting for CH data, and fails closed",
+        ],
+      },
+      {
+        criterion:
+          "A. UK cells don't run until we hold Companies House companies for their borough (count > 0) and show 'waiting for CH data'; US cells may run first",
+        tests: [
+          "passes: with no CH companies, every UK cell shows 'waiting for CH data' and US cells are ready",
+          "passes: a borough with at least one CH company makes its UK cells ready; others keep waiting",
+          "fails: runMarketMap skips held UK cells before filling its slots, so US cells run first",
+          "fails: map_cell itself refuses a UK cell with no CH companies (defence in depth), spending nothing",
+          "passes: with CH data for Manchester, its standing cells join the queue; other boroughs keep waiting",
+        ],
+      },
+      {
+        criterion:
+          "B. market_map's daily cap goes to S2 (£25) for Phase 8 only, by Archie's recorded 'raise'; back to S0 (£5) when Phase 8's end is recorded (30-day backstop); the £20 global daily cap is unchanged",
+        tests: [
+          "passes: the card opens once, changes nothing until Archie decides, and keeps S0 by default",
+          "passes: the temporary-tier card opens on the first tick even with the kill switch on, and changes nothing",
+          "fails: nobody raises the tier without Archie's recorded approval, temporary or not",
+          "passes: raised by Archie, the cap is £25; recording Phase 8's end puts it back to £5 on the next read",
+          "passes: the backstop reverts it after 30 days even if Phase 8's end is never recorded",
+          "passes: no tier card once Phase 8 has ended, and other playbooks' tiers are untouched",
+          "passes: recording the end makes the preflight inactive and reverts a temporary tier",
+          "fails: without the exact confirmation phrase nothing is recorded",
+          "passes: once Phase 8's end is recorded, the preflight no longer gates the job and no tier card opens",
+        ],
+      },
+      {
+        criterion:
+          "C. US title targets: Owner (primary), President (backup); Managing Director never searched for in the US; UK pairs unchanged",
+        tests: [
+          "passes: no campaign titles → the US config pair (Owner, then President), whatever the size band",
+          "fails: Managing Director is never searched for in the US; the UK size-band pairs are unchanged (Archie, 2026-12-07)",
+          "passes: the backup title is searched only when the primary finds nobody",
+        ],
+      },
+      {
+        criterion:
+          "Cap per US business: £0.04 a call, at most 3 calls / £0.12; Gate A reports the actual average cost per US business from the cost ledger",
+        tests: [
+          "cap: each call carries the existing contacts_find cap; at most two searches and one find per business",
+          "Gate A figure: the actual average cost per US business comes from the cost ledger, within 3 calls / £0.12",
+          "fails: dry-run, synthetic, UK and other nodes' costs never count; a business over the cap is named",
+        ],
+      },
+      {
+        criterion:
+          "Map page at 390 px: the preflight panel with its checks and the 33 cells, no sideways scroll; gone after Phase 8 ends",
+        tests: [
+          "passes: a fresh deployment shows failing checks, 21 UK cells waiting for CH data and 12 US cells ready",
+          "passes: once Phase 8's end is recorded the panel is gone and the budget line still shows £49.50",
+        ],
+      },
+    ],
+    notes: [
+      "No spend and no live call. No migration: the CH check counts entities (facts) per LAD; the tier expiry and the phase end are controls rows.",
+      "Production today (read-only check before this change): facts holds 0 Companies House companies, so all 21 UK cells will show 'waiting for CH data' and the 12 US cells map first.",
+      "At S0 (£5 a day) mapping fits 3 cells a day at £1.50 each; at S2 (£25) 16 a day. The job maps at most 5 cells a tick either way.",
     ],
   },
 };

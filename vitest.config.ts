@@ -10,6 +10,7 @@ export const BROWSER_TESTS = [
   "tests/outbound-account-ui.test.ts",
   "tests/outbound-cockpit-ui.test.ts",
   "tests/outbound-plan-ui.test.ts",
+  "tests/outbound-preflight-ui.test.ts",
   "tests/outbound-queue-ui.test.ts",
   "tests/outbound-research-ui.test.ts",
 ];

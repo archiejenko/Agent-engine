@@ -740,9 +740,22 @@ async function apply(
       // source_ref "spend_tier:<playbook>:<tier>"; only "raise" changes anything.
       if (o.defaulted || option !== "raise") return;
       const [playbook, tier] = id.split(":") as [string, SpendTier];
+      // A card can ask for a temporary raise (Phase 8 mapping): it reverts when the phase ends.
+      const temp = (
+        x.context as { temporary?: { until_phase: string; backstop_days: number } } | null
+      )?.temporary;
       await setSpendTier(storage, playbook, tier, {
         approvalId: o.approvalId as string,
         by: x.decided_by ?? "archie",
+        ...(temp
+          ? {
+              temporary: {
+                until_phase: temp.until_phase,
+                backstop_days: temp.backstop_days,
+                at: d.now?.() ?? new Date(),
+              },
+            }
+          : {}),
       });
       return;
     }

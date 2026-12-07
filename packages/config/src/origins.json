@@ -20,7 +20,41 @@
   "local_lists": {
     "hot_sector_window_days": 30,
     "hot_sectors_top": 5,
-    "standing": []
+    "standing": [
+      { "maps_category": "Plumber", "region_code": "E08000003" },
+      { "maps_category": "Electrician", "region_code": "E08000003" },
+      { "maps_category": "Builder", "region_code": "E08000003" },
+      { "maps_category": "Roofing contractor", "region_code": "E08000003" },
+      { "maps_category": "Painter and decorator", "region_code": "E08000003" },
+      { "maps_category": "Joiner", "region_code": "E08000003" },
+      { "maps_category": "Landscaper", "region_code": "E08000003" },
+      { "maps_category": "Plumber", "region_code": "E08000007" },
+      { "maps_category": "Electrician", "region_code": "E08000007" },
+      { "maps_category": "Builder", "region_code": "E08000007" },
+      { "maps_category": "Roofing contractor", "region_code": "E08000007" },
+      { "maps_category": "Painter and decorator", "region_code": "E08000007" },
+      { "maps_category": "Joiner", "region_code": "E08000007" },
+      { "maps_category": "Landscaper", "region_code": "E08000007" },
+      { "maps_category": "Plumber", "region_code": "E08000001" },
+      { "maps_category": "Electrician", "region_code": "E08000001" },
+      { "maps_category": "Builder", "region_code": "E08000001" },
+      { "maps_category": "Roofing contractor", "region_code": "E08000001" },
+      { "maps_category": "Painter and decorator", "region_code": "E08000001" },
+      { "maps_category": "Joiner", "region_code": "E08000001" },
+      { "maps_category": "Landscaper", "region_code": "E08000001" },
+      { "maps_category": "Builder", "region_code": "12057" },
+      { "maps_category": "Plumber", "region_code": "12057" },
+      { "maps_category": "Landscaper", "region_code": "12057" },
+      { "maps_category": "Electrician", "region_code": "12057" },
+      { "maps_category": "Painter and decorator", "region_code": "12057" },
+      { "maps_category": "Roofing contractor", "region_code": "12057" },
+      { "maps_category": "Builder", "region_code": "12103" },
+      { "maps_category": "Plumber", "region_code": "12103" },
+      { "maps_category": "Landscaper", "region_code": "12103" },
+      { "maps_category": "Electrician", "region_code": "12103" },
+      { "maps_category": "Painter and decorator", "region_code": "12103" },
+      { "maps_category": "Roofing contractor", "region_code": "12103" }
+    ]
   },
   "cross_feed": {
     "send_queue_days": 7,
@@ -33,7 +67,7 @@
     "hot_sector": 1000000
   },
   "campaign": {
-    "_note": "The ICP campaign compiler's defaults (deterministic, PLAN-outbound.md §4.2): who to write to by size band, a 3-step engine-owned sequence (never a Smartlead sequence), the stage cap and the kill and success lines. Placeholders until Archie edits them.",
+    "_note": "The ICP campaign compiler's defaults (deterministic, PLAN-outbound.md §4.2): who to write to by size band, a 3-step engine-owned sequence (never a Smartlead sequence), the stage cap and the kill and success lines. Placeholders until Archie edits them. title_targets_by_market (Archie, 2026-12-07, Phase 8 preflight decision C): in the US the people search looks for the Owner, then the President, whatever the size band; Managing Director is never searched for in the US.",
     "title_targets": {
       "default": {
         "primary": "Owner",
@@ -50,6 +84,12 @@
       "medium": {
         "primary": "Marketing Manager",
         "backup": "Operations Director"
+      }
+    },
+    "title_targets_by_market": {
+      "US": {
+        "primary": "Owner",
+        "backup": "President"
       }
     },
     "step_days": [0, 4, 10],

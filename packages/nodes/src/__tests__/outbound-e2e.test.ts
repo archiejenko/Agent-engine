@@ -9,6 +9,7 @@ import {
   loadMappingConfig,
   loadMapsCategories,
   loadOffersConfig,
+  loadOriginsConfig,
   loadSendRulesConfig,
   rawConfig,
   type SendRulesConfig,
@@ -347,8 +348,14 @@ describe("outbound end to end on fakes: URL → map → plan → approve → enr
       },
     );
     expect(r.status).toBe("done");
-    const list = await localScrapeList(storage, { now: NOW });
+    // Bolton plumbers is also on Archie's Phase 8 standing list (2026-12-07), whose boost outranks an
+    // ICP's; without the standing list, the researched ICP is what puts the cell on the scrape list.
+    const oc = loadOriginsConfig();
+    const noStanding = { ...oc, local_lists: { ...oc.local_lists, standing: [] } };
+    const list = await localScrapeList(storage, { now: NOW, cfg: noStanding });
     expect(list.find((e) => e.cell_id === BOLTON)?.reason).toBe("icp");
+    const withStanding = await localScrapeList(storage, { now: NOW });
+    expect(withStanding.find((e) => e.cell_id === BOLTON)?.reason).toBe("standing");
   });
 
   it("2. map: the Bolton plumber cell (4 members, 3 matched companies) and the Tampa plumber cell (2)", async () => {
@@ -431,7 +438,7 @@ describe("outbound end to end on fakes: URL → map → plan → approve → enr
     );
     expect(us?.letters_allowed).toBeUndefined();
     // Bias #50: the US campaign carries the titles contacts_find looks for (config default).
-    expect(us?.title_targets).toEqual({ primary: "Owner", backup: "Managing Director" });
+    expect(us?.title_targets).toEqual({ primary: "Owner", backup: "President" });
     expect(uk?.title_targets).toBeUndefined();
     expect(plan.campaigns.flatMap((c) => c.business_ids)).not.toContain(results.dave);
     expect((await storage.campaignAllocations.taken()).size).toBe(0);

@@ -223,6 +223,96 @@ function CellSheet({ id, onClose }: { id: string; onClose: () => void }) {
   );
 }
 
+interface Preflight {
+  active: boolean;
+  pass: boolean;
+  checks: { id: string; label: string; pass: boolean; required: boolean; detail: string }[];
+  cells: {
+    rank: number;
+    cell_id: string;
+    market: "UK" | "US";
+    region_name: string;
+    maps_category: string;
+    status: string;
+    label: string;
+    ch_companies: number | null;
+    max_cost_gbp: number;
+  }[];
+  budget: { approved_gbp: number; configured_gbp: number; per_cell_gbp: number };
+  tier: {
+    playbook: string;
+    current: string;
+    temporary: string;
+    expiry: { until_phase: string; by_date: string } | null;
+  };
+}
+
+/**
+ * Outbound Phase 8 preflight (Archie, 2026-12-07): the checks the mapper runs before it spends, and the
+ * approved cells in priority order. Read-only: every figure comes from /api/map/preflight.
+ */
+function Phase8Preflight() {
+  const [p, setP] = useState<Preflight | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => {
+    getJson<Preflight>("/api/map/preflight")
+      .then(setP)
+      .catch((e: Error) => setErr(e.message));
+  }, []);
+  if (err)
+    return (
+      <div className="card" role="alert">
+        <p className="error">Couldn't load the Phase 8 preflight: {err}</p>
+      </div>
+    );
+  if (!p?.active) return null;
+  const failing = p.checks.filter((c) => c.required && !c.pass).length;
+  return (
+    <div className="card phase8" data-testid="phase8-preflight">
+      <h3>
+        Phase 8 preflight:{" "}
+        {p.pass ? (
+          <span className="ok">all checks pass</span>
+        ) : (
+          <span className="error">
+            {failing} check{failing === 1 ? "" : "s"} failing, nothing is spent
+          </span>
+        )}
+      </h3>
+      <p className="muted">
+        {p.cells.length} approved cells, {money(p.budget.approved_gbp)} budget,{" "}
+        {money(p.budget.per_cell_gbp)} cap per cell. Mapping tier {p.tier.current}
+        {p.tier.expiry
+          ? ` until Phase 8 ends (by ${p.tier.expiry.by_date.slice(0, 10)} at the latest)`
+          : p.tier.current === "S0"
+            ? ` (the ${p.tier.temporary} raise for Phase 8 is a card in Needs you)`
+            : ""}
+        .
+      </p>
+      <ul className="checks">
+        {p.checks.map((c) => (
+          <li key={c.id} className={c.pass ? "ok" : c.required ? "error" : "muted"}>
+            <span aria-hidden="true">{c.pass ? "✓" : c.required ? "✗" : "–"}</span> {c.label}
+            <span className="muted"> · {c.detail}</span>
+          </li>
+        ))}
+      </ul>
+      <ol className="phase8-cells">
+        {p.cells.map((c) => (
+          <li key={c.cell_id} data-status={c.status}>
+            <span>
+              {c.maps_category}, {c.region_name} ({c.market})
+            </span>{" "}
+            <span className={c.status === "waiting_ch_data" ? "badge warn" : "badge"}>
+              {c.label}
+            </span>
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
+
 export function MarketMap() {
   const [market, setMarket] = useState<"UK" | "US">("UK");
   const [by, setBy] = useState<ColourBy>("offer:web_build");
@@ -271,7 +361,7 @@ export function MarketMap() {
       <div className="map-budget card" data-testid="map-budget">
         <span>
           Mapping budget: <strong>{money(view.budget.spent_gbp)}</strong> spent of{" "}
-          {money(view.budget.budget_gbp, { whole: true })}
+          {money(view.budget.budget_gbp, { whole: Number.isInteger(view.budget.budget_gbp) })}
         </span>
         <span className="muted">
           {money(view.budget.left_gbp)} left
@@ -279,6 +369,7 @@ export function MarketMap() {
             ` · ${money(view.budget.in_flight_gbp)} held by jobs running`}
         </span>
       </div>
+      <Phase8Preflight />
       <div className="map-controls">
         <fieldset className="seg">
           <legend className="sr-only">Market</legend>

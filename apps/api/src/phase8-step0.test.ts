@@ -189,7 +189,7 @@ describe("Phase 8 step 0: real clients wired, kill switches on → zero external
         tools,
         task,
       },
-      { title_targets: { primary: "Owner", backup: "Managing Director" } },
+      { title_targets: { primary: "Owner", backup: "President" } },
     );
     expect(r.status === "done" && r.output).toMatchObject({
       searches: 2,
@@ -301,7 +301,7 @@ describe("Phase 8 step 0: real clients wired, kill switches on → zero external
         tools,
         task,
       },
-      { title_targets: { primary: "Owner", backup: "Managing Director" } },
+      { title_targets: { primary: "Owner", backup: "President" } },
     );
     expect(r.status === "done" && r.output).toMatchObject({ dry_run_calls: 0, named_found: 1 });
     expect(seen).toContain("treg.to/call/treg.people.search");

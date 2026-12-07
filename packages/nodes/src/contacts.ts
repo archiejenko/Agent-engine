@@ -277,7 +277,7 @@ export async function contactsFindNode(
       : null;
   const usHeld = held.some((c) => c.kind === "named_person" && c.source_id === "treg_people");
   if (usDomain && !usHeld) {
-    const titles = o.title_targets ?? titleTargetsFor(business.size_band ?? null);
+    const titles = o.title_targets ?? titleTargetsFor(business.size_band ?? null, undefined, "US");
     let person: SearchHit["people"][number] | null = null;
     for (const title of [titles.primary, titles.backup]) {
       if (searches >= US_MAX_SEARCHES) break;

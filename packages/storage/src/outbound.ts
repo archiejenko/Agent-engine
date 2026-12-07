@@ -1112,6 +1112,20 @@ export function outboundStorage(db: SqlDriver) {
           )
         ).map((r) => ({ lad: r.lad, n: Number(r.n) }));
       },
+      /**
+       * Companies House companies held per LAD (any status): the Phase 8 precondition (Archie,
+       * 2026-12-07). A UK cell doesn't map until its borough has at least one; it shows "waiting for CH
+       * data" instead.
+       */
+      ukCompaniesByLad: async (): Promise<Map<string, number>> =>
+        new Map(
+          (
+            await db.all<{ lad: string; n: number }>(
+              `SELECT lad_code AS lad, COUNT(*) AS n FROM entities
+               WHERE lad_code IS NOT NULL GROUP BY lad_code`,
+            )
+          ).map((r) => [r.lad, Number(r.n)]),
+        ),
       /** The LAD a UK postcode is in, from companies we hold at that exact postcode (core: entities). */
       ladForPostcode: async (postcode: string): Promise<string | null> => {
         const rows = await db.all<{ lad_code: string; n: number }>(

@@ -46,6 +46,8 @@ import {
   MARKET_MAP_PLAYBOOK,
   namedSwitch,
   openHeldCards,
+  openPhase8TierCard,
+  phase8Preflight,
   planGenerate,
   providerSweep,
   pullQueue,
@@ -495,11 +497,37 @@ async function mapCellsJob(rt: JobRuntime, now: Date, max?: number) {
     cells.some((c) => c.registry_as_of === null || (c.market === "UK" && c.registry_as_of !== day))
   )
     registry = await importRegistryCounts(storage, { ukAsOf: day });
+  // Outbound Phase 8 (Archie, 2026-12-07): the temporary-tier card opens as soon as Phase 8 runs, so
+  // Archie can raise market_map before mapping starts. It changes nothing until he decides.
+  await openPhase8TierCard({
+    storage,
+    cfg: rt.service.infra,
+    dcfg: loadDecisionsConfig(),
+    now: () => now,
+    mapping: cfg,
+  });
   if (!(await externalActionsAllowed(storage, rt.service.infra, MARKET_MAP_PLAYBOOK)))
     return { registry, skipped: "kill switch on: no mapping spend" };
   const source = await storage.vault.sources.get(MAPS_SOURCE);
   if (!source?.connected)
     return { registry, skipped: `${MAPS_SOURCE} isn't connected (Archie connects it in Phase 8)` };
+  // Outbound Phase 8 (Archie, 2026-12-07): while it runs, nothing is spent unless every preflight
+  // check passes, and only the approved standing cells map (UK ones once CH data exists).
+  const pre = await phase8Preflight({
+    storage,
+    now,
+    infra: rt.service.infra,
+    mapping: cfg,
+    categories,
+  });
+  if (pre.active && !pre.pass)
+    return {
+      registry,
+      skipped: `preflight: ${pre.checks
+        .filter((c) => c.required && !c.pass)
+        .map((c) => `${c.label} (${c.detail})`)
+        .join("; ")}`,
+    };
   const r = await runMarketMap(
     {
       storage,
@@ -514,6 +542,7 @@ async function mapCellsJob(rt: JobRuntime, now: Date, max?: number) {
     {
       maxCells: max ?? 5,
       scrape: await localScrapeList(storage, { now, mapping: cfg, categories }),
+      ...(pre.active && cfg.phase8?.only_standing ? { only: pre.cells.map((c) => c.cell_id) } : {}),
     },
   );
   return { registry, ...r };

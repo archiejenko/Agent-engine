@@ -14,7 +14,22 @@ export const K = {
   queuePaused: "queue:paused",
   autonomy: (p: string) => `autonomy:${p}`,
   spendTier: (p: string) => `spend_tier:${p}`,
+  /** A temporary tier's expiry: { reverts_to, until_phase, by_date } (Archie, 2026-12-07). */
+  spendTierExpiry: (p: string) => `spend_tier_expiry:${p}`,
+  /** Set when a build phase's end is recorded (e.g. outbound_8). */
+  phaseEnded: (phase: string) => `phase_ended:${phase}`,
 };
+
+/** Has this phase's end been recorded? */
+export async function phaseEnded(storage: Storage, phase: string): Promise<boolean> {
+  return (await storage.controls.get<{ at: string }>(K.phaseEnded(phase))) != null;
+}
+
+/** Record a phase's end. Temporary spend tiers tied to it revert on their next read. */
+export async function endPhase(storage: Storage, phase: string, by: string, at: string) {
+  await storage.controls.set(K.phaseEnded(phase), { at }, by);
+  await storage.alerts.raise("phase_ended", `${phase} ended (recorded by ${by})`, { by, phase });
+}
 
 export async function externalActionsAllowed(
   storage: Storage,

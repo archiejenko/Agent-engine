@@ -1,9 +1,37 @@
-# Outbound Phase 8 — preflight card (for Archie's approval; nothing has been spent)
+# Outbound Phase 8 — preflight card
 
-Prepared 2026-12-07. **Status: waiting for Archie.** No key has been used, nothing is pinned or connected,
-and every kill switch is as you left it. This card asks for **one** approval: the mapping run (up to £50).
-The 100-business sample is a **second** approval after mapping (PLAN-outbound.md §11 Phase 8). Its
-criteria are set out below so you can see them now.
+Prepared 2026-12-07. **Status: approved with changes by Archie (2026-12-07); built and tested on fakes.
+Nothing has been spent.** Mapping starts only when every preflight check passes on production (Map page →
+"Phase 8 preflight"). The 100-business sample is still a **second** approval after mapping.
+
+## Archie's answer (2026-12-07) and what was built
+
+| | Archie's decision | Built as | Evidence |
+|---|---|---|---|
+| A | Approve the 33 cells, budget £49.50. UK cells don't run until we hold Companies House companies for that borough (count > 0); until then the card says "waiting for CH data". US cells may run first. | `origins.json` standing list (33 cells), `mapping.json` `budget_gbp` 49.5 and a `phase8` block. A preflight (`packages/nodes/src/phase8.ts`) the `map_cells` job runs before any spend: while Phase 8 runs, it maps nothing unless every required check passes, and only the 33 cells. UK cells with no CH company in their borough are skipped before the 5 slots are filled (so US cells go first), and `map_cell` refuses them too. | `docs/gates/outbound-phase-8-preflight-checks.md` |
+| B | `market_map` daily cap to £25 for Phase 8 only, back to £5 when Phase 8 ends. £20 global cap unchanged. | The first `map_cells` run in Phase 8 opens one Needs-you card, "raise market_map to S2 for Phase 8" (safe default: keep S0). Your "raise" sets S2 with an expiry. The tier goes back to S0 on its next read once Phase 8's end is recorded (Map page, or `POST /api/map/phase8/end`), or after 30 days at the latest. The revert raises an alert. | same |
+| C | US titles: Owner (primary), President (backup); no Managing Director in the US. | `origins.json` `campaign.title_targets_by_market.US`; UK size-band pairs unchanged. | same |
+| Cap | £0.04 a call, at most 3 calls / £0.12 per US business; report the actual average cost per US business at Gate A. | Already enforced (2 searches + 1 find, each capped). `usContactCost()` computes the actual figure from the cost ledger for the Gate A report. | same |
+
+### The preflight checks (all required ones must pass on production)
+
+1. The 33 approved standing cells are configured, and the mapping budget is £49.50 (33 × £1.50).
+2. `TREG_API_TOKEN` saved (Controls → Keys).
+3. Source `treg_local_business` connected (Controls → Sources).
+4. The four Maps tools pinned (`pnpm integrations:pin`, hashes committed and deployed).
+5. Global switch off, and `market_map`'s own switch off.
+6. `sme_outreach`, `lead_letter` and `claim_site` own switches **on** (nothing can be sent or charged).
+
+Shown but not required (they're separate approvals): `lead_enrich`, `icp_research` and `list_build`
+switches on. Also shown: how many cells are ready, mapped, or waiting for CH data. Waiting for CH data
+doesn't fail the preflight, because US cells can run first.
+
+**Mapping order inside the 33:** every standing cell has the same boost, so the code orders them by
+registry count. US cells go in the table order below. UK cells join once their borough has CH companies.
+
+---
+
+*The original card follows, unchanged, for the record.*
 
 ## 0. What I found while preparing this (read first)
 

@@ -23,6 +23,7 @@ export * from "./opportunity-host.ts";
 export * from "./origins.ts";
 export * from "./outbound-letter.ts";
 export * from "./outbound-send.ts";
+export * from "./phase8.ts";
 export * from "./plan-generate.ts";
 export * from "./queue.ts";
 export * from "./real-evals.ts";

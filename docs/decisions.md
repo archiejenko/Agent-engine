@@ -2242,3 +2242,34 @@ Plan: `brain/build-reports/os-country-aware-plan.md`. Gate: `docs/gates/os-m0b.m
   switch off shows the same lookup does reach the spy, key in its header.
 - **Not done (needs Archie):** nothing is pinned, connected or switched on. That is the Phase 8 preflight card.
 - **Who:** Archie decided; Claude implemented.
+
+## 2026-12-07 — Phase 8 preflight approved with changes (Archie)
+
+- **A. The mapping run:** the 33 cells on the card (UK: 7 trades × Manchester, Stockport, Bolton; US: 6 trades
+  × Hillsborough, Pinellas) as `origins.json`'s standing list, mapping budget **£49.50**.
+  - **Precondition:** a UK cell doesn't map until we hold at least one Companies House company for its
+    borough. Until then the Map page shows it as "waiting for CH data". US cells may run first.
+  - **Built:** `phase8Preflight()` (`packages/nodes/src/phase8.ts`). The `map_cells` job runs it before any
+    spend while Phase 8 runs, and maps only the 33 cells. Held UK cells are skipped before the job fills its
+    slots, and `map_cell` refuses them too.
+  - **Required checks:** the 33 cells and £49.50 as approved; `TREG_API_TOKEN` saved; `treg_local_business`
+    connected; the four Maps tools pinned; the global and `market_map` switches off; `sme_outreach`,
+    `lead_letter` and `claim_site` switches on.
+  - **Shown only:** `lead_enrich`, `icp_research` and `list_build`, because each is a separate approval.
+- **B. Temporary tier:** `market_map` goes to S2 (£25/day) for Phase 8 only. The £20 global daily cap is
+  unchanged.
+  - The job opens one Needs-you card (safe default: keep S0). Archie's recorded "raise" sets S2 with an
+    expiry (rule 14 unchanged).
+  - `spendTier()` reverts it to S0 on its next read once Phase 8's end is recorded, or after a 30-day
+    backstop, and raises an alert. Every reservation reads the tier, so the lower cap applies at once.
+  - Phase 8's end is recorded on the Map page (`POST /api/map/phase8/end`, exact confirmation phrase). This
+    only makes things safer.
+  - Changing the tier any other way clears the expiry.
+- **C. US titles:** Owner (primary), President (backup); Managing Director is dropped for the US
+  (`campaign.title_targets_by_market.US`). UK size-band pairs are unchanged.
+- **Cap:** £0.04 per call, at most 3 calls / £0.12 per US business (already enforced). Gate A reports the
+  actual average per US business from the cost ledger (`usContactCost()`).
+- **Not done (Archie's setup list):** load the GM universe, deploy, save the key, pin, connect, set the
+  switches. Mapping starts only when the preflight passes on production.
+- **Who:** Archie decided; Claude implemented. New known bias #55 (US cells map first while CH data is
+  missing).

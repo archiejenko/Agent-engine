@@ -360,6 +360,46 @@ h3,
   gap: 4px 12px;
   margin-bottom: 12px;
 }
+/* Outbound Phase 8 preflight: checks then the approved cells; wraps on a phone, no sideways scroll. */
+.phase8 h3 {
+  margin: 0 0 6px;
+  font-size: var(--fs-16);
+}
+.phase8 .ok {
+  color: var(--earning);
+}
+.phase8 .error {
+  color: var(--broken);
+}
+.phase8 ul.checks,
+.phase8 ol.phase8-cells {
+  margin: 8px 0 0;
+  padding-left: 0;
+  list-style: none;
+  font-size: var(--fs-13);
+  overflow-wrap: anywhere;
+}
+.phase8 ul.checks li,
+.phase8 ol.phase8-cells li {
+  padding: 3px 0;
+}
+.phase8 ol.phase8-cells {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
+  gap: 2px 16px;
+}
+.phase8 .badge {
+  display: inline-block;
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: var(--fs-12);
+}
+.phase8 .badge.warn {
+  color: var(--needs-you);
+  border-color: var(--needs-you);
+}
 .map-controls {
   display: flex;
   flex-wrap: wrap;

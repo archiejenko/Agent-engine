@@ -103,6 +103,36 @@ export const MappingConfig = z
       close_rate_of_replies: z.number().min(0).max(1),
       _note: z.string().optional(),
     }),
+    /**
+     * Outbound Phase 8 (Archie's preflight approval, 2026-12-07). While Phase 8 runs (until its end is
+     * recorded), mapping happens only when every preflight check passes, and only for the standing list.
+     */
+    phase8: z
+      .strictObject({
+        _note: z.string().optional(),
+        /** Map only origins.json's standing list (the approved cells), nothing else. */
+        only_standing: z.boolean(),
+        /** The approved run: this many standing cells and this budget, or the preflight fails. */
+        standing_cells: z.number().int().positive(),
+        budget_gbp: z.number().positive(),
+        required_keys: z.array(z.string().regex(/^[A-Z][A-Z0-9_]{2,63}$/)).min(1),
+        required_sources: z.array(z.string().min(1)).min(1),
+        /** Integration tools that must be pinned (schema_sha256 set) before a live call. */
+        pinned_tools: z.array(z.string().min(1)).min(1),
+        /** Playbooks whose own kill switch must be ON (nothing reaches a person or a card). */
+        stopped_playbooks: z.array(z.string().min(1)),
+        /** Playbooks whose own switch should be on (shown, not required: separate approvals). */
+        recommended_stopped: z.array(z.string().min(1)),
+        /** The temporary spend tier for mapping, back to `reverts_to` when Phase 8 ends. */
+        tier: z.strictObject({
+          playbook: z.string().min(1),
+          tier: z.enum(["S1", "S2", "S3"]),
+          reverts_to: z.literal("S0"),
+          /** Backstop: reverts this many days after the raise even if Phase 8's end isn't recorded. */
+          backstop_days: z.number().int().positive().max(60),
+        }),
+      })
+      .optional(),
   })
   .refine((m) => m.per_cell_max_cost_gbp <= m.budget_gbp, {
     message: "one cell can't cost more than the whole budget",
@@ -241,6 +271,16 @@ export const OriginsConfig = z.strictObject({
     title_targets: z
       .record(z.string(), z.strictObject({ primary: z.string().min(1), backup: z.string().min(1) }))
       .refine((r) => "default" in r, { message: "title_targets needs a default" }),
+    /**
+     * Per market, one pair that replaces the size-band pairs (Archie, 2026-12-07: US = Owner, then
+     * President; no Managing Director in the US).
+     */
+    title_targets_by_market: z
+      .partialRecord(
+        z.enum(["UK", "US"]),
+        z.strictObject({ primary: z.string().min(1), backup: z.string().min(1) }),
+      )
+      .optional(),
     /** Days after the first send for each step: 3 or 4 steps (PLAN-outbound.md §4.2). */
     step_days: z.array(z.number().int().min(0)).min(3).max(4),
     cap: z.number().int().positive(),

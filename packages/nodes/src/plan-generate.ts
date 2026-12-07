@@ -240,7 +240,7 @@ export async function buildCampaigns(arms: RankedArm[], i: PlanInputs): Promise<
           business_ids: chosen,
           letter_only: letters ? chosen.filter((id) => letterIds.has(id)).length : 0,
           ...(letters ? { letters_allowed: true } : {}),
-          ...(market === "US" ? { title_targets: titleTargetsFor(null) } : {}),
+          ...(market === "US" ? { title_targets: titleTargetsFor(null, undefined, "US") } : {}),
         },
         i,
       ),
