@@ -435,7 +435,10 @@ export function businessFor(
   };
 }
 
-/** The one address kept for a business (decision D2): never free-mail, never a UK unmatched row's. */
+/**
+ * The one address kept for a business (decision D2): never a UK unmatched row's, never UK free-mail (the
+ * parser drops it). D10: a US row keeps the free-mail address the business publishes on its listing.
+ */
 export async function contactFor(
   id: string,
   row: MapsRow,
@@ -452,7 +455,11 @@ export async function contactFor(
   return {
     contact_id: `maps:${(await hex(`${id}|${row.email}`)).slice(0, 32)}`,
     business_id: id,
-    kind: isRoleAddress(row.email) ? "role_address" : "named_person",
+    // D10: a US business's published free-mail address is its own inbox, not a named person's.
+    kind:
+      isRoleAddress(row.email) || (o.market === "US" && row.free_mail)
+        ? "role_address"
+        : "named_person",
     email: row.email,
     email_verified: "unknown",
     verifier_source_id: null,

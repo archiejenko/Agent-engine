@@ -2108,3 +2108,44 @@ Plan: `brain/build-reports/os-country-aware-plan.md`. Gate: `docs/gates/os-m0b.m
   (options A/B/C in `docs/gates/outbound-phase-7.md`).
 - **Who:** Claude (implementing the approved plan), 2026-12-06.
 
+
+## 2026-12-07 — D10: "business-controlled domain" and the UK/US market split (Archie, Phase 7 option A, extended)
+
+- **What:** "on the business's own website domain" becomes **"on a business-controlled domain"**. A domain
+  counts when it is the business's website domain, or the domain of an email/website the business publishes on
+  its **own** Maps (or, later, Facebook) listing (`send-rules.json` `listing_sources`). Each one records its
+  provenance (source, field, fetched_at), stored on the touch (`touches.address_basis`, `domain_provenance`,
+  migration 0046). A free-mail provider's domain is never business-controlled.
+- **Contact policy:** `treg_local_business` gets the same limits as `company_website` (1 recipient, 3 attempts
+  without a reply, 4 days apart). `treg_people` gets no policy of its own; named people go only through D11.
+- **UK:** free-mail stays blocked. A UK business with no business-controlled email goes to `sme_letter` when its
+  campaign allows letters (`letters_allowed`, from `send-rules.json` `letters`), otherwise it is held. Letters
+  stay **off** in config until Archie switches them on; in a dry run a letter is prepared (PDF + unpublished demo
+  page) and waits for Archie's print batch.
+- **US:** a free-mail address is allowed only when it is exactly the address the business publishes on its own
+  Maps/Facebook listing (never guessed, never from a people finder), NeverBounce says valid, and the CAN-SPAM pack
+  passes. The send records `basis = business_published_address`.
+- **Where:** packs `uk@3` / `us@3` (`uk.controlled_domain`, `us.controlled_domain`, `us.free_mail_published`),
+  routing in `packages/guardrails/src/route.ts`, `send_email`'s own check in `packages/infra/src/outreach.ts`
+  (re-read from storage, never taken from the caller), helpers in `packages/infra/src/controlled-domain.ts`.
+- **Why:** `web_build` targets have no website, so the old rule meant no map-found business could ever be emailed.
+  The listing is the business's own published contact point; provenance keeps it auditable. UK PECR treats
+  free-mail as a likely individual subscriber, so the UK stays strict; US CAN-SPAM allows a business's own
+  published address.
+- **Who:** Archie decided (2026-12-07); Claude implemented.
+
+## 2026-12-07 — D11: the named-person switch (Archie)
+
+- **What:** a named person may be emailed only when **all** hold, otherwise refused as before:
+  1. `lia_ref` is set in `send-rules.json`;
+  2. the Article 14 notice page URL (`send-rules.json` `named_person.notice_url`) is configured and returns 200
+     (checked live each run; anything else, or no answer, keeps it off);
+  3. the business is a corporate subscriber matched to Companies House (UK);
+  4. the contact is verified valid, with its provenance (source, tool, fetched_at).
+- **Where:** comply rule `*.named_switch` (`named_person_switch`) in `uk@3`/`us@3`; `send_email` re-checks every
+  condition itself (`packages/infra/src/outreach.ts`); the switch is read by `namedSwitch` in
+  `packages/nodes/src/named-switch.ts`. Both states are tested (refused while config is missing, allowed once
+  present).
+- **Why:** UK GDPR Article 14 needs the person told where their data came from, and the LIA must exist before a
+  named approach. A US business never has a CH match, so US named people stay off.
+- **Who:** Archie decided (2026-12-07); Claude implemented.

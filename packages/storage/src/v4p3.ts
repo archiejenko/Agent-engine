@@ -42,6 +42,9 @@ export interface TouchRow {
   signal_ids?: string[];
   source_ids?: string[];
   lia_ref?: string | null;
+  /** Decision D10 (migration 0046): why the address may be written to, and the domain's provenance. */
+  address_basis?: "business_controlled_domain" | "business_published_address" | null;
+  domain_provenance?: { domain: string; source: string; field: string; fetched_at: string } | null;
 }
 
 export type ReplyClass =
@@ -119,6 +122,8 @@ export function v4p3Storage(db: SqlDriver) {
     signal_ids: j(r.signal_ids) ?? [],
     source_ids: j(r.source_ids) ?? [],
     lia_ref: (r.lia_ref as string | null) ?? null,
+    address_basis: (r.address_basis as TouchRow["address_basis"]) ?? null,
+    domain_provenance: j(r.domain_provenance) ?? null,
   });
   const toJob = (r: Record<string, unknown>): ModelJobRow => ({
     custom_id: r.custom_id as string,
@@ -157,8 +162,9 @@ export function v4p3Storage(db: SqlDriver) {
           `INSERT INTO touches (touch_id, opportunity_id, version, node_run_id, business_id, contact_id,
              channel_id, inbox_id, market, region, arm_id, price_arm, holdout, basis, compliance_pack,
              status, effect_key, dry_run, synthetic, sent_at, created_at, arm_policy,
-             origin, contact_kind, offer_id, signal_ids, source_ids, lia_ref)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?)
+             origin, contact_kind, offer_id, signal_ids, source_ids, lia_ref, address_basis,
+             domain_provenance)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
            ON CONFLICT (touch_id) DO NOTHING`,
           [
             t.touch_id,
@@ -188,6 +194,8 @@ export function v4p3Storage(db: SqlDriver) {
             JSON.stringify(t.signal_ids ?? []),
             JSON.stringify(t.source_ids ?? []),
             t.lia_ref ?? null,
+            t.address_basis ?? null,
+            t.domain_provenance ? JSON.stringify(t.domain_provenance) : null,
           ],
         );
         return r.changes > 0;

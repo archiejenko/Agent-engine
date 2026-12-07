@@ -200,7 +200,10 @@ export async function mapCellNode(
   );
   let rows: MapsRow[];
   try {
-    rows = parseMapsCsv(await env.download(link.body.url), cfg.free_mail_domains);
+    // D10: a US business may be written to at the free-mail address it publishes on its own listing.
+    rows = parseMapsCsv(await env.download(link.body.url), cfg.free_mail_domains, {
+      keepFreeMail: cell.market === "US",
+    });
   } catch (e) {
     await settle(env, cell, runId, settledCost, (e as Error).message);
     return e instanceof MapsCsvError

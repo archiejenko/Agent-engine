@@ -42,7 +42,16 @@ export interface Recipient {
   /** Outbound Phase 6: the enriched contact, so comply re-checks the named-person rules at draft time. */
   kind?: "role_address" | "named_person";
   email_verified?: "valid" | "invalid" | "disposable" | "catchall" | "unknown" | null;
-  named?: { source_id: string; tool_id: string; fetched_at: string; lia_ref: string } | null;
+  named?: {
+    source_id: string;
+    tool_id: string;
+    fetched_at: string;
+    lia_ref: string;
+    notice_status?: number | null;
+  } | null;
+  /** D10: the business-controlled domains with provenance, and (US) whether the business publishes it. */
+  controlled_domains?: { domain: string; source: string; field: string; fetched_at: string }[];
+  published_by_business?: boolean;
 }
 export interface TouchInput {
   touch_id: string;
@@ -108,11 +117,18 @@ export function complyInputFor(
         recipient_type: o.recipient.recipient_type,
         company_type: o.recipient.company_type,
         ch_matched: o.recipient.ch_matched,
+        // D10: the website domain is business-controlled for every send (outbound or not).
+        business_domain: o.recipient.company_domain,
+        ...(o.recipient.controlled_domains
+          ? { controlled_domains: o.recipient.controlled_domains }
+          : {}),
+        ...(o.recipient.published_by_business !== undefined
+          ? { published_by_business: o.recipient.published_by_business }
+          : {}),
         ...(o.recipient.kind
           ? {
               kind: o.recipient.kind,
               email_verified: o.recipient.email_verified ?? null,
-              business_domain: o.recipient.company_domain,
             }
           : {}),
       },

@@ -301,7 +301,9 @@ export const AuditEntry = z.strictObject({
     .string()
     .regex(/^[0-9a-f]{64}$/)
     .nullable(),
-  basis: z.enum(["corporate_b2b", "consent", "existing_customer"]).nullable(),
+  basis: z
+    .enum(["corporate_b2b", "consent", "existing_customer", "business_published_address"])
+    .nullable(),
   source_ids: z.array(z.string()),
   fact_ids: z.array(z.string()),
   compliance_pack: z.string().nullable(),

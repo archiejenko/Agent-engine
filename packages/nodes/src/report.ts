@@ -65,7 +65,7 @@ export interface ReportOutput {
 export async function reportNode(
   input: { business_id: string; opportunity_id: string; offer_id: string; contact_id: string },
   env: ToolsEnv,
-  o: { cfg?: SendRulesConfig; offers?: OffersConfig } = {},
+  o: { cfg?: SendRulesConfig; offers?: OffersConfig; notice_status?: number | null } = {},
 ): Promise<NodeResult<ReportOutput>> {
   const cfg = o.cfg ?? loadSendRulesConfig();
   const id = canonicalBusinessId(input.business_id);
@@ -100,6 +100,7 @@ export async function reportNode(
     lane: env.lane,
     now: env.now(),
     cfg,
+    notice_status: o.notice_status ?? null,
   });
   if (!pre.allow) return failed("comply_precheck", pre.reasons.join("; "));
 

@@ -255,6 +255,11 @@ export const PlanCampaign = z
     allocation: z.number().int().nonnegative(),
     /** UK businesses with no matched company or only a free-mail address: letters, never cold email. */
     letter_only: z.number().int().nonnegative(),
+    /**
+     * Decision D10: this UK campaign may write letters (to the registered office) to matched companies
+     * with no business-controlled email. Absent = no letters; those businesses are held.
+     */
+    letters_allowed: z.boolean().optional(),
     cost: z.strictObject({
       per_lead_gbp: z.number().min(0),
       enrichment_gbp: z.number().min(0),

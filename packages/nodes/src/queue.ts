@@ -4,6 +4,7 @@ import { checkAllocation } from "@ae/guardrails";
 import type { Storage, StoredTask } from "@ae/storage";
 import { contactsFindNode, precheckContact, verifyEmailNode } from "./contacts.ts";
 import { nextBestOfferNode } from "./next-best-offer.ts";
+import { campaignForAllocation, outboundLetterNode, registeredOffice } from "./outbound-letter.ts";
 import { reportNode } from "./report.ts";
 import type { ToolsEnv } from "./types.ts";
 
@@ -204,6 +205,8 @@ const why = (r: { status: string; failure?: string }) => r.failure ?? r.status;
 
 export type LeadOutcome =
   | { state: "enriched"; report_id: string; offer_id: string; contact_id: string }
+  /** D10: a UK company with no business-controlled email, in a campaign that allows letters. */
+  | { state: "letter"; task_id: string; offer_id: string; demo_slug: string }
   | { state: "held"; reason: string }
   | { state: "queued"; reason: string };
 
@@ -214,7 +217,7 @@ export type LeadOutcome =
 export async function runQueuedLead(
   env: ToolsEnv,
   a: CampaignAllocation,
-  o: { cfg?: SendRulesConfig; offers?: OffersConfig } = {},
+  o: { cfg?: SendRulesConfig; offers?: OffersConfig; notice_status?: number | null } = {},
 ): Promise<LeadOutcome> {
   const s = env.storage;
   const at = () => env.now().toISOString();
@@ -227,8 +230,40 @@ export async function runQueuedLead(
     return { state: "held", reason };
   };
   const ids = { business_id: a.business_id, opportunity_id: a.opportunity_id };
-  const found = await contactsFindNode(ids, env, o.cfg ? { cfg: o.cfg } : {});
+  // D10: a UK campaign that allows letters writes to the registered office of a company with no
+  // business-controlled email; without letters (or an address) that company is held.
+  const campaign = await campaignForAllocation(s, a);
+  const letters = campaign?.letters_allowed === true && campaign.market === "UK";
+  let postal = false;
+  if (letters) {
+    const ro = await registeredOffice(env, a.business_id);
+    postal = !!ro.address && !ro.undeliverable;
+  }
+  const found = await contactsFindNode(ids, env, {
+    ...(o.cfg ? { cfg: o.cfg } : {}),
+    letters_allowed: letters,
+    has_postal_address: postal,
+  });
   if (found.status !== "done") return hold(`contacts:${why(found)}`);
+  if (found.output.route === "sme_letter" && campaign) {
+    const business = await s.vault.businesses.get(found.output.business_id);
+    const l = await outboundLetterNode(
+      { ...ids, company_name: business?.name ?? found.output.business_id },
+      env,
+    );
+    if (l.status !== "done") return hold(`letter:${why(l)}`);
+    await s.campaignAllocations.setState(a.opportunity_id, a.business_id, "enriched", {
+      reason: `letter ${l.output.task_id} prepared (dry run: waits for Archie's print batch)`,
+      actor: "job:enrich_queue",
+      at: at(),
+    });
+    return {
+      state: "letter",
+      task_id: l.output.task_id,
+      offer_id: campaign.offer_id,
+      demo_slug: l.output.demo_slug,
+    };
+  }
   if (found.output.route !== "email") return hold(`route:${found.output.route}`);
   if (!found.output.chosen) return hold("contacts:none");
   const contact_id = found.output.chosen.contact_id;
@@ -254,11 +289,13 @@ export async function runQueuedLead(
     lane: env.lane,
     now: env.now(),
     ...(o.cfg ? { cfg: o.cfg } : {}),
+    notice_status: o.notice_status ?? null,
   });
   if (!pre.allow) return hold(`comply:${pre.blocked_by.join(",")}`);
   const r = await reportNode({ ...ids, offer_id, contact_id }, env, {
     ...(o.cfg ? { cfg: o.cfg } : {}),
     offers,
+    notice_status: o.notice_status ?? null,
   });
   if (r.status !== "done") return hold(`report:${why(r)}`);
   await s.campaignAllocations.setState(a.opportunity_id, a.business_id, "enriched", {
@@ -318,23 +355,33 @@ export async function leadTask(storage: Storage, a: CampaignAllocation): Promise
 /** Runs up to `max` queued businesses through the pipeline (the scheduled `enrich_queue` job). */
 export async function runQueue(
   d: Omit<ToolsEnv, "task" | "run_id" | "synthetic">,
-  o: { max: number; includeSynthetic?: boolean; cfg?: SendRulesConfig; offers?: OffersConfig },
-): Promise<{ enriched: number; held: Record<string, number>; waiting: number }> {
+  o: {
+    max: number;
+    includeSynthetic?: boolean;
+    cfg?: SendRulesConfig;
+    offers?: OffersConfig;
+    /** D11: the Article 14 notice page's live status, checked once per run (absent: named people off). */
+    notice_status?: number | null;
+  },
+): Promise<{ enriched: number; letters: number; held: Record<string, number>; waiting: number }> {
   const rows = (
     await d.storage.campaignAllocations.inStates(["queued"], "1970-01-01T00:00:00.000Z")
   ).filter((a) => o.includeSynthetic || !a.synthetic);
   const held: Record<string, number> = {};
   let enriched = 0;
+  let letters = 0;
   let waiting = 0;
   for (const a of rows.slice(0, o.max)) {
     const task = await leadTask(d.storage, a);
     const r = await runQueuedLead({ ...d, task, run_id: task.task_id, synthetic: a.synthetic }, a, {
       ...(o.cfg ? { cfg: o.cfg } : {}),
       ...(o.offers ? { offers: o.offers } : {}),
+      ...(o.notice_status !== undefined ? { notice_status: o.notice_status } : {}),
     });
     if (r.state === "enriched") enriched++;
+    else if (r.state === "letter") letters++;
     else if (r.state === "held") held[r.reason] = (held[r.reason] ?? 0) + 1;
     else waiting++;
   }
-  return { enriched, held, waiting };
+  return { enriched, letters, held, waiting };
 }

@@ -1,12 +1,13 @@
-# Outbound phase 7: the cockpit and the end-to-end run — NOT PASSED (stopped on a rule conflict)
+# Outbound phase 7: the cockpit and the end-to-end run — PASSED
 
-Plan: `PLAN-outbound.md` §10–§11 Phase 7 (approved 2026-12-05). Checks: `pnpm gate:outbound --phase 7`
-→ `docs/gates/outbound-phase-7-checks.md` (7/7 checks pass). Fakes only: **£0 external spend**.
+Plan: `PLAN-outbound.md` §10–§11 Phase 7 (approved 2026-12-05), plus Archie's Phase 7 decision (2026-12-07):
+option A, extended, logged as **D10** (business-controlled domain + UK/US market split) and **D11** (the
+named-person switch). Checks: `pnpm gate:outbound --phase 7` → `docs/gates/outbound-phase-7-checks.md`
+(**10/10 pass**). Fakes only: **£0 external spend**.
 
-**Why it isn't passed:** the end-to-end run reaches the send step and the **existing** `send_email`
-outreach rules refuse it. Making it pass means loosening a guardrail, and that's your call, not mine
-(see "Open question" below). The test pins today's refusal, so it will tell us the moment the rule changes.
-The tag `outbound-phase-7` was **not** made.
+The first run of this phase stopped on a rule conflict: the existing `send_email` rules refused every
+map-found, no-website business. Archie chose option A, extended; it is built below and the end-to-end run
+now passes.
 
 ## What was built
 - **Missions** (`#/missions`): one card per approved campaign. Open one to see its funnel:
@@ -43,65 +44,93 @@ The tag `outbound-phase-7` was **not** made.
   - "Release" (your recorded answer through `/api/decisions/:id/decide`) frees only the listed
     businesses that are still held.
   - The card is made by the `enrich_queue` job after each pull.
-- **End-to-end test on fakes** (`outbound-e2e.test.ts`), in seven steps, with every number checked against
-  a hand count:
+- **D10, business-controlled domain.** An address may be emailed when its domain is the business's website
+  domain, or the domain of an email/website the business publishes on its own Maps listing (Facebook joins when
+  that source exists). Each domain carries where it came from (source, field, fetched_at), stored on the touch
+  (`address_basis`, `domain_provenance`; migration core 0046). Free-mail domains never count.
+  - `treg_local_business` (the Maps data) now has the same contact limits as an address from the company's
+    website: 1 recipient, 3 attempts without a reply, 4 days apart. `treg_people` still has none.
+  - **UK:** Gmail/Hotmail stay blocked. A UK business with no business-controlled email gets a **letter** when
+    its campaign allows letters, otherwise it is held. Letters are **off** in `send-rules.json`
+    (`letters.allowed: false`) until you switch them on. In a dry run a letter is prepared (PDF + unpublished
+    demo page) and waits for your weekly print batch.
+  - **US:** a Gmail-type address is allowed only if it is exactly the one the business publishes on its own
+    listing, NeverBounce says valid, and the CAN-SPAM pack passes. The send records
+    `basis = business_published_address`.
+- **D11, the named-person switch.** A named person is emailed only when the LIA reference is set, the Article 14
+  notice page URL is configured **and answers 200** (checked each run), the business is a UK Companies
+  House-matched company, and the contact is valid with its provenance. Today the LIA and the URL are both
+  empty, so named people stay off. The tests check both states.
+- **Packs uk@3 / us@3** carry the new rules (`*.controlled_domain`, `us.free_mail_published`, `*.named_switch`).
+  `send_email` re-checks all of it itself, reading from storage, never trusting what the caller passes.
+- **End-to-end test on fakes** (`outbound-e2e.test.ts`), 9 steps, every number checked against a hand count:
   1. A URL goes through offer research to an ICP, which puts its cell on the scrape list.
-  2. The Bolton plumber cell is mapped: 3 rows, 2 matched to companies.
-  3. A plan is made and approved through `/decide`: 2 allocated.
-  4. Enrich: Alpha becomes valid; Beta is a catch-all and is held.
-  5. Send in a dry run: **refused (see below)**.
-  6. The CRM and Missions numbers match the hand count.
-  7. One held card is made and answered.
+  2. Two cells are mapped: Bolton plumbers (4 rows, 3 matched to companies) and Tampa plumbers (1 row,
+     Joe's Plumbing, a published Gmail address).
+  3. A plan is made and approved through `/decide`: UK Alpha, Beta and Gamma (Gamma as a letter), US Joe's.
+     Dave's Drains (UK, Gmail only, not matched) is never in it.
+  4. Enrich: Alpha valid; Beta a catch-all, held; Gamma (no website, no business email) gets a **dry-run
+     letter** addressed to its registered name and office; Joe's valid.
+  5. Alpha's email passes every check on a business-controlled domain (uk@3, basis
+     `business_controlled_domain`, provenance = its Maps listing) and is **sent in a dry run**.
+  6. (5b) Joe's (US) published Gmail passes us@3 and is **sent in a dry run**, basis
+     `business_published_address`.
+  7. (5c) Dave's Drains: never approved, so never touched: no call, no spend, and `send_email` would refuse
+     its Gmail anyway.
+  8. The CRM and Missions numbers match the hand count (UK: 1 sent; US: 1 sent).
+  9. Beta's held lead makes one batched card, answered only through `/decide`.
 
 ## Protocol
 | Check | Result |
 |---|---|
 | `pnpm check` (typecheck + lint + tests) | pass |
-| Full suite | **177 files, 1,491 tests passed, 0 skipped** (before: 174 files, 1,462) |
-| Pass + fail test per new rule | yes: `cockpit.test.ts` (10 tests): funnel, synthetic, holdout, tracks, held cards (one card, default/keep, release) |
-| Hard-gate test | still passes. Releasing a held lead moves state only through `applyHeldAnswer`, in the plan module, on your recorded answer |
-| Architecture tests | pass, with 5 new (`outbound Phase 7: the cockpit`): the cockpit routes are GET only; the cockpit figures never call a model or a tool, or move an allocation; the new screens have no decide call; a held answer moves allocations only in the plan module; every cockpit touch query excludes the holdout |
-| Migrations up/down + placement | no migration this phase; placement test passes; prod-copy rehearsal `pnpm rehearse:prod` passed |
-| End-to-end smoke on fakes | **steps 1–4, 6 and 7 pass; step 5 (send) is refused by the existing outreach rules**: open question below |
-| Cost on fakes ≤ 1.5× estimate | pass: the cockpit is deterministic (£0). The E2E run's spend is the existing per-call fake prices |
-| UI at 390 px | Missions (seeded, empty, error), the funnel, the CRM row (seeded, error) and Command (seeded, empty): no sideways scroll (`tests/outbound-cockpit-ui.test.ts`). Screens are in `docs/screens/outbound-7/` |
-| CI | green: https://github.com/archiejenko/Agent-engine/actions/runs/47651822986 (commit d0fcf68) |
+| Full suite | **178 files, 1,514 tests passed, 0 skipped** (before this decision: 177 files, 1,491) |
+| Pass + fail test per new rule | yes: `d10-d11.test.ts` (12 tests): controlled domains + provenance, contact policy, UK split (letter/held, refusal), US published free-mail (route, send_email, comply), the parser and contact picker, and the named switch off/on; plus `cockpit.test.ts` (10) for the cockpit |
+| Hard-gate test | still passes. A letter goes only through `prepare_letter`, which needs a `letter` allocation; releasing a held lead moves state only through `applyHeldAnswer` |
+| Architecture tests | pass (53), with 3 new: the domain rule, named switch and letter node never call a model; a letter goes out only through `prepare_letter` behind the allocation gate; `send_email` re-reads the controlled domains and the named switch itself |
+| Migrations up/down + placement | migration core 0046 (`touches.address_basis`, `domain_provenance`) up → down → up in the placement test; prod-copy rehearsal `pnpm rehearse:prod` passed (core 46, facts 8, telemetry 6) |
+| End-to-end smoke on fakes | **all 9 steps pass** (above) |
+| Cost on fakes ≤ 1.5× estimate | pass: the new rules are deterministic (£0). The E2E's spend is the existing per-call fake prices; Dave's Drains costs £0 and 0 calls |
+| UI at 390 px | Missions (seeded, empty, error), the funnel, the CRM row (seeded, error) and Command (seeded, empty): no sideways scroll (`tests/outbound-cockpit-ui.test.ts`, 7/7). Screens in `docs/screens/outbound-7/` |
+| CI | CI_LINE |
 
 ## Changed old tests (why)
-- None was edited. Two old screens changed on purpose:
-  - the Missions placeholder is replaced by the real page;
-  - Command (`#/`) now has the headline above the old cockpit.
+Every change follows from D10/D11; none loosens a check.
+- `guardrails.test` config sync: 4 packs / 28 rules → 6 / 33 (the new uk@3, us@3 and their 5 rules).
+- `send-rules.test`:
+  - the routing inputs gain `email_controlled` / `email_published` (new required fields);
+  - "the newest pack applies": uk@2/us@2 → uk@3/us@3;
+  - named off-domain / no-LIA cases are now also blocked by `uk.controlled_domain` / `*.named_switch` (one
+    more id in each expected list);
+  - "with an LIA recorded, a named director": now also passes `notice_status: 200` (D11 needs the notice page);
+  - "without an LIA": the held reason also names `uk.named_switch`.
+- `send-reply.test`:
+  - the role-address touch: pack uk@2 → uk@3, plus `address_basis`;
+  - named person + LIA: refused until the notice page answers 200, then passes as before;
+  - "send@1 refuses a named person without an LIA": the touch is built with `notice_status: 200` first, so the
+    test still checks send@1's own LIA refusal.
+- `smoke.test`: each fake business's comply input names its own domain (D10 now checks the address is on it).
+- `apps/api` `app.test` health: migrations 45 → 46 (core 45 → 46), for 0046.
+- `apps/api` `opportunity-runtime.test`: comply pack uk@2 → uk@3.
+- `outbound-e2e.test.ts` is this phase's own test: the step that pinned the old refusal is replaced by the
+  passing sends, and the letter and US steps are added.
 
-  The existing dashboard tests pass unchanged.
-
-## Open question (the reason for stopping)
-The end-to-end send of a Maps-found business's `info@` address is refused by `send_email`'s existing
-checks (`packages/infra/src/outreach.ts`), for two reasons:
-1. **No contact policy for Maps-listed addresses.** `infra.json` has a policy for addresses from the
-   company's own website, but none for `treg_local_business` (the Maps data). So no address found on the
-   map can ever be emailed, even in a dry run.
-2. **The role address must be on the business's own website domain.** `web_build` is aimed at
-   businesses with **no** website, so its targets never have one, and no `web_build` email from the map
-   can pass.
-
-I added a policy to try it, found reason 2 behind it, and **undid the change**. Loosening a guardrail
-isn't mine to decide. Options:
-- **A (my recommendation):**
-  - add a `treg_local_business` policy, the same as the website one (1 recipient, 3 attempts, 4 days
-    apart);
-  - accept a non-free-mail domain from the business's own Maps listing as its own domain, for companies
-    matched to Companies House, with where it came from recorded.
-
-  Gmail or Hotmail addresses would still be refused.
-- **B:** keep the rule. `web_build` goes only to businesses with an outdated website; businesses with no
-  website get letters.
-- **C:** leave it as it is: no `web_build` emails from the map.
-
-Also before Phase 9: the same check still refuses any named person's address (role addresses only),
-even once you record an LIA. That needs the same kind of decision.
+The dashboard's two intended screen changes from the first run (Missions page, Command headline) stand.
 
 ## Deviations
-- **Maps rank isn't shown** (`maps_rank` is null): the Local Falcon tool arrives in Phase 8, and only for
-  offers that use rank.
-- **"In the registry"** is known only for campaigns made from Market Map cells; others show "not known".
+- **Letters are off in config.** The E2E switches them on in its own rules; production stays off until you set
+  `letters.allowed: true` in `send-rules.json`.
+- **A letter counts as "enriched", not "sent"**, until your print batch posts it.
+- **Maps rank isn't shown** (`maps_rank` is null): Local Falcon arrives in Phase 8, and only for rank offers.
+- **"In the registry"** is known only for campaigns made from Market Map cells.
 - **Expected value** = the plan's assumed P(paid) × the offer's price, labelled assumed (rule 23).
+- New known biases #44–#49 in `docs/known-biases.md`.
+
+## Open items for Archie
+1. **US opt-out wording (#49).** `us.opt_out` doesn't accept the quoted footer ("reply 'stop'") the way
+   `uk.opt_out` v2 does, so US drafts need "reply stop" unquoted. I didn't change the rule (compliance rules are
+   yours). Recommendation: give `us.opt_out` the same quote handling as the UK rule.
+2. **Letters:** switch on `letters.allowed` when you're ready to print and post.
+3. **Named people:** set `lia_ref` and `named_person.notice_url` (the Article 14 page, D4) to switch D11 on.
+4. **US named addresses** found on Maps (e.g. `joe@joesplumbing.com`) are refused (#44); say if you want
+   addresses the business publishes on its own listing treated as role contacts.

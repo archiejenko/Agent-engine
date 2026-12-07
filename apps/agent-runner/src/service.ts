@@ -6,6 +6,7 @@ import {
   loadMarketPacksConfig,
   loadModelsConfig,
   loadProductsConfig,
+  loadSendRulesConfig,
   loadUniverseConfig,
   type ModelsConfig,
   rawOpportunity1,
@@ -78,6 +79,7 @@ import {
   makeSuppressor,
   NODE_FAKE_HANDLERS,
   noteCandidateIcp,
+  noticePageStatus,
   opportunityHost,
   providerRepliesSince,
   touchStartFor,
@@ -276,6 +278,8 @@ export class AgentService {
   readonly batch: BatchModelPort;
   readonly suppress: SuppressFn;
   readonly email: EmailSender;
+  /** D11: the Article 14 notice page's live status (named-person switch; fail closed). */
+  readonly noticeStatus: () => Promise<number | null>;
   readonly alerts: AlertChannel;
   readonly inbox: Inbox;
   readonly ctx: VerificationContext;
@@ -343,7 +347,16 @@ export class AgentService {
       ctx,
       fetcher: d.fetcher ?? new FakeWebFetcher(new Map()),
     });
-    registerOutreachTools(this.tools, { storage: d.storage, cfg: this.infra, email: this.email });
+    const fetcher = d.fetcher ?? new FakeWebFetcher(new Map());
+    // D11: send_email reads the Article 14 notice page's live status itself (fail closed).
+    this.noticeStatus = () =>
+      noticePageStatus(fetcher, loadSendRulesConfig().named_person.notice_url);
+    registerOutreachTools(this.tools, {
+      storage: d.storage,
+      cfg: this.infra,
+      email: this.email,
+      noticeStatus: this.noticeStatus,
+    });
     registerLetterTools(this.tools, { storage: d.storage, cfg: this.infra });
     registerMailboxTools(this.tools, { mailbox: storageMailbox(d.storage) });
     // Integrations (I1): every outside tool in integrations.json, through this same registry.
@@ -642,7 +655,13 @@ export class AgentService {
     });
     if (!gate.allowed) return refuse(`not in an approved campaign: ${gate.reason}`);
     const ts = await touchStartFor(
-      { storage: this.storage, ctx: this.ctx, cfg: this.infra, now: () => new Date() },
+      {
+        storage: this.storage,
+        ctx: this.ctx,
+        cfg: this.infra,
+        now: () => new Date(),
+        noticeStatus: this.noticeStatus,
+      },
       c,
       entityId,
       { holdout: o.holdout },

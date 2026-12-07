@@ -236,9 +236,11 @@ beforeEach(async () => {
 
 describe("comply uk@2 / us@2: one pass and one fail per new rule", () => {
   const ok = (i: ComplyInput) => comply(i);
-  it("passes: the newest pack applies (uk@2, us@2)", () => {
-    expect(ok(good("UK")).pack).toBe("uk@2");
-    expect(ok(good("US")).pack).toBe("us@2");
+  // D10/D11 (2026-12-07): the newest packs are now uk@3 and us@3 (they add the domain rule, the US
+  // published-address rule and the named-person switch).
+  it("passes: the newest pack applies (uk@3, us@3)", () => {
+    expect(ok(good("UK")).pack).toBe("uk@3");
+    expect(ok(good("US")).pack).toBe("us@3");
   });
   it("passes: a named, verified director at a Ltd on its own domain, with provenance and an LIA", () => {
     const r = ok(goodNamed("UK"));
@@ -255,18 +257,23 @@ describe("comply uk@2 / us@2: one pass and one fail per new rule", () => {
   });
   it("fails: a named address off the business's own domain", () => {
     const r = ok(BREAK.named_email_corporate(good("UK")));
-    expect(r.blocked_by).toEqual(["uk.named_email_corporate"]);
+    // D10: off the business-controlled domains, so the domain rule blocks it too.
+    expect(r.blocked_by).toEqual(["uk.named_email_corporate", "uk.controlled_domain"]);
   });
   it("fails: a named address without an LIA reference, or not verified valid", () => {
+    // D11: no LIA also keeps the named-person switch off.
     expect(ok(BREAK.named_person_verified(good("UK"))).blocked_by).toEqual([
       "uk.named_person_verified",
+      "uk.named_switch",
     ]);
     const i = goodNamed("UK");
     expect(
       ok({ ...i, recipient: { ...i.recipient, email_verified: "unknown" } }).blocked_by,
     ).toContain("uk.named_person_verified");
+    // D11: a US named person is never switched on (needs a UK Companies House match).
     expect(ok(BREAK.named_person_verified(good("US"))).blocked_by).toEqual([
       "us.named_person_verified",
+      "us.named_switch",
     ]);
   });
   it("fails: a free-mail address is never emailed (UK)", () => {
@@ -320,6 +327,9 @@ describe("routing (not comply): sme_letter or held", () => {
     company_type: "ltd",
     recipient_type: "corporate" as const,
     email: "info@acme.co.uk",
+    // D10 (2026-12-07): the route now also says whether the address is business-controlled / published.
+    email_controlled: true,
+    email_published: false,
     letters_allowed: true,
     has_postal_address: true,
   };
@@ -547,9 +557,10 @@ describe("the pipeline: contacts → verify → comply pre-check → report", ()
     const r = await runQueuedLead(
       await envFor(await registry(fakeRest()), await allocationOf(BIZ)),
       await allocationOf(BIZ),
-      { cfg: LIA },
+      // D11: the LIA AND a live Article 14 notice page.
+      { cfg: LIA, notice_status: 200 },
     );
-    expect(r.state).toBe("enriched");
+    expect(r).toMatchObject({ state: "enriched" });
     const named = (await storage.contacts.forBusiness(BIZ)).find((c) => c.kind === "named_person");
     expect(r.state === "enriched" && r.contact_id).toBe(named?.contact_id);
   });
@@ -562,7 +573,11 @@ describe("the pipeline: contacts → verify → comply pre-check → report", ()
       await allocationOf(BIZ),
       { cfg: { ...LIA, lia_ref: null } },
     );
-    expect(r).toEqual({ state: "held", reason: "comply:uk.named_person_verified" });
+    // D11: the named-person switch is off too.
+    expect(r).toEqual({
+      state: "held",
+      reason: "comply:uk.named_person_verified,uk.named_switch",
+    });
   });
 
   it("fails: catch-all is held and counted, never reported on or sent", async () => {

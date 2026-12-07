@@ -724,6 +724,7 @@ const GATES: Record<string, { files: string[]; checks: Check[]; notes: string[] 
     files: [
       "packages/nodes/src/__tests__/cockpit.test.ts",
       "packages/nodes/src/__tests__/outbound-e2e.test.ts",
+      "packages/nodes/src/__tests__/d10-d11.test.ts",
       "tests/outbound-cockpit-ui.test.ts",
       "tests/architecture.test.ts",
     ],
@@ -774,15 +775,47 @@ const GATES: Record<string, { files: string[]; checks: Check[]; notes: string[] 
       },
       {
         criterion:
-          "End to end on fakes: URL → ICP → map → plan → approve → enrich → send (dry run) → CRM, every number matching a hand count. Send step: the touch is built correctly and send_email REFUSES it today (open decision, see the report)",
+          "End to end on fakes: URL → ICP → map → plan → approve → enrich → send (dry run) → CRM, every number matching a hand count. Alpha dry-run sent; Beta held for the batch card; Dave's Drains (UK free-mail, never approved) never touched; a UK no-website company gets a dry-run letter; a US no-website business with a published Gmail gets a dry-run send",
         tests: [
           "1. URL: offer research finds the ICP, and its cell goes on the scrape list",
-          "2. map: the Bolton plumber cell is mapped from the Maps file",
-          "3. plan → approve: one campaign of the 2 eligible companies",
-          "4. enrich: the pull queues both; Alpha is enriched (valid), Beta is held (catch-all)",
-          "5. send (dry run): the touch carries origin, contact and offer, and send_email refuses it today",
+          "2. map: the Bolton plumber cell (4 members, 3 matched companies) and the Tampa plumber cell (1)",
+          "3. plan → approve: UK Alpha, Beta, Gamma (1 letter) and US Joe's, allocated only by Archie's answer; Dave's never",
+          "4. enrich: Alpha enriched (valid), Beta held (catch-all), Gamma lettered (dry run), Joe's enriched (valid)",
+          "5. send (dry run): Alpha's email passes every check on a business-controlled domain (D10)",
+          "5b. send (dry run): Joe's (US) published Gmail address passes CAN-SPAM, basis business_published_address",
+          "5c. Dave's Drains (UK, free-mail, unmatched): never approved, so never touched",
           "6. CRM + Missions: every number matches the hand count",
           "7. held items: one batched card for the campaign, answered only through decide",
+        ],
+      },
+      {
+        criterion:
+          "D10: a business-controlled domain (website, or an email/website on the business's own listing) with provenance; never free-mail; treg_local_business has company_website's contact policy",
+        tests: [
+          "passes: the website domain and a listing email's domain both count, each with source, field and fetched_at",
+          "fails: a free-mail domain is never business-controlled, and a people-finder address isn't a listing",
+          "passes: the policy exists with the company_website limits",
+          "fails: treg_people has no policy of its own (named people only via D11)",
+        ],
+      },
+      {
+        criterion:
+          "D10 market split: UK free-mail blocked, no controlled email → letter (if the campaign allows) else held; US free-mail only when the business publishes it, verified valid, CAN-SPAM pack passes (basis business_published_address)",
+        tests: [
+          "passes: a controlled business address is emailed; send_email records basis business_controlled_domain",
+          "fails: UK free-mail or off-domain → a letter when the campaign allows letters, else held; send_email refuses",
+          "passes: a published, valid Gmail is emailed with basis business_published_address (route, send_email, comply)",
+          "fails: an unpublished, a people-finder or an unverified Gmail is refused",
+          "passes/fails: the Maps parser keeps a published free-mail address for a US file only",
+        ],
+      },
+      {
+        criterion:
+          "D11: named people only with lia_ref + a live (200) Article 14 notice page + a UK CH-matched corporate + a valid contact with provenance; both states tested",
+        tests: [
+          "fails: refused while the config is missing (no LIA, no notice URL, notice not 200)",
+          "passes: allowed once LIA + a live notice page + a UK CH-matched corporate + a valid contact with provenance",
+          "fails: even with the switch on, a US business (no CH match) or an unverified contact is refused",
         ],
       },
       {
@@ -799,8 +832,8 @@ const GATES: Record<string, { files: string[]; checks: Check[]; notes: string[] 
       },
     ],
     notes: [
-      "Fakes only: £0 external spend. No migration this phase.",
-      "NOT PASSED: the end-to-end send is refused by send_email's existing outreach rules (no contact policy for Maps-listed addresses; role address must be on the business's own website domain, and web_build targets have no website). Loosening that is Archie's decision, so the test pins today's refusal.",
+      "Fakes only: £0 external spend. Migration 0046 (touches.address_basis + domain_provenance), up/down tested.",
+      "Decisions D10 (business-controlled domain + market split) and D11 (named-person switch), Archie 2026-12-07, implemented as packs uk@3/us@3; letters stay off in send-rules.json until Archie switches them on.",
     ],
   },
 };

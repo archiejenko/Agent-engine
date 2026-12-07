@@ -304,6 +304,26 @@ export const SendRulesConfig = z
     customers: z
       .strictObject({ cross_sell_window_days: z.number().int().positive() })
       .default({ cross_sell_window_days: 60 }),
+    /**
+     * Decision D10 (Archie, 2026-12-07): the sources that are the business's OWN listing (Maps, Facebook).
+     * An email or website published there marks a business-controlled domain, and (US only) a free-mail
+     * address published there may be written to (basis business_published_address).
+     */
+    listing_sources: z.array(z.string().min(1)).default(["treg_local_business"]),
+    /**
+     * Decision D11 (Archie, 2026-12-07): named-person emails are switched on only when lia_ref is set AND
+     * the Article 14 notice page is configured and answers 200 (checked live, fail closed).
+     */
+    named_person: z
+      .strictObject({ notice_url: z.string().url().startsWith("https://").nullable() })
+      .default({ notice_url: null }),
+    /**
+     * D10: a UK campaign may send letters to matched companies with no business-controlled email (to the
+     * registered office). Off unless Archie turns it on; a campaign carries its own copy when approved.
+     */
+    letters: z
+      .strictObject({ allowed: z.boolean(), offers: z.array(z.string().min(1)) })
+      .default({ allowed: false, offers: [] }),
   })
   .refine(
     (c) =>

@@ -81,6 +81,12 @@
         "max_attempts_without_reply": 3,
         "min_days_between": 4
       },
+      "treg_local_business": {
+        "_note": "Decision D10 (Archie, 2026-12-07): the address the business publishes on its own Maps listing; same limits as company_website. treg_people (the people finder) has no policy: named people only via guardrail rule 4 (D11).",
+        "max_recipients_per_send": 1,
+        "max_attempts_without_reply": 3,
+        "min_days_between": 4
+      },
       "beauhurst": {
         "max_recipients_per_send": 5,
         "max_attempts_without_reply": 4,

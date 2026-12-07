@@ -22,6 +22,8 @@ export function good(market: Market): ComplyInput {
       recipient_type: "corporate",
       company_type: "ltd",
       ch_matched: true,
+      // D10: the address is on the business's website domain (business-controlled).
+      business_domain: "sample.example",
     },
     contact_source: { source_id: "company_website", registered: true, harvested: false },
     message: {
@@ -96,6 +98,22 @@ export const BREAK: Record<CheckFn, (i: ComplyInput) => ComplyInput> = {
     ...goodNamed(i.market),
     named: { ...(goodNamed(i.market).named as NonNullable<ComplyInput["named"]>), lia_ref: "" },
   }),
+  // D10 / D11 (uk@3, us@3)
+  business_controlled_domain: (i) => ({
+    ...i,
+    recipient: { ...i.recipient, email: "info@elsewhere.example" },
+  }),
+  free_mail_published_only: (i) => ({
+    ...i,
+    recipient: { ...i.recipient, email: "sample.ltd@gmail.com", published_by_business: false },
+  }),
+  named_person_switch: (i) => ({
+    ...goodNamed(i.market),
+    named: {
+      ...(goodNamed(i.market).named as NonNullable<ComplyInput["named"]>),
+      notice_status: null,
+    },
+  }),
   email_verification_ok: (i) => ({
     ...i,
     recipient: { ...i.recipient, email_verified: "catchall" },
@@ -129,12 +147,24 @@ export function goodNamed(market: Market): ComplyInput {
       tool_id: "people_email_find",
       fetched_at: NOW,
       lia_ref: "LIA-2026-01",
+      // D11: the Article 14 notice page answered 200.
+      notice_status: 200,
     },
   };
 }
 
+/**
+ * Rules that fail together by design: an unknown recipient type isn't a corporate subscriber; a
+ * free-mail or off-domain address isn't on a business-controlled domain (D10); and in the US a named
+ * person is never switched on (D11 needs a UK Companies House match), so every named break there also
+ * trips the switch.
+ */
 export const ALSO_FAILS: Partial<Record<CheckFn, string[]>> = {
   uk_recipient_type_known: [".corporate_only"],
+  free_mail_blocked: [".controlled_domain"],
+  free_mail_published_only: [".controlled_domain"],
+  named_email_corporate: [".controlled_domain", ".named_switch"],
+  named_person_verified: [".named_switch"],
 };
 
 const OPP = "opp_test@1";

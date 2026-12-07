@@ -3,7 +3,10 @@
  * read first-hand from MapsData's docs on 2026-12-05. The parser keeps only what the Market Map needs:
  * - a column we don't know (reviews, owner names, anything new) is dropped before anything is stored;
  * - review text, reviewer and owner names never get through (no column for them is kept);
- * - a free-mail address (gmail…) is never kept: only a `free_mail` flag survives;
+ * - a free-mail address (gmail…) is never kept: only a `free_mail` flag survives. Decision D10 (Archie,
+ *   2026-12-07): a US file keeps the free-mail address the business itself publishes on its listing
+ *   (`keepFreeMail`), because a US business may be written to there (basis business_published_address);
+ *   a UK file still never keeps one;
  * - a file missing a column we rely on is refused (`schema_drift`), never half-read.
  * Everything in the file is untrusted data: values are trimmed, length-capped and type-checked.
  */
@@ -33,7 +36,10 @@ const REQUIRED = ["name", "email", "website", "address", "zip_code", "rating", "
 export interface MapsRow {
   name: string;
   phone: string | null;
-  /** Only a non-free-mail address survives; free-mail ones become `free_mail: true` and null here. */
+  /**
+   * Only a non-free-mail address survives; free-mail ones become `free_mail: true` and null here, except
+   * in a US file read with `keepFreeMail` (D10: the business's own published address).
+   */
   email: string | null;
   has_email: boolean;
   free_mail: boolean;
@@ -128,7 +134,11 @@ export function websiteDomain(website: string | null, domain: string | null): st
   return host;
 }
 
-export function parseMapsCsv(text: string, freeMailDomains: string[]): MapsRow[] {
+export function parseMapsCsv(
+  text: string,
+  freeMailDomains: string[],
+  o: { keepFreeMail?: boolean } = {},
+): MapsRow[] {
   const table = parseCsv(text);
   const header = (table[0] ?? []).map((h) => h.trim().toLowerCase());
   const missing = REQUIRED.filter((c) => !header.includes(c));
@@ -160,7 +170,7 @@ export function parseMapsCsv(text: string, freeMailDomains: string[]): MapsRow[]
     rows.push({
       name,
       phone: cap(get(r, "phone"), 40),
-      email: email && !isFree ? email : null,
+      email: email && (!isFree || o.keepFreeMail === true) ? email : null,
       has_email: email !== null,
       free_mail: isFree,
       domain,

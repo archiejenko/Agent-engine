@@ -654,3 +654,32 @@ describe("outbound Phase 7: the cockpit (PLAN-outbound.md §11 Phase 7)", () => 
     for (const q of replyQueries) expect(q).toMatch(/holdout = 0/);
   });
 });
+
+describe("outbound D10/D11: business-controlled domains, letters and the named switch (2026-12-07)", () => {
+  const read = (f: string) => readFileSync(join(ROOT, f), "utf8");
+
+  it("the domain rule, the named switch and the letter node never call a model", () => {
+    for (const f of [
+      "packages/infra/src/controlled-domain.ts",
+      "packages/nodes/src/named-switch.ts",
+      "packages/nodes/src/outbound-letter.ts",
+    ])
+      expect(read(f)).not.toMatch(/\.complete\(|ModelClient|batchComplete/);
+  });
+
+  it("a letter goes out only through prepare_letter, behind the allocation gate", () => {
+    const l = read("packages/nodes/src/outbound-letter.ts");
+    const calls = [...l.matchAll(/tools\.call\(\s*"([a-z_]+)"/g)].map((m) => m[1]);
+    expect(calls).toEqual(["prepare_letter"]);
+    expect(read("packages/infra/src/playbooks/sme_letter.ts")).toMatch(
+      /requires_allocation: "letter"/,
+    );
+  });
+
+  it("send_email re-reads the business-controlled domains and the named switch itself (never trusts the caller)", () => {
+    const o = read("packages/infra/src/outreach.ts");
+    expect(o).toMatch(/await controlledDomains\(storage, businessId/);
+    expect(o).toMatch(/if \(!rules\.lia_ref\) return "no LIA reference"/);
+    expect(o).toMatch(/if \(o\.noticeStatus !== 200\)/);
+  });
+});

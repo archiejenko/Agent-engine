@@ -32,6 +32,9 @@ export interface SendNodeInput {
     contact_source: string;
     company_type: string | null;
     company_domain: string | null;
+    /** D10: the business's market and canonical id (send_email re-reads its domains from storage). */
+    market?: "UK" | "US";
+    business_id?: string;
     subject: string;
     body: string;
   };

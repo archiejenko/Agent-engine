@@ -1,7 +1,19 @@
-import { type InfraConfig, legalDetailsArePlaceholders, tradingDisclosure } from "@ae/config";
+import {
+  type InfraConfig,
+  legalDetailsArePlaceholders,
+  loadSendRulesConfig,
+  type SendRulesConfig,
+  tradingDisclosure,
+} from "@ae/config";
 import type { EmailSender, Inbox } from "@ae/ports";
 import type { EffectRow, Storage, StoredTask } from "@ae/storage";
 import { contactBlock, recordContactBlocked } from "./contact.ts";
+import {
+  controlledDomains,
+  type DomainProvenance,
+  freeMailDomains,
+  publishedAddress,
+} from "./controlled-domain.ts";
 import { recordOutcome } from "./ledger.ts";
 import { receiveEmail } from "./mailbox.ts";
 import type { SuppressFn } from "./suppress-port.ts";
@@ -12,7 +24,14 @@ import type { ToolRegistry } from "./tools.ts";
  * - one global suppression list (address or whole domain);
  * - UK rules: the sender is identified and an opt-out is included — both appended here, never by a model;
  *   sends where the recipient type is unknown are blocked (only corporate subscribers: companies with a
- *   corporate company type, at a role-based address on the company's own domain);
+ *   corporate company type, at a role-based address on a business-controlled domain, never free-mail);
+ * - decision D10 (Archie, 2026-12-07): "business-controlled" = the business's website domain, or the
+ *   domain of an email/website it publishes on its own listing (provenance read from storage, recorded
+ *   on the result). US (CAN-SPAM): a free-mail address only when it is the one the business publishes on
+ *   its own listing and is verified valid (basis business_published_address);
+ * - decision D11: a named person only when the LIA reference is set, the Article 14 notice page answers
+ *   200, the business is a UK Companies House-matched corporate subscriber and the address is verified
+ *   valid with provenance; otherwise role addresses only, as before;
  * - per-source contact policy: max recipients per send, max attempts without a reply, min days between;
  * - kill switch on → dry run (outbox only); no real sending domain configured → refuse real sends.
  * Refusals are recorded in the outbox as "blocked" with the reason.
@@ -27,6 +46,15 @@ export interface SendArgs {
   company_domain: string | null;
   subject: string;
   body: string;
+  /** D10: the business's market (absent = UK, the stricter rules) and canonical id. */
+  market?: "UK" | "US";
+  business_id?: string;
+}
+
+export interface SendCheck {
+  reason: string | null;
+  address_basis: "business_controlled_domain" | "business_published_address" | null;
+  provenance: DomainProvenance[];
 }
 
 const ROLE = /^(info|hello|enquiries|enquiry|contact|sales|office|admin|team)@/i;
@@ -41,33 +69,119 @@ export async function checkSend(
   cfg: InfraConfig,
   a: SendArgs,
   now = Date.now(),
+  o: { noticeStatus?: number | null; sendRules?: SendRulesConfig } = {},
 ): Promise<string | null> {
-  const policy = cfg.outreach.contact_policy[a.contact_source];
-  if (!policy) return `no contact policy for source ${a.contact_source}`;
-  if (a.recipients.length === 0) return "no recipient";
+  return (await checkSendDetail(storage, cfg, a, now, o)).reason;
+}
+
+/** The send check with what it relied on (D10's basis and provenance), recorded on the send's result. */
+export async function checkSendDetail(
+  storage: Storage,
+  cfg: InfraConfig,
+  a: SendArgs,
+  now = Date.now(),
+  o: { noticeStatus?: number | null; sendRules?: SendRulesConfig } = {},
+): Promise<SendCheck> {
+  const no = (reason: string): SendCheck => ({ reason, address_basis: null, provenance: [] });
+  const rules = o.sendRules ?? loadSendRulesConfig();
+  const market = a.market ?? "UK";
+  const businessId =
+    a.business_id ?? (/^[A-Z0-9]{8}$/i.test(a.entity_id) ? `gb-ch:${a.entity_id}` : a.entity_id);
+  const free = new Set(freeMailDomains());
+  const domainOf = (e: string) => e.split("@").pop()?.toLowerCase() ?? "";
+  const stored = await storage.contacts.forBusiness(businessId);
+  const contactOf = (r: string) => stored.find((c) => c.email?.toLowerCase() === r.toLowerCase());
+  const isNamed = (r: string) => {
+    const c = contactOf(r);
+    return c ? c.kind === "named_person" : !ROLE.test(r);
+  };
+  // D11: the named-person switch, every condition re-read here (never taken from the caller).
+  const namedBlock = (r: string): string | null => {
+    const c = contactOf(r);
+    if (!rules.lia_ref) return "no LIA reference";
+    if (o.noticeStatus !== 200) return "the Article 14 notice page isn't live";
+    if (market !== "UK" || !/^gb-ch:/i.test(businessId))
+      return "needs a UK Companies House-matched corporate subscriber";
+    if (c?.verify_result !== "valid") return "not verified valid";
+    if (!c.source_id || !c.tool_id || !c.fetched_at) return "no provenance";
+    return null;
+  };
+  // treg_people (the people finder) has no policy of its own: named people go only via D11, under the
+  // same limits as an address from the company's website.
+  const policy =
+    cfg.outreach.contact_policy[a.contact_source] ??
+    (a.recipients.length > 0 && a.recipients.every((r) => isNamed(r) && namedBlock(r) === null)
+      ? cfg.outreach.contact_policy.company_website
+      : undefined);
+  if (!policy) return no(`no contact policy for source ${a.contact_source}`);
+  if (a.recipients.length === 0) return no("no recipient");
   if (a.recipients.length > policy.max_recipients_per_send)
-    return `too many recipients (${a.recipients.length} > ${policy.max_recipients_per_send})`;
-  if (!a.company_type || !cfg.outreach.corporate_company_types.includes(a.company_type)) {
-    return `recipient type unknown or not a corporate subscriber (company type ${a.company_type ?? "unknown"}): needs prior consent`;
+    return no(`too many recipients (${a.recipients.length} > ${policy.max_recipients_per_send})`);
+  if (
+    market === "UK" &&
+    (!a.company_type || !cfg.outreach.corporate_company_types.includes(a.company_type))
+  ) {
+    return no(
+      `recipient type unknown or not a corporate subscriber (company type ${a.company_type ?? "unknown"}): needs prior consent`,
+    );
   }
+  // D10: business-controlled domains from storage, plus the website domain the caller names (its own
+  // primary domain, as every caller before D10 passed it).
+  const domains = await controlledDomains(storage, businessId, {
+    listingSources: rules.listing_sources,
+  });
+  const website = a.company_domain?.toLowerCase().replace(/^www\./, "") ?? null;
+  if (website && !free.has(website) && !domains.some((d) => d.domain === website))
+    domains.push({ domain: website, source: "send_args", field: "company_domain", fetched_at: "" });
+  const provenance: DomainProvenance[] = [];
+  let basis: SendCheck["address_basis"] = "business_controlled_domain";
   for (const r of a.recipients) {
-    if (await storage.suppressions.isSuppressed(r)) return `${r} is on the suppression list`;
-    if (!ROLE.test(r)) return `${r} isn't a role-based business address`;
-    if (!a.company_domain || !r.toLowerCase().endsWith(`@${a.company_domain.toLowerCase()}`))
-      return `${r} isn't on the company's own domain`;
+    if (await storage.suppressions.isSuppressed(r)) return no(`${r} is on the suppression list`);
+    const d = domainOf(r);
+    if (free.has(d)) {
+      if (market === "UK")
+        return no(`${r} is a personal mail address (free-mail is never emailed in the UK)`);
+      const pub = await publishedAddress(storage, businessId, r, {
+        listingSources: rules.listing_sources,
+      });
+      if (!pub) return no(`${r} is a personal mail address the business doesn't publish`);
+      if (contactOf(r)?.verify_result !== "valid")
+        return no(`${r}: a published personal address must be verified valid`);
+      provenance.push(pub);
+      basis = "business_published_address";
+    } else {
+      const own = domains.find((x) => x.domain === d);
+      if (!own)
+        return no(
+          `${r} isn't on a business-controlled domain (its own domain: website or listing)`,
+        );
+      provenance.push(own);
+    }
+    if (isNamed(r) && !(free.has(d) && market === "US")) {
+      const why = namedBlock(r);
+      if (why) return no(`${r} isn't a role-based business address (named people are off: ${why})`);
+    }
     const history = (await storage.outbox.forRecipient(r)).filter((m) => m.status !== "blocked");
     if (history.length >= policy.max_attempts_without_reply)
-      return `${r}: already contacted ${history.length} times without a reply`;
+      return no(`${r}: already contacted ${history.length} times without a reply`);
     const last = history.at(-1);
     if (last && now - Date.parse(last.created_at) < policy.min_days_between * 86_400_000)
-      return `${r}: contacted less than ${policy.min_days_between} days ago`;
+      return no(`${r}: contacted less than ${policy.min_days_between} days ago`);
   }
-  return null;
+  return { reason: null, address_basis: basis, provenance };
 }
 
 export function registerOutreachTools(
   registry: ToolRegistry,
-  deps: { storage: Storage; cfg: InfraConfig; email: EmailSender; now?: () => number },
+  deps: {
+    storage: Storage;
+    cfg: InfraConfig;
+    email: EmailSender;
+    now?: () => number;
+    /** D11: the Article 14 notice page's live status; absent = named people stay off (fail closed). */
+    noticeStatus?: () => Promise<number | null>;
+    sendRules?: SendRulesConfig;
+  },
 ) {
   registry.register(
     {
@@ -93,7 +207,11 @@ export function registerOutreachTools(
       const now = deps.now?.() ?? Date.now();
       const sender = deps.cfg.sender.from_email;
       const body = composeEmail(a.body, deps.cfg);
-      let reason = await checkSend(deps.storage, deps.cfg, a, now);
+      const detail = await checkSendDetail(deps.storage, deps.cfg, a, now, {
+        noticeStatus: deps.noticeStatus ? await deps.noticeStatus() : null,
+        ...(deps.sendRules ? { sendRules: deps.sendRules } : {}),
+      });
+      let reason = detail.reason;
       if (!reason) {
         reason = await contactBlock(deps.storage, deps.cfg, a.entity_id, {
           now: new Date(now),
@@ -138,7 +256,9 @@ export function registerOutreachTools(
           task_id: task.task_id,
           headers: { "List-Unsubscribe": `<mailto:${sender}?subject=unsubscribe>` },
           ref: `${a.thread_id}#${a.attempt}`,
-          business_id: `gb-ch:${a.entity_id}`,
+          business_id:
+            a.business_id ??
+            (/^[A-Z0-9]{8}$/i.test(a.entity_id) ? `gb-ch:${a.entity_id}` : a.entity_id),
         },
         dryRun,
         keys,
@@ -148,7 +268,17 @@ export function registerOutreachTools(
       // refuses to send again until someone checks.
       const id = crypto.randomUUID();
       record((s) => recordSend(s, deps.cfg, { a, task, dryRun, id, now, sender, recipient, body }));
-      return { result: { sent: !dryRun, dry_run: dryRun, outbox_id: id, provider_id: r.id } };
+      // D10: what made the address sendable is recorded with the effect (basis and provenance).
+      return {
+        result: {
+          sent: !dryRun,
+          dry_run: dryRun,
+          outbox_id: id,
+          provider_id: r.id,
+          address_basis: detail.address_basis,
+          domain_provenance: detail.provenance,
+        },
+      };
     },
   );
 }

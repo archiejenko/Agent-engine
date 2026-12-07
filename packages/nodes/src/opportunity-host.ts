@@ -6,9 +6,11 @@ import {
   BRIEF_FIELDS,
   buildBrief,
   type CompanyBrief,
+  controlledDomains,
   type EmailDraft,
   externalActionsAllowed,
   type OpportunityHost,
+  publishedAddress,
   runModelBatches,
   type ToolRegistry,
 } from "@ae/infra";
@@ -131,7 +133,14 @@ export async function touchIdFor(c: OpportunityConfig, entityId: string): Promis
  * company (stable, no model). The offer wording comes from `offer-copy.json`.
  */
 export async function touchStartFor(
-  d: { storage: Storage; ctx: VerificationContext; cfg: InfraConfig; now: () => Date },
+  d: {
+    storage: Storage;
+    ctx: VerificationContext;
+    cfg: InfraConfig;
+    now: () => Date;
+    /** D11: the Article 14 notice page's live status (absent: named people stay off). */
+    noticeStatus?: () => Promise<number | null>;
+  },
   c: OpportunityConfig,
   entityId: string,
   o: { holdout: boolean; copy?: OfferCopyConfig },
@@ -202,9 +211,11 @@ export async function touchStartFor(
     (a) => a.opportunity_id === c.opportunity_id && a.state === "enriched",
   );
   if (enriched) {
+    const noticeStatus = d.noticeStatus ? await d.noticeStatus() : null;
     const p = await prepareOutboundTouch(d.storage, enriched, {
       now: d.now(),
       lane: c.lane === "open" ? "open" : "paid_own_use",
+      notice_status: noticeStatus,
     });
     if (!p.ok) return { refused: `outbound: ${p.reason}` };
     const t = p.input.touch;
@@ -226,8 +237,13 @@ export async function touchStartFor(
             tool_id: contact.tool_id ?? "",
             fetched_at: contact.fetched_at,
             lia_ref: t.lia_ref ?? "",
+            notice_status: noticeStatus,
           }
         : null;
+    // D10: comply re-checks the address against the business-controlled domains (from storage).
+    recipient.controlled_domains = await controlledDomains(d.storage, business_id);
+    recipient.published_by_business =
+      (await publishedAddress(d.storage, business_id, p.input.recipient)) !== null;
     Object.assign(touch, {
       inbox_id: t.inbox_id,
       origin: t.origin ?? null,

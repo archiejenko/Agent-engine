@@ -11,6 +11,7 @@ export * from "./change-feed.ts";
 export * from "./claim.ts";
 export * from "./cohort.ts";
 export * from "./contact.ts";
+export * from "./controlled-domain.ts";
 export * from "./controls.ts";
 export * from "./crm.ts";
 export * from "./decisions.ts";

@@ -9,18 +9,24 @@ import {
   loadMappingConfig,
   loadMapsCategories,
   loadOffersConfig,
+  loadSendRulesConfig,
   rawConfig,
+  type SendRulesConfig,
 } from "@ae/config";
-import { cellIdFor } from "@ae/contracts";
+import { type Claim, cellIdFor } from "@ae/contracts";
 import {
   BudgetBook,
+  checkSend,
   clearSchemaCache,
+  controlledDomains,
   decide,
   KeyRing,
   LocalBudgetPort,
   MapKv,
   pinHash,
+  publishedAddress,
   registerIntegrationTools,
+  registerLetterTools,
   registerOutreachTools,
   setKillSwitch,
   ToolRegistry,
@@ -35,7 +41,13 @@ import {
 } from "@ae/ports";
 import type { Storage } from "@ae/storage";
 import { openSqliteStorage } from "@ae/storage/sqlite";
-import { defaultContext, normaliseName, SourceRegistry } from "@ae/verification";
+import {
+  defaultContext,
+  ingestClaims,
+  normaliseName,
+  SourceRegistry,
+  stableUuid,
+} from "@ae/verification";
 import { beforeAll, describe, expect, it } from "vitest";
 import { crmDetail, HELD_TYPE, missionFor, openHeldCards, tracks } from "../cockpit.ts";
 import { complyNode } from "../comply.ts";
@@ -52,22 +64,31 @@ import { leadTask, pullQueue, runQueuedLead } from "../queue.ts";
 import { sendNode } from "../send.ts";
 
 /**
- * Outbound Phase 7 (PLAN-outbound.md §11 Phase 7): ONE seeded run on fakes, end to end:
+ * Outbound Phase 7 (PLAN-outbound.md §11 Phase 7) with decisions D10/D11 (Archie, 2026-12-07): ONE seeded
+ * run on fakes, end to end:
  *
- *   URL → ICP research → the ICP's cell goes to the top of the scrape list → map that cell →
- *   plan → Archie approves (decide) → pull queue → enrich → send (dry run) → reply → CRM + Missions.
+ *   URL → ICP research → the ICP's cell goes to the top of the scrape list → map the cells →
+ *   plan → Archie approves (decide) → pull queue → enrich → send / letter (dry run) → CRM + Missions.
  *
  * The fixture, counted by hand:
- * - We hold 2 active Bolton plumbing companies (SIC 43220, LAD E08000001): ALPHA HEATING LIMITED (BL1 1AA)
- *   and BETA BOILERS LIMITED (BL2 2BB). So the cell's registry count (TAM) is 2.
- * - The Maps file has 3 Bolton rows: Alpha Heating Ltd (info@alpha-heating.co.uk), Beta Boilers Ltd
- *   (info@beta-boilers.co.uk), Dave's Drains (gmail). None has a website, so all 3 fit web_build.
- *   Mapped = 3 members. Dave's is free-mail, so 2 are eligible and the plan proposes 2.
- * - NeverBounce says Alpha's address is valid and Beta's is a catch-all: Alpha is enriched, Beta held.
- * - Alpha's email (a dry run, kill switch on) is refused by send_email today: see step 5 (an open
- *   decision for Archie). So nothing is sent, and there's no reply yet. Nobody pays.
- * So the funnel is: TAM 2 · mapped 3 · approved 2 · resolved 2 · contact found 2 · valid 1 · sent 0 ·
- * replied 0 · positive 0 · paid 0. One held card for Beta.
+ * - UK: we hold 3 active Bolton plumbing companies (SIC 43220, LAD E08000001): ALPHA HEATING LIMITED
+ *   (BL1 1AA), BETA BOILERS LIMITED (BL2 2BB) and GAMMA GAS LIMITED (BL1 1AA). So the cell's registry
+ *   count (TAM) is 3.
+ * - The UK Maps file has 4 Bolton rows: Alpha Heating Ltd (info@alpha-heating.co.uk), Beta Boilers Ltd
+ *   (info@beta-boilers.co.uk), Dave's Drains (gmail, no company match) and Gamma Gas Ltd (no email). None
+ *   has a website, so all 4 fit web_build. Mapped = 4 members, 3 matched.
+ * - D10: Alpha's and Beta's addresses are on a business-controlled domain (the address they publish on
+ *   their own Maps listing). Gamma has no business-controlled email, and letters are on for web_build, so
+ *   it's eligible for a LETTER. Dave's Drains is free-mail and unmatched in the UK: never eligible, never
+ *   allocated, never touched. The UK campaign is Alpha, Beta, Gamma (1 letter).
+ * - US (Tampa Bay, D7): one Hillsborough County plumber, Joe's Plumbing, no website, publishes
+ *   joesplumbing@gmail.com on its own listing (D10: basis business_published_address). The US campaign is
+ *   Joe's alone.
+ * - NeverBounce says Alpha's and Joe's addresses are valid and Beta's is a catch-all: Alpha and Joe's are
+ *   enriched, Beta is held (one batched card). Gamma gets a letter prepared (a dry run: Archie's print batch
+ *   is the only way out).
+ * - Sends are dry runs (kill switch on): Alpha's and Joe's emails go through every check and are recorded
+ *   as dry runs. Nothing is really sent, nobody replies, nobody pays.
  */
 
 const FIX = join(import.meta.dirname, "../../../ports/fixtures");
@@ -113,10 +134,19 @@ const CSV = `${HEADER}\n${[
   row("Alpha Heating Ltd", "info@alpha-heating.co.uk", "BL1 1AA", 4.6, 41, "2000000000000000001"),
   row("Beta Boilers Ltd", "info@beta-boilers.co.uk", "BL2 2BB", 4.4, 30, "2000000000000000002"),
   row("Dave's Drains", "davesdrains@gmail.com", "BL2 2BB", 3.9, 7, "2000000000000000003"),
+  row("Gamma Gas Ltd", "", "BL1 1AA", 4.2, 12, "2000000000000000004"),
 ].join("\n")}\n`;
+const US_CSV = `${HEADER}\nPlumber,Joe's Plumbing,,joesplumbing@gmail.com,,,"100 Main St, Tampa, FL 33602",Tampa,FL,33602,4.8,55,Plumber,Open,Yes,,https://maps.google.com/?cid=3000000000000000001\n`;
 const POSTCODES: Record<string, string> = { "BL1 1AA": "E08000001", "BL2 2BB": "E08000001" };
 const ALPHA = "gb-ch:11111111";
 const BETA = "gb-ch:22222222";
+const GAMMA = "gb-ch:33333333";
+const TAMPA = cellIdFor("US", "12057", "Plumber");
+/** D10: letters are on for web_build (send-rules.json ships with them off; this run turns them on). */
+const RULES: SendRulesConfig = {
+  ...loadSendRulesConfig(),
+  letters: { allowed: true, offers: ["web_build"] },
+};
 
 let storage: Storage;
 let integrations: IntegrationsConfig;
@@ -186,6 +216,8 @@ async function registry(rest: FakeRestToolClient): Promise<ToolRegistry> {
     sources,
     config: integrations,
   });
+  // D10: a letter is prepared (rendered, never posted) through the same registry and gate.
+  registerLetterTools(tools, { storage, cfg: infra, now: () => NOW });
   return tools;
 }
 
@@ -199,6 +231,7 @@ async function seedCompanies() {
     [
       ["11111111", "ALPHA HEATING LIMITED", "BL1 1AA"],
       ["22222222", "BETA BOILERS LIMITED", "BL2 2BB"],
+      ["33333333", "GAMMA GAS LIMITED", "BL1 1AA"],
     ].map(([id, name, pc]) => ({
       entity_id: id as string,
       name: name as string,
@@ -213,6 +246,26 @@ async function seedCompanies() {
     })),
     run,
   );
+  // Gamma's registered office, from Companies House (tier 1, open): where its letter goes.
+  const at = NOW.toISOString();
+  const value = { address_line_1: "3 Gas Street", locality: "Bolton", postal_code: "BL1 1AA" };
+  const claim: Claim = {
+    claim_id: await stableUuid(["companies_house", "33333333", "registered_office_address"]),
+    entity_id: "33333333",
+    raw_entity_ref: { source_id: "33333333", name: "GAMMA GAS LIMITED" },
+    field: "registered_office_address",
+    value,
+    source: "companies_house",
+    source_tier: 1,
+    lane: "open",
+    method: "api",
+    evidence: { kind: "record", ref: "e2e" },
+    observed_at: at,
+    published_at: at,
+    fetched_at: at,
+    run_id: run,
+  };
+  await ingestClaims(storage, defaultContext(), { run_id: run, fetched_at: at }, [claim]);
 }
 
 const results: Record<string, unknown> = {};
@@ -237,6 +290,14 @@ describe("outbound end to end on fakes: URL → map → plan → approve → enr
       daily_limit: 20,
     } as never);
     await storage.guardrails.inboxes.setHealth("ib_e2e", "ok", 20);
+    await storage.guardrails.inboxes.add({
+      inbox_id: "ib_e2e_us",
+      domain: "mail-e2e-us.example",
+      market: "US",
+      warmup_started_at: "2026-09-01T00:00:00.000Z",
+      daily_limit: 20,
+    } as never);
+    await storage.guardrails.inboxes.setHealth("ib_e2e_us", "ok", 20);
   });
 
   it("1. URL: offer research finds the ICP, and its cell goes on the scrape list", async () => {
@@ -266,68 +327,102 @@ describe("outbound end to end on fakes: URL → map → plan → approve → enr
     expect(list.find((e) => e.cell_id === BOLTON)?.reason).toBe("icp");
   });
 
-  it("2. map: the Bolton plumber cell is mapped from the Maps file (3 members, 2 matched companies)", async () => {
-    const tools = await registry(fakeRest("valid"));
-    const task = await mapCellTask(storage, BOLTON, mapping, NOW, false);
-    const r = await mapCellNode(
-      { cell_id: BOLTON },
-      {
-        storage,
-        now: () => NOW,
-        synthetic: false,
-        run_id: task.task_id,
-        tools,
-        task,
-        download: async () => CSV,
-        ladForPostcode: async (pc: string) => POSTCODES[pc] ?? null,
-        sleep: async () => {},
-        mapping,
-        categories,
-        offers,
-      },
-    );
-    expect(r.status).toBe("done");
+  it("2. map: the Bolton plumber cell (4 members, 3 matched companies) and the Tampa plumber cell (1)", async () => {
+    const map = async (cell: string, csv: string) => {
+      const tools = await registry(fakeRest("valid"));
+      const task = await mapCellTask(storage, cell, mapping, NOW, false);
+      return mapCellNode(
+        { cell_id: cell },
+        {
+          storage,
+          now: () => NOW,
+          synthetic: false,
+          run_id: task.task_id,
+          tools,
+          task,
+          download: async () => csv,
+          ladForPostcode: async (pc: string) => POSTCODES[pc] ?? null,
+          sleep: async () => {},
+          mapping,
+          categories,
+          offers,
+        },
+      );
+    };
+    expect((await map(BOLTON, CSV)).status).toBe("done");
     const members = await storage.cellMembers.forCell(BOLTON);
-    expect(members).toHaveLength(3);
-    expect(members.filter((m) => m.registry_match).map((m) => m.business_id)).toEqual([
-      ALPHA,
-      BETA,
-    ]);
+    expect(members).toHaveLength(4);
+    expect(
+      members
+        .filter((m) => m.registry_match)
+        .map((m) => m.business_id)
+        .sort(),
+    ).toEqual([ALPHA, BETA, GAMMA]);
     const cell = await storage.cells.get(BOLTON);
-    expect(cell?.registry_count).toBe(2);
-    expect(cell?.treg_rows).toBe(3);
+    expect(cell?.registry_count).toBe(3);
+    expect(cell?.treg_rows).toBe(4);
     results.mapping_cost = cell?.cost_gbp;
-    // The Companies House profile (held from the Phase 1 ingest) says both are private limited companies.
-    for (const id of [ALPHA, BETA]) {
+    // The Companies House profile (held from the Phase 1 ingest) says all three are private limited companies.
+    for (const id of [ALPHA, BETA, GAMMA]) {
       const b = await storage.vault.businesses.get(id);
       if (!b) throw new Error(`${id} wasn't stored by the mapper`);
       await storage.vault.businesses.putMany([{ ...b, company_type: "ltd" }]);
     }
+    // Dave's Drains (UK, unmatched, gmail): its address is never stored (D2; UK free-mail never kept).
+    const dave = members.find((m) => !m.registry_match);
+    expect(dave).toMatchObject({ free_mail: true, has_email: true });
+    results.dave = dave?.business_id;
+    expect(await storage.contacts.forBusiness(dave?.business_id as string)).toEqual([]);
+
+    // Tampa Bay (D7): the US file keeps the free-mail address the business itself publishes (D10).
+    expect((await map(TAMPA, US_CSV)).status).toBe("done");
+    const us = await storage.cellMembers.forCell(TAMPA);
+    expect(us).toHaveLength(1);
+    const joe = us[0]?.business_id as string;
+    results.joe = joe;
+    expect(
+      (await storage.contacts.forBusiness(joe)).map((c) => [c.email, c.kind, c.source_id]),
+    ).toEqual([["joesplumbing@gmail.com", "role_address", "treg_local_business"]]);
   });
 
-  it("3. plan → approve: one campaign of the 2 eligible companies, allocated only by Archie's answer", async () => {
-    const plan = await planGenerate(storage, { now: NOW });
-    const local = plan.campaigns.find((c) => c.origin === "local");
-    expect(local?.business_ids.sort()).toEqual([ALPHA, BETA]);
+  it("3. plan → approve: UK Alpha, Beta, Gamma (1 letter) and US Joe's, allocated only by Archie's answer; Dave's never", async () => {
+    const plan = await planGenerate(storage, { now: NOW, sendRules: RULES });
+    const uk = plan.campaigns.find((c) => c.origin === "local" && c.market === "UK");
+    const us = plan.campaigns.find((c) => c.origin === "local" && c.market === "US");
+    expect(uk?.business_ids.slice().sort()).toEqual([ALPHA, BETA, GAMMA]);
+    expect(uk).toMatchObject({ letter_only: 1, letters_allowed: true });
+    expect(us?.business_ids).toEqual([results.joe]);
+    expect(us?.letters_allowed).toBeUndefined();
+    expect(plan.campaigns.flatMap((c) => c.business_ids)).not.toContain(results.dave);
     expect((await storage.campaignAllocations.taken()).size).toBe(0);
     const deps = { storage, cfg: infra, dcfg: loadDecisionsConfig(), now: () => NOW };
     await decide(deps as never, plan.decision?.id as string, "approve", "archie");
-    const opp = `opp_${local?.campaign_id}`;
+    const opp = `opp_${uk?.campaign_id}`;
+    const usOpp = `opp_${us?.campaign_id}`;
     expect((await storage.campaignAllocations.forOpportunity(opp)).map((a) => a.state)).toEqual([
       "approved",
       "approved",
+      "approved",
     ]);
+    expect((await storage.campaignAllocations.forOpportunity(usOpp)).map((a) => a.state)).toEqual([
+      "approved",
+    ]);
+    expect(await storage.campaignAllocations.forBusiness(results.dave as string)).toEqual([]);
     results.opp = opp;
+    results.usOpp = usOpp;
   });
 
-  it("4. enrich: the pull queues both; Alpha is enriched (valid), Beta is held (catch-all)", async () => {
+  it("4. enrich: Alpha enriched (valid), Beta held (catch-all), Gamma lettered (dry run), Joe's enriched (valid)", async () => {
     const pulled = await pullQueue(storage, { now: NOW });
-    expect(pulled.queued.map((q) => q.business_id).sort()).toEqual([ALPHA, BETA]);
-    const opp = results.opp as string;
-    for (const [id, verify] of [
-      [ALPHA, "valid"],
-      [BETA, "catchall"],
-    ] as const) {
+    expect(pulled.queued.map((q) => q.business_id).sort()).toEqual(
+      [ALPHA, BETA, GAMMA, results.joe as string].sort(),
+    );
+    for (const [id, opp, verify, want] of [
+      [ALPHA, results.opp, "valid", "enriched"],
+      [BETA, results.opp, "catchall", "held"],
+      [GAMMA, results.opp, "valid", "letter"],
+      [results.joe, results.usOpp, "valid", "enriched"],
+    ] as [string, string, "valid" | "catchall", string][]) {
       const a = (await storage.campaignAllocations.forBusiness(id)).find(
         (x) => x.opportunity_id === opp,
       );
@@ -346,34 +441,49 @@ describe("outbound end to end on fakes: URL → map → plan → approve → enr
           web: NO_SITE,
         },
         a,
+        { cfg: RULES },
       );
-      expect(out, id).toMatchObject({ state: id === ALPHA ? "enriched" : "held" });
+      expect(out, id).toMatchObject({ state: want });
+      if (out.state === "letter") results.letterTask = out.task_id;
     }
+    // Gamma's letter: rendered for its registered office, waiting for Archie's print batch. Nothing posted.
+    const letter = await storage.letters.get(results.letterTask as string);
+    expect(letter).toMatchObject({ entity_id: "33333333", company_name: "GAMMA GAS LIMITED" });
+    expect(letter?.address).toContain("3 Gas Street");
+    const g = (await storage.campaignAllocations.forBusiness(GAMMA))[0];
+    expect(g?.state).toBe("enriched");
   });
 
-  it("5. send (dry run): the touch carries origin, contact and offer, and send_email refuses it today (OPEN DECISION)", async () => {
-    await setKillSwitch(storage, "global", true, "e2e: sends are dry runs");
-    const opp = results.opp as string;
-    const a = (await storage.campaignAllocations.forBusiness(ALPHA)).find(
+  /** One dry-run send through the real comply step and send_email, as the opportunity host does it. */
+  async function sendDry(id: string, opp: string) {
+    const a = (await storage.campaignAllocations.forBusiness(id)).find(
       (x) => x.opportunity_id === opp,
     );
     if (!a) throw new Error("no allocation");
-    const p = await prepareOutboundTouch(storage, a, { now: NOW });
+    const p = await prepareOutboundTouch(storage, a, { now: NOW, cfg: RULES });
     if (!p.ok) throw new Error(p.reason);
-    expect(p.input.touch).toMatchObject({ origin: "local", offer_id: "web_build" });
     const cfg: InfraConfig = structuredClone(infra);
     cfg.sender.from_email = "hello@sender.example";
     cfg.sender.legal.company_number = "12345678";
     cfg.sender.legal.registered_office = "1 Test Street, Manchester";
-    const draft = { subject: "A website for Alpha Heating", body: "Hello", claims: [] };
+    const draft = {
+      subject: "A free demo homepage",
+      // The US pack's opt-out rule doesn't read the footer's quoted 'stop' (open item for Archie: the
+      // quote normalisation he approved for uk.opt_out v2), so the draft says it plainly as well.
+      body: "This is a commercial message from EJTECH. I've made a free demo homepage for you. To unsubscribe, reply stop.",
+      claims: [],
+    };
     const env = {
       storage,
       ctx: defaultContext(),
       now: () => NOW,
       synthetic: false,
       lane: "open" as const,
-      run_id: "e2e-send",
+      run_id: `e2e-send-${id}`,
     };
+    const contact = (await storage.contacts.forBusiness(id)).find(
+      (c) => c.contact_id === p.input.touch.contact_id,
+    );
     const c = await complyNode(
       complyInputFor(
         { cfg, now: () => NOW, dryRun: true },
@@ -382,9 +492,9 @@ describe("outbound end to end on fakes: URL → map → plan → approve → enr
           touch: p.input.touch,
           recipient: {
             email: p.input.recipient,
-            recipient_type: "corporate",
+            recipient_type: p.input.touch.market === "UK" ? "corporate" : "unknown",
             company_type: p.input.send_args.company_type,
-            ch_matched: true,
+            ch_matched: id.startsWith("gb-ch:"),
             company_domain: p.input.send_args.company_domain,
             contact_source: {
               source_id: p.input.send_args.contact_source,
@@ -393,19 +503,23 @@ describe("outbound end to end on fakes: URL → map → plan → approve → enr
               harvested: false,
             },
             kind: "role_address",
-            email_verified: "valid",
+            email_verified: contact?.verify_result ?? null,
+            // D10, as the opportunity host reads them from storage.
+            controlled_domains: await controlledDomains(storage, id),
+            published_by_business:
+              (await publishedAddress(storage, id, p.input.recipient)) !== null,
           },
         },
       ),
       env,
     );
-    expect(c).toMatchObject({ status: "done", output: { allow: true } });
+    expect(c, id).toMatchObject({ status: "done", output: { allow: true } });
     const tools = new ToolRegistry(storage, cfg);
     const store = new FakeKeyStore();
     await store.put("SMARTLEAD_API_KEY", "smartlead-e2e-key-0123456789");
     tools.keys = new KeyRing(store, storage);
     const email = new FakeEmailSender();
-    registerOutreachTools(tools, { storage, cfg, email });
+    registerOutreachTools(tools, { storage, cfg, email, sendRules: RULES });
     const task = await leadTask(storage, a);
     const s = await sendNode(
       {
@@ -413,7 +527,7 @@ describe("outbound end to end on fakes: URL → map → plan → approve → enr
         recipient: p.input.recipient,
         send_args: {
           ...p.input.send_args,
-          thread_id: "e2e",
+          thread_id: `e2e-${id}`,
           attempt: 1,
           subject: draft.subject,
           body: draft.body,
@@ -421,18 +535,78 @@ describe("outbound end to end on fakes: URL → map → plan → approve → enr
       },
       { ...env, tools, task },
     );
-    // FOUND BY THIS TEST, waiting for Archie (docs/gates/outbound-phase-7.md, open questions):
-    // send_email's guardrail (packages/infra/src/outreach.ts checkSend) has no contact policy for
-    // addresses from the Maps listing (treg_local_business), and only sends to a role address on the
-    // business's own WEBSITE domain, which web_build's targets (no website) don't have. Until Archie
-    // decides, the send is refused and recorded as blocked: nothing goes out, not even a dry run.
-    expect(s).toMatchObject({ status: "failed", failure: "blocked" });
-    expect(s.status === "failed" && s.detail).toMatch(
-      /no contact policy for source treg_local_business/,
-    );
-    expect(email.sent).toHaveLength(0);
+    return { p, c, s, email };
+  }
+
+  it("5. send (dry run): Alpha's email passes every check on a business-controlled domain (D10)", async () => {
+    await setKillSwitch(storage, "global", true, "e2e: sends are dry runs");
+    const { p, c, s, email } = await sendDry(ALPHA, results.opp as string);
+    expect(p.input.touch).toMatchObject({
+      origin: "local",
+      offer_id: "web_build",
+      compliance_pack: "uk@3",
+      address_basis: "business_controlled_domain",
+      domain_provenance: {
+        domain: "alpha-heating.co.uk",
+        source: "treg_local_business",
+        field: "email",
+        fetched_at: NOW.toISOString(),
+      },
+    });
+    expect(c.status === "done" && c.output.basis).toBe("corporate_b2b");
+    expect(s).toMatchObject({ status: "done", output: { sent: false, dry_run: true } });
+    // The kill switch is on: the provider is only ever told it's a dry run.
+    expect(email.sent.map((m) => [m.to, m.dryRun])).toEqual([["info@alpha-heating.co.uk", true]]);
     const touch = await storage.touches.get(p.input.touch.touch_id);
-    expect(touch).toMatchObject({ status: "blocked", sent_at: null, origin: "local" });
+    expect(touch).toMatchObject({
+      dry_run: true,
+      origin: "local",
+      address_basis: "business_controlled_domain",
+    });
+    const out = (await storage.outbox.forRecipient("info@alpha-heating.co.uk")).map(
+      (m) => m.status,
+    );
+    expect(out).toEqual(["dry_run"]);
+    results.alphaTouch = p.input.touch.touch_id;
+  });
+
+  it("5b. send (dry run): Joe's (US) published Gmail address passes CAN-SPAM, basis business_published_address", async () => {
+    const joe = results.joe as string;
+    const { p, c, s, email } = await sendDry(joe, results.usOpp as string);
+    expect(p.input.touch).toMatchObject({
+      market: "US",
+      compliance_pack: "us@3",
+      address_basis: "business_published_address",
+      domain_provenance: { domain: "gmail.com", source: "treg_local_business", field: "email" },
+    });
+    expect(c.status === "done" && c.output.basis).toBe("business_published_address");
+    expect(s).toMatchObject({ status: "done", output: { sent: false, dry_run: true } });
+    expect(email.sent.map((m) => [m.to, m.dryRun])).toEqual([["joesplumbing@gmail.com", true]]);
+  });
+
+  it("5c. Dave's Drains (UK, free-mail, unmatched): never approved, so never touched", async () => {
+    const dave = results.dave as string;
+    expect(await storage.campaignAllocations.forBusiness(dave)).toEqual([]);
+    expect(await storage.contacts.forBusiness(dave)).toEqual([]);
+    expect(await storage.outbox.forRecipient("davesdrains@gmail.com")).toEqual([]);
+    expect(await storage.outboundReports.forBusiness(dave)).toEqual([]);
+    expect(await storage.outboundCockpit.businessSpend(dave)).toEqual({ real_gbp: 0, calls: 0 });
+    // And send_email itself refuses UK free-mail outright, whatever the caller says.
+    expect(
+      await checkSend(storage, infra, {
+        thread_id: "t",
+        attempt: 1,
+        entity_id: dave,
+        business_id: dave,
+        market: "UK",
+        recipients: ["davesdrains@gmail.com"],
+        contact_source: "treg_local_business",
+        company_type: "ltd",
+        company_domain: null,
+        subject: "s",
+        body: "b",
+      }),
+    ).toMatch(/personal mail address/);
   });
 
   it("6. CRM + Missions: every number matches the hand count", async () => {
@@ -441,19 +615,21 @@ describe("outbound end to end on fakes: URL → map → plan → approve → enr
     if (!m) throw new Error("no mission");
     const counts = Object.fromEntries(m.funnel.map((f) => [f.step, f.count]));
     expect(counts).toEqual({
-      tam: 2,
-      mapped: 3,
-      approved: 2,
-      resolved: 2,
+      tam: 3,
+      mapped: 4,
+      approved: 3,
+      resolved: 3,
+      // Alpha and Beta publish an address; Gamma has none (it gets a letter instead).
       contact_found: 2,
       valid: 1,
-      // 0 until the send decision: the refused send is recorded as blocked, never sent (step 5).
-      sent: 0,
+      // Alpha's dry-run email. Gamma's letter isn't an email: it waits for Archie's print batch.
+      sent: 1,
       replied: 0,
       positive: 0,
       paid: 0,
     });
-    expect(m.states).toEqual({ enriched: 1, held: 1 });
+    // Alpha (email, dry run) and Gamma (letter prepared) are enriched; Beta (catch-all) is held.
+    expect(m.states).toEqual({ enriched: 2, held: 1 });
     expect(m.origin).toBe("local");
     expect(m.offer_id).toBe("web_build");
     // The mapping step carries the cell's mapping cost.
@@ -472,13 +648,26 @@ describe("outbound end to end on fakes: URL → map → plan → approve → enr
     expect(crm.campaigns).toEqual([
       { opportunity_id: opp, origin: "local", state: "enriched", cell_id: BOLTON },
     ]);
-    expect(crm.last_touch_at).toBeNull();
+    // The CRM shows the dry-run email as the last touch (as the funnel counts it as sent); nothing earned.
+    expect(crm.last_touch_at).toBe(NOW.toISOString());
     expect(crm.value.real_gbp).toBe(0);
 
-    // Tracks: no REAL send yet (a dry run isn't a send), so no reply rate and no margin.
+    // The US mission: Joe's, one dry-run email at its published address.
+    const us = await missionFor(storage, results.usOpp as string);
+    expect(us?.market).toBe("US");
+    expect(
+      Object.fromEntries(
+        (us?.funnel ?? [])
+          .filter((f) => ["approved", "contact_found", "valid", "sent"].includes(f.step))
+          .map((f) => [f.step, f.count]),
+      ),
+    ).toEqual({ approved: 1, contact_found: 1, valid: 1, sent: 1 });
+
+    // Tracks: no REAL send yet (a dry run isn't a send), so no reply rate and no margin. Allocated 4
+    // (Alpha, Beta, Gamma, Joe's); sendable 3 (Alpha, Gamma's letter and Joe's reached enriched).
     const t = await tracks(storage);
     const local = t.tracks.find((x) => x.origin === "local");
-    expect(local).toMatchObject({ allocated: 2, sendable: 1, sends: 0, reply_rate: null });
+    expect(local).toMatchObject({ allocated: 4, sendable: 3, sends: 0, reply_rate: null });
     expect(t.split_mode).toBe("configured");
   });
 

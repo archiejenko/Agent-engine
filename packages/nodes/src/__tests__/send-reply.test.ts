@@ -205,7 +205,9 @@ describe("send: every send carries origin, contact, offer and LIA", () => {
       lia_ref: null,
       inbox_id: "ib_b",
       basis: "corporate_b2b",
-      compliance_pack: "uk@2",
+      // D10/D11 (2026-12-07): the newest UK pack is uk@3; the touch says why the address is sendable.
+      compliance_pack: "uk@3",
+      address_basis: "business_controlled_domain",
     });
     expect(t.source_ids).toEqual(["treg_local_business", "neverbounce"]);
     expect(p.input.recipient).toBe(`info@${DOMAIN}`);
@@ -240,7 +242,12 @@ describe("send: every send carries origin, contact, offer and LIA", () => {
       ok: false,
       reason: "no_lia",
     });
-    const p = await prepareOutboundTouch(storage, a, { now: NOW, cfg: LIA });
+    // D11: the LIA alone isn't enough; the Article 14 notice page must be live too.
+    expect(await prepareOutboundTouch(storage, a, { now: NOW, cfg: LIA })).toMatchObject({
+      ok: false,
+      reason: expect.stringContaining("named_switch"),
+    });
+    const p = await prepareOutboundTouch(storage, a, { now: NOW, cfg: LIA, notice_status: 200 });
     expect(p.ok && p.input.touch.lia_ref).toBe("LIA-TEST-1");
     expect(p.ok && p.input.touch.contact_kind).toBe("named_person");
   });
@@ -248,7 +255,8 @@ describe("send: every send carries origin, contact, offer and LIA", () => {
   it("fails: send@1 refuses a named-person touch with no LIA, and records nothing", async () => {
     const { a } = await enrichedLead({ kind: "named_person" });
     await inbox("ib_a");
-    const p = await prepareOutboundTouch(storage, a, { now: NOW, cfg: LIA });
+    // D11: LIA + live notice page, so the touch is built; send@1 must still refuse without the LIA.
+    const p = await prepareOutboundTouch(storage, a, { now: NOW, cfg: LIA, notice_status: 200 });
     if (!p.ok) throw new Error(p.reason);
     const task = await storage.tasks.insertIdempotent({
       task_id: crypto.randomUUID(),

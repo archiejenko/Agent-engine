@@ -82,7 +82,11 @@ describe("dry-run smoke test: 50 touches", () => {
       const { suppressed: _s, lane: _l, ...check } = base;
       const c = await complyNode(
         {
-          check: { ...check, recipient: { ...check.recipient, email: to } },
+          // D10 (2026-12-07): the address is on the business's own (controlled) domain.
+          check: {
+            ...check,
+            recipient: { ...check.recipient, email: to, business_domain: `smoke${i}.example` },
+          },
           meta: {
             opportunity_id,
             touch_id: `s${i}`,

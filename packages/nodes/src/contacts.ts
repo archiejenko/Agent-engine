@@ -1,5 +1,5 @@
 import { loadSendRulesConfig, loadSourcesConfig, type SendRulesConfig } from "@ae/config";
-import type { Contact, NodeResult } from "@ae/contracts";
+import type { Contact, Market, NodeResult } from "@ae/contracts";
 import {
   canonicalBusinessId,
   checkAllocation,
@@ -9,6 +9,7 @@ import {
   type PrecheckInput,
   routeRecipient,
 } from "@ae/guardrails";
+import { controlledDomains, type DomainProvenance, publishedAddress } from "@ae/infra";
 import type { Storage } from "@ae/storage";
 import { getVerifiedFacts } from "@ae/verification";
 import { done, failed, lanesFor, type ToolsEnv } from "./types.ts";
@@ -72,28 +73,42 @@ export interface ContactsFindOutput {
   chosen: { contact_id: string; kind: Contact["kind"]; email: string } | null;
 }
 
-/** The address we'd write to, best first: a named work address on the own domain, then a role address. */
-export function chooseContact(contacts: Contact[], domain: string | null): Contact | null {
+/**
+ * The address we'd write to, best first: a named work address on a business-controlled domain, then a role
+ * address on one, then (US only, decision D10) the free-mail address the business publishes on its own
+ * listing, then any other role address (which routing and comply will then refuse, with the reason).
+ */
+export function chooseContact(
+  contacts: Contact[],
+  domains: string | string[] | null,
+  o: { market?: Market; listingSources?: string[] } = {},
+): Contact | null {
+  const own = new Set((Array.isArray(domains) ? domains : domains ? [domains] : []).map(lc));
+  const listing = new Set(o.listingSources ?? loadSendRulesConfig().listing_sources);
+  const published = (c: Contact) => o.market === "US" && listing.has(c.source_id);
   const usable = contacts.filter(
     (c) =>
       c.email &&
-      !isFreeMail(c.email) &&
+      (!isFreeMail(c.email) || published(c)) &&
       c.verify_result !== "invalid" &&
       c.verify_result !== "disposable",
   );
-  const onDomain = (c: Contact) => !!domain && domainOf(c.email as string) === domain;
+  const onDomain = (c: Contact) => own.has(domainOf(c.email as string));
   return (
     usable.find((c) => c.kind === "named_person" && onDomain(c)) ??
     usable.find((c) => c.kind === "role_address" && onDomain(c)) ??
-    usable.find((c) => c.kind === "role_address") ??
+    usable.find((c) => published(c) && isFreeMail(c.email as string)) ??
+    usable.find((c) => c.kind === "role_address" && !isFreeMail(c.email as string)) ??
     null
   );
 }
 
+const lc = (s: string) => s.toLowerCase();
+
 export async function contactsFindNode(
   input: { business_id: string; opportunity_id: string },
   env: ToolsEnv,
-  o: { cfg?: SendRulesConfig; letters_allowed?: boolean } = {},
+  o: { cfg?: SendRulesConfig; letters_allowed?: boolean; has_postal_address?: boolean } = {},
 ): Promise<NodeResult<ContactsFindOutput>> {
   const cfg = (o.cfg ?? loadSendRulesConfig()).contacts_find;
   const id = canonicalBusinessId(input.business_id);
@@ -109,14 +124,24 @@ export async function contactsFindNode(
   const held = await env.storage.contacts.forBusiness(id);
   const ch = id.match(/^gb-ch:([A-Z0-9]{8})$/i)?.[1]?.toUpperCase() ?? null;
   const corporate = (business.company_type ?? "").toLowerCase();
+  // D10: the address routing looks at is the one we'd choose, judged against the business-controlled
+  // domains (website or own listing) and, in the US, the address the business itself publishes.
+  const domains = await controlledDomains(env.storage, id);
+  const own = domains.map((d) => d.domain);
+  const candidate = chooseContact(held, own, { market: business.market });
+  // Nothing held yet: judge by an address on the website domain, as before D10 (the finder may find one).
+  const routeEmail = candidate?.email ?? (domain ? `info@${domain}` : null);
   const route = routeRecipient({
     market: business.market,
     ch_matched: !!ch,
     company_type: business.company_type,
     recipient_type: ch ? "corporate" : "unknown",
-    email: domain ? `info@${domain}` : (held.find((c) => c.email)?.email ?? null),
+    email: routeEmail,
+    email_controlled:
+      !!routeEmail && (own.includes(domainOf(routeEmail)) || domainOf(routeEmail) === domain),
+    email_published: !!routeEmail && (await publishedAddress(env.storage, id, routeEmail)) !== null,
     letters_allowed: o.letters_allowed ?? false,
-    has_postal_address: false,
+    has_postal_address: o.has_postal_address ?? false,
   });
   let directors: string[] = [];
   let calls = 0;
@@ -203,7 +228,8 @@ export async function contactsFindNode(
     if (found.length) await env.storage.contacts.putMany(found);
   }
   const all = [...held, ...found];
-  const chosen = route.route === "email" ? chooseContact(all, domain) : null;
+  const chosen =
+    route.route === "email" ? chooseContact(all, own, { market: business.market }) : null;
   return done(
     {
       business_id: id,
@@ -317,8 +343,18 @@ export async function precheckContact(
     lane: ToolsEnv["lane"];
     now: Date;
     cfg?: SendRulesConfig;
+    /** D11: the Article 14 notice page's live status (absent = not checked: named people stay off). */
+    notice_status?: number | null;
   },
-): Promise<{ allow: boolean; blocked_by: string[]; reasons: string[]; pack: string }> {
+): Promise<{
+  allow: boolean;
+  blocked_by: string[];
+  reasons: string[];
+  pack: string;
+  basis: "corporate_b2b" | "business_published_address" | null;
+  /** D10: what puts the address on a business-controlled domain, or the listing that publishes it. */
+  provenance: DomainProvenance | null;
+}> {
   const id = canonicalBusinessId(o.business_id);
   const b = await storage.vault.businesses.get(id);
   const c = o.contact;
@@ -328,10 +364,18 @@ export async function precheckContact(
       blocked_by: ["no_address"],
       reasons: ["no business or address"],
       pack: "",
+      basis: null,
+      provenance: null,
     };
   const lia = (o.cfg ?? loadSendRulesConfig()).lia_ref;
   const registered = loadSourcesConfig().sources.some((s) => s.source_id === c.source_id);
   const ch = /^gb-ch:/i.test(id);
+  const domains = await controlledDomains(storage, id, {
+    ...(o.cfg ? { listingSources: o.cfg.listing_sources } : {}),
+  });
+  const published = await publishedAddress(storage, id, c.email, {
+    ...(o.cfg ? { listingSources: o.cfg.listing_sources } : {}),
+  });
   const input: PrecheckInput = {
     market: b.market,
     channel_id: "cold_email",
@@ -344,6 +388,8 @@ export async function precheckContact(
       kind: c.kind,
       email_verified: c.verify_result ?? null,
       business_domain: await businessDomain(storage, id),
+      controlled_domains: domains,
+      published_by_business: published !== null,
     },
     named:
       c.kind === "named_person"
@@ -352,6 +398,7 @@ export async function precheckContact(
             tool_id: c.tool_id ?? "",
             fetched_at: c.fetched_at,
             lia_ref: lia ?? "",
+            notice_status: o.notice_status ?? null,
           }
         : null,
     contact_source: { source_id: c.source_id, registered, harvested: false },
@@ -367,5 +414,7 @@ export async function precheckContact(
     blocked_by: r.blocked_by,
     reasons: r.results.filter((x) => !x.ok).map((x) => `${x.rule_id}: ${x.reason}`),
     pack: r.pack,
+    basis: r.basis,
+    provenance: domains.find((d) => d.domain === domainOf(c.email as string)) ?? published,
   };
 }

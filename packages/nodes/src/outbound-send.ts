@@ -96,6 +96,8 @@ export async function prepareOutboundTouch(
     lane?: "open" | "paid_own_use";
     basis?: TouchRow["basis"];
     step?: number;
+    /** D11: the Article 14 notice page's live status (absent: named people stay off). */
+    notice_status?: number | null;
   },
 ): Promise<PreparedSend> {
   const cfg = o.cfg ?? loadSendRulesConfig();
@@ -120,6 +122,7 @@ export async function prepareOutboundTouch(
     lane: o.lane ?? "paid_own_use",
     now: o.now,
     cfg,
+    notice_status: o.notice_status ?? null,
   });
   if (!pre.allow) return { ok: false, reason: `comply:${pre.blocked_by.join(",")}` };
   const inbox = await sendingInbox(storage, business.market, o.now);
@@ -152,6 +155,12 @@ export async function prepareOutboundTouch(
         signal_ids: signals.map((s) => s.definition_id),
         source_ids: [contact.source_id, contact.verifier_source_id].filter((x): x is string => !!x),
         lia_ref: contact.kind === "named_person" ? cfg.lia_ref : null,
+        // D10: why this address may be written to, with the provenance of its domain or listing.
+        address_basis:
+          pre.basis === "business_published_address"
+            ? "business_published_address"
+            : "business_controlled_domain",
+        domain_provenance: pre.provenance,
       },
       recipient: contact.email,
       send_args: {
@@ -159,6 +168,8 @@ export async function prepareOutboundTouch(
         contact_source: contact.source_id,
         company_type: business.company_type,
         company_domain: business.primary_domain,
+        market: business.market,
+        business_id: id,
       },
     },
   };

@@ -6,9 +6,11 @@ import {
   loadModelsConfig,
   loadOffersConfig,
   loadPlanConfig,
+  loadSendRulesConfig,
   type MappingConfig,
   type PlanConfig,
   rawOpportunity1Signal,
+  type SendRulesConfig,
 } from "@ae/config";
 import type {
   Market,
@@ -62,25 +64,42 @@ export const cellDataHash = (c: StoredCell) =>
     densities: Object.fromEntries(Object.entries(c.densities).sort()),
   }).then((h) => h.slice(0, 16));
 
-/** Members of a cell an email campaign for this offer may allocate. */
+/**
+ * Decision D10: a UK matched company with no business-controlled email (none on its listing, or only
+ * free-mail) can only be written to by letter, at its registered office.
+ */
+export const isLetterMember = (m: CellMember, market: Market) =>
+  market === "UK" && m.registry_match && (!m.has_email || m.free_mail);
+
+/**
+ * Members of a cell a campaign for this offer may allocate: an email address on a business-controlled
+ * domain (UK: a matched company; US, decision D10: the business's own published address counts, even
+ * free-mail), or (UK, when letters are allowed for the offer) a matched company to write to by letter.
+ */
 export function eligibleMembers(
   members: CellMember[],
   market: Market,
   offer: OfferDefinition,
   s: MappingConfig["signals"],
   taken: Set<string>,
+  o: { letters?: boolean } = {},
 ): CellMember[] {
   return members
     .filter(
       (m) =>
-        m.has_email &&
-        !m.free_mail &&
-        (market === "US" || m.registry_match) &&
+        ((m.has_email &&
+          (!m.free_mail || market === "US") &&
+          (market === "US" || m.registry_match)) ||
+          (o.letters === true && isLetterMember(m, market))) &&
         !taken.has(m.business_id) &&
         offer.trigger_signals.some((t) => memberSignals(m, s).has(t)),
     )
     .sort((a, b) => a.business_id.localeCompare(b.business_id));
 }
+
+/** D10: letters are allowed for this offer in this market (UK only, and only when switched on). */
+export const lettersFor = (i: Pick<PlanInputs, "letters">, market: Market, offerId: string) =>
+  market === "UK" && i.letters?.allowed === true && i.letters.offers.includes(offerId);
 
 export const pPaid = () => {
   const p = loadAllocatorConfig().ranking.prior;
@@ -133,6 +152,8 @@ export interface PlanInputs {
    * (`target`); absent until Archie has signed it, so no signal campaign is proposed before then.
    */
   signal?: { target: { opportunity_id: string; version: number }; business_ids: string[] } | null;
+  /** Decision D10: whether a UK campaign may write letters (send-rules.json `letters`). */
+  letters?: SendRulesConfig["letters"];
 }
 
 /** Rank every mapped cell × ready offer (pure, deterministic). */
@@ -143,7 +164,9 @@ export async function rankArms(i: PlanInputs): Promise<RankedArm[]> {
     const hash = await cellDataHash(cell);
     for (const offer of i.offers.offers.filter((o) => o.fulfilment_ready)) {
       if (i.rejected.get(`${cell.cell_id}|${offer.offer_id}`)?.has(hash)) continue;
-      const eligible = eligibleMembers(members, cell.market, offer, i.mapping.signals, i.taken);
+      const eligible = eligibleMembers(members, cell.market, offer, i.mapping.signals, i.taken, {
+        letters: lettersFor(i, cell.market, offer.offer_id),
+      });
       if (!eligible.length) continue;
       const value = priceGbp(offer, cell.market, i.usdToGbp) - offer.cost_to_serve_gbp;
       const margin = marginFor(eligible.length, value, costPerLead(offer, i.plan), i.pPaid);
@@ -198,6 +221,12 @@ export async function buildCampaigns(arms: RankedArm[], i: PlanInputs): Promise<
       });
     }
     if (!cells.length) continue;
+    const letters = lettersFor(i, market, offerId);
+    const letterIds = new Set(
+      group.flatMap((a) =>
+        a.eligible.filter((m) => isLetterMember(m, market)).map((m) => m.business_id),
+      ),
+    );
     out.push(
       campaignFigures(
         {
@@ -208,7 +237,8 @@ export async function buildCampaigns(arms: RankedArm[], i: PlanInputs): Promise<
           offer,
           cells,
           business_ids: chosen,
-          letter_only: 0,
+          letter_only: letters ? chosen.filter((id) => letterIds.has(id)).length : 0,
+          ...(letters ? { letters_allowed: true } : {}),
         },
         i,
       ),
@@ -264,6 +294,7 @@ export function campaignFigures(
     edited?: PlanCampaign["edited"];
     origin?: PlanCampaign["origin"];
     target?: PlanCampaign["target"];
+    letters_allowed?: boolean;
   },
   i: Pick<PlanInputs, "plan" | "usdToGbp" | "pPaid">,
 ): PlanCampaign {
@@ -288,6 +319,7 @@ export function campaignFigures(
     business_ids: c.business_ids,
     allocation: n,
     letter_only: c.letter_only,
+    ...(c.letters_allowed ? { letters_allowed: true } : {}),
     cost: {
       per_lead_gbp: cpl,
       enrichment_gbp: r2(total - sendCost),
@@ -331,7 +363,7 @@ export interface PlanResult {
 /** Gathers the inputs from storage (everything the plan depends on). */
 export async function planInputs(
   storage: Storage,
-  o: { now?: Date; includeSynthetic?: boolean } = {},
+  o: { now?: Date; includeSynthetic?: boolean; sendRules?: SendRulesConfig } = {},
 ): Promise<PlanInputs> {
   const plan = loadPlanConfig();
   const now = o.now ?? new Date();
@@ -364,6 +396,7 @@ export async function planInputs(
     taken,
     liveArms: new Set(arms.map((a) => `${a.origin}|${a.cell_id}|${a.opportunity_id}`)).size,
     rejected,
+    letters: (o.sendRules ?? loadSendRulesConfig()).letters,
   };
 }
 
@@ -409,6 +442,8 @@ export async function planGenerate(
     dcfg?: DecisionsConfig;
     /** A simulator run (rule 10): the plan and its cards are synthetic whatever the cells are. */
     synthetic?: boolean;
+    /** D10: the send rules (letters); default from send-rules.json. */
+    sendRules?: SendRulesConfig;
   } = {},
 ): Promise<PlanResult> {
   const now = o.now ?? new Date();

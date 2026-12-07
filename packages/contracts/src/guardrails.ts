@@ -29,6 +29,10 @@ export const CheckFn = z.enum([
   "named_email_corporate",
   "named_person_verified",
   "email_verification_ok",
+  // Decisions D10 / D11 (Archie, 2026-12-07): uk@3 / us@3
+  "business_controlled_domain",
+  "free_mail_published_only",
+  "named_person_switch",
 ]);
 export type CheckFn = z.infer<typeof CheckFn>;
 

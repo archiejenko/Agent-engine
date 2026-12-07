@@ -50,7 +50,7 @@ describe("v4 Phase 4b: compiled opportunity graphs on the graph_run workflow", (
     expect(ctx.email.body).toContain(
       "just reply 'stop' or 'no thanks' and I won't contact you again",
     );
-    expect(ctx.comply).toEqual({ allow: true, pack: "uk@2" });
+    expect(ctx.comply).toEqual({ allow: true, pack: "uk@3" });
     expect(ctx.opportunity.opportunity_id).toBe("opp_uk_gm_website_retainer_email");
     expect(JSON.stringify(card.context)).not.toMatch(/holdout/); // rule 22
     await syncDecisions(h.dd);

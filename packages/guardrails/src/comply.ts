@@ -31,12 +31,26 @@ export interface ComplyInput {
     email_verified?: "valid" | "invalid" | "disposable" | "catchall" | "unknown" | null;
     /** The business's own website domain (a named address must be on it). */
     business_domain?: string | null;
+    /**
+     * Decision D10: the business-controlled domains (its website, or the domain of an email/website it
+     * publishes on its own listing), each with its provenance. Read from storage, never from a model.
+     */
+    controlled_domains?: { domain: string; source: string; field: string; fetched_at: string }[];
+    /** Decision D10 (US): this exact address is published by the business on its own listing. */
+    published_by_business?: boolean;
   };
   /**
    * Outbound Phase 5: where a named person's address came from and the legitimate interests assessment
    * it relies on (basis corporate_b2b). Required for every named-person send.
    */
-  named?: { source_id: string; tool_id: string; fetched_at: string; lia_ref: string } | null;
+  named?: {
+    source_id: string;
+    tool_id: string;
+    fetched_at: string;
+    lia_ref: string;
+    /** Decision D11: the Article 14 notice page's live HTTP status (null = not configured or not checked). */
+    notice_status?: number | null;
+  } | null;
   contact_source: { source_id: string; registered: boolean; harvested: boolean };
   message: {
     from_name: string;
@@ -71,7 +85,8 @@ export interface ComplyResult {
   pack: string;
   results: RuleResult[];
   blocked_by: string[];
-  basis: "corporate_b2b" | null;
+  /** Decision D10: business_published_address when a US free-mail address the business publishes is used. */
+  basis: "corporate_b2b" | "business_published_address" | null;
 }
 
 type Check = (
@@ -99,6 +114,19 @@ const matchWords = (p: Record<string, unknown>, k: string) =>
 
 /** Each check returns null when it passes, or the reason it blocks. */
 const named = (i: ComplyInput) => i.recipient.kind === "named_person";
+/** D10: the business-controlled domains; the website domain alone when the caller predates D10. */
+const controlledDomains = (i: ComplyInput) =>
+  [
+    ...(i.recipient.controlled_domains ?? []).map((c) => lc(c.domain)),
+    ...(i.recipient.business_domain ? [lc(i.recipient.business_domain)] : []),
+  ].filter(Boolean);
+/** D10: the basis an allowed send records. */
+export const basisFor = (i: ComplyInput, freeMail: string[]) =>
+  i.market === "US" &&
+  i.recipient.published_by_business === true &&
+  freeMail.map(lc).includes(domainOf(i.recipient.email))
+    ? ("business_published_address" as const)
+    : ("corporate_b2b" as const);
 
 export const CHECKS: Record<CheckFn, Check> = {
   suppression_clear: (i) => (i.suppressed ? "recipient is on the suppression list" : null),
@@ -175,10 +203,9 @@ export const CHECKS: Record<CheckFn, Check> = {
     if (!i.recipient.ch_matched) return "a named address needs a Companies House match";
     if (!words(p, "company_types").includes(lc(i.recipient.company_type ?? "")))
       return `a named address needs a corporate body, not ${i.recipient.company_type ?? "unknown"}`;
-    const own = lc(i.recipient.business_domain ?? "");
-    return own && domainOf(i.recipient.email) === own
+    return controlledDomains(i).includes(domainOf(i.recipient.email))
       ? null
-      : "a named address must be on the business's own domain";
+      : "a named address must be on a business-controlled domain";
   },
   named_person_verified: (i) => {
     if (!named(i)) return null;
@@ -187,12 +214,48 @@ export const CHECKS: Record<CheckFn, Check> = {
     if (!n?.source_id || !n.tool_id || !n.fetched_at) return "a named address needs its provenance";
     return n.lia_ref?.trim() ? null : "a named address needs its LIA reference";
   },
+  // ---- Decisions D10 / D11 (Archie, 2026-12-07): uk@3 / us@3
+  business_controlled_domain: (i, p) => {
+    const d = domainOf(i.recipient.email);
+    if (controlledDomains(i).includes(d)) return null;
+    if (p.published_free_mail === true && i.recipient.published_by_business === true) return null;
+    return `${d} isn't a business-controlled domain (website or own listing)`;
+  },
+  free_mail_published_only: (i, p) => {
+    if (!words(p, "domains").map(lc).includes(domainOf(i.recipient.email))) return null;
+    if (i.recipient.published_by_business !== true)
+      return "a free-mail address must be the one the business publishes on its own listing";
+    return i.recipient.email_verified === "valid"
+      ? null
+      : "a published free-mail address must be verified valid";
+  },
+  named_person_switch: (i) => {
+    if (!named(i)) return null;
+    const n = i.named;
+    if (!n?.lia_ref?.trim()) return "named people are off: no LIA reference";
+    if (n.notice_status !== 200)
+      return "named people are off: the Article 14 notice page isn't live";
+    if (i.market !== "UK" || !i.recipient.ch_matched)
+      return "a named person needs a UK Companies House-matched corporate subscriber";
+    if (i.recipient.recipient_type !== "corporate")
+      return "a named person needs a corporate subscriber";
+    if (i.recipient.email_verified !== "valid") return "a named address must be verified valid";
+    return n.source_id && n.tool_id && n.fetched_at ? null : "a named address needs its provenance";
+  },
   email_verification_ok: (i) => {
     const v = i.recipient.email_verified ?? null;
     // Catch-all and unknown are never sendable; they are held and counted (PLAN-outbound.md §11 Phase 5).
     return v === null || v === "valid" ? null : `address verified as ${v}`;
   },
 };
+
+/** The free-mail list a pack's rules carry (D10 basis). */
+const freeMailOf = (rules: ComplianceRuleDef[]) =>
+  rules.flatMap((r) =>
+    r.check_fn === "free_mail_blocked" || r.check_fn === "free_mail_published_only"
+      ? words(r.params, "domains")
+      : [],
+  );
 
 export function packFor(market: Market, cfg: MarketPacksConfig = loadMarketPacksConfig()) {
   // The newest version of the market's pack applies (outbound Phase 5: uk@2, us@2).
@@ -225,7 +288,13 @@ export function comply(
     });
   const blocked_by = results.filter((r) => !r.ok).map((r) => r.rule_id);
   const allow = blocked_by.length === 0 && results.length > 0;
-  return { allow, pack: ref, results, blocked_by, basis: allow ? "corporate_b2b" : null };
+  return {
+    allow,
+    pack: ref,
+    results,
+    blocked_by,
+    basis: allow ? basisFor(input, freeMailOf(rules)) : null,
+  };
 }
 
 /**
@@ -246,6 +315,9 @@ export const RECIPIENT_CHECKS: readonly CheckFn[] = [
   "named_email_corporate",
   "named_person_verified",
   "email_verification_ok",
+  "business_controlled_domain",
+  "free_mail_published_only",
+  "named_person_switch",
 ];
 
 export type PrecheckInput = Omit<ComplyInput, "message" | "sender">;
@@ -284,5 +356,11 @@ export function complyPrecheck(
     });
   const blocked_by = results.filter((r) => !r.ok).map((r) => r.rule_id);
   const allow = blocked_by.length === 0 && results.length > 0;
-  return { allow, pack: ref, results, blocked_by, basis: allow ? "corporate_b2b" : null };
+  return {
+    allow,
+    pack: ref,
+    results,
+    blocked_by,
+    basis: allow ? basisFor(full, freeMailOf(rules)) : null,
+  };
 }

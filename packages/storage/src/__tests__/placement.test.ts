@@ -202,6 +202,8 @@ describe("data layer migrations run up, down and up again", () => {
     ["telemetry", "0006_outbound_audit.sql"],
     // outbound overhaul Phase 5
     ["core", "0045_outbound_send_rules.sql"],
+    // decision D10 (2026-12-07): the touch's address basis and domain provenance
+    ["core", "0046_outbound_address_basis.sql"],
   ] as const)("%s %s", async (store, n) => {
     const all = loadMigrations(migrationsDirFor(store)).filter((m) => m.name <= n);
     const before = sqliteDriver(":memory:");
