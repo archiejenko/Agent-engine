@@ -92,7 +92,7 @@ now passes.
 | End-to-end smoke on fakes | **all 9 steps pass** (above) |
 | Cost on fakes ≤ 1.5× estimate | pass: the new rules are deterministic (£0). The E2E's spend is the existing per-call fake prices; Dave's Drains costs £0 and 0 calls |
 | UI at 390 px | Missions (seeded, empty, error), the funnel, the CRM row (seeded, error) and Command (seeded, empty): no sideways scroll (`tests/outbound-cockpit-ui.test.ts`, 7/7). Screens in `docs/screens/outbound-7/` |
-| CI | CI_LINE |
+| CI | green: https://github.com/archiejenko/Agent-engine/actions/runs/47790005674 (commit 8535bee). Tag `outbound-phase-7` is made locally; tag pushes are refused from this session, so it is not on GitHub |
 
 ## Changed old tests (why)
 Every change follows from D10/D11; none loosens a check.
