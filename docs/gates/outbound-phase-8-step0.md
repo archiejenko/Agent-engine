@@ -74,7 +74,7 @@ Fakes and a fetch spy only: **£0 external spend, no live call**. The preflight 
 
 ## Protocol
 
-- `pnpm check` green: 183 files, 1,553 tests. Gate 8-step0: 7/7. Gate 7 re-run (its E2E test names changed): 13/13. No migration in this step, so `rehearse:prod` and placement are
+- `pnpm check` green: 183 files, 1,553 tests. Gate 8-step0: 7/7. Gate 7 re-run (its E2E test names changed): 13/13. CI green on `ece08da`: https://github.com/archiejenko/Agent-engine/actions/runs/47927497469 No migration in this step, so `rehearse:prod` and placement are
   unchanged.
 - Gate: see the checks file.
 - E2E on fakes: passed.
