@@ -2262,7 +2262,7 @@ Plan: `brain/build-reports/os-country-aware-plan.md`. Gate: `docs/gates/os-m0b.m
     expiry (rule 14 unchanged).
   - `spendTier()` reverts it to S0 on its next read once Phase 8's end is recorded, or after a 30-day
     backstop, and raises an alert. Every reservation reads the tier, so the lower cap applies at once.
-  - Phase 8's end is recorded on the Map page (`POST /api/map/phase8/end`, exact confirmation phrase). This
+  - Phase 8's end is recorded through `POST /api/map/phase8/end` (exact confirmation phrase; no dashboard button yet). This
     only makes things safer.
   - Changing the tier any other way clears the expiry.
 - **C. US titles:** Owner (primary), President (backup); Managing Director is dropped for the US
