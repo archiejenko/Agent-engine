@@ -119,10 +119,11 @@ export const MappingConfig = z
         required_sources: z.array(z.string().min(1)).min(1),
         /** Integration tools that must be pinned (schema_sha256 set) before a live call. */
         pinned_tools: z.array(z.string().min(1)).min(1),
-        /** Playbooks whose own kill switch must be ON (nothing reaches a person or a card). */
-        stopped_playbooks: z.array(z.string().min(1)),
-        /** Playbooks whose own switch should be on (shown, not required: separate approvals). */
-        recommended_stopped: z.array(z.string().min(1)),
+        /**
+         * Playbooks whose own kill switch must be ON during Phase 8 mapping (Archie, 2026-12-08: all six
+         * spending playbooks other than market_map, every one required). Only market_map may run.
+         */
+        stopped_playbooks: z.array(z.string().min(1)).min(1),
         /** The temporary spend tier for mapping, back to `reverts_to` when Phase 8 ends. */
         tier: z.strictObject({
           playbook: z.string().min(1),

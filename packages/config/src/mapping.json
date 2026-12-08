@@ -9,7 +9,7 @@
   "include_variants": false,
   "total_limit_max": 900,
   "phase8": {
-    "_note": "Archie's Phase 8 preflight approval (2026-12-07): the 33 standing cells in origins.json, budget £49.50 (33 x £1.50, so even every cell at its cap stays under £50). Until Phase 8's end is recorded, map_cells runs only when every check passes and maps only the standing list; a UK cell waits until facts holds Companies House companies in its borough ('waiting for CH data'); US cells may run first. Mapping's daily cap is S2 (£25) for Phase 8 only, after Archie's recorded decision, back to S0 (£5) when Phase 8 ends (or after backstop_days). The £20 global daily cap is unchanged.",
+    "_note": "Archie's Phase 8 preflight approval (2026-12-07): the 33 standing cells in origins.json, budget £49.50 (33 x £1.50, so even every cell at its cap stays under £50). Until Phase 8's end is recorded, map_cells runs only when every check passes and maps only the standing list; a UK cell waits until facts holds Companies House companies in its borough ('waiting for CH data'); US cells may run first. Mapping's daily cap is S2 (£25) for Phase 8 only, after Archie's recorded decision, back to S0 (£5) when Phase 8 ends (or after backstop_days). The £20 global daily cap is unchanged. During Phase 8 mapping the own kill switches of all six other spending playbooks (stopped_playbooks) must be ON, every one required (Archie, 2026-12-08): only market_map may run.",
     "only_standing": true,
     "standing_cells": 33,
     "budget_gbp": 49.5,
@@ -21,8 +21,14 @@
       "maps_scrape_status",
       "maps_scrape_results"
     ],
-    "stopped_playbooks": ["sme_outreach", "lead_letter", "claim_site"],
-    "recommended_stopped": ["lead_enrich", "icp_research", "list_build"],
+    "stopped_playbooks": [
+      "sme_outreach",
+      "lead_letter",
+      "claim_site",
+      "lead_enrich",
+      "icp_research",
+      "list_build"
+    ],
     "tier": {
       "playbook": "market_map",
       "tier": "S2",

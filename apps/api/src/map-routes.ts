@@ -33,8 +33,10 @@ export function mountMap(
   );
 
   /**
-   * Records that Phase 8 has ended. Only ever makes things safer: mapping's temporary S2 tier reverts to
-   * S0 on its next read. Needs the exact confirmation phrase so a stray click can't send it.
+   * Records that Phase 8 has ended (Archie's "End Phase 8" button). It approves no spend or send:
+   * mapping's temporary S2 tier reverts to S0 on its next read, and the Phase 8 preflight stops applying
+   * (mapping is then held by the kill switches, the source connection and the mapping budget, as before
+   * Phase 8). Needs the exact confirmation phrase so a stray click can't send it.
    */
   app.post("/api/map/phase8/end", async (c) => {
     const body = z

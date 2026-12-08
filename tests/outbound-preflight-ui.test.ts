@@ -9,7 +9,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { extname, join } from "node:path";
-import { endPhase } from "@ae/infra";
+import { endPhase, K, spendTier } from "@ae/infra";
 import type { Storage } from "@ae/storage";
 import { openSqliteStorage } from "@ae/storage/sqlite";
 import { serve } from "@hono/node-server";
@@ -106,6 +106,42 @@ describe("Phase 8 preflight panel at 390 px", () => {
     await page.getByTestId("map-budget").waitFor();
     expect(await page.getByTestId("phase8-preflight").count()).toBe(0);
     expect(await page.getByTestId("map-budget").textContent()).toMatch(/£49\.50/);
+    // The empty state names the budget the same way (it said "£49.5" before).
+    expect(await page.locator("body").textContent()).toMatch(/inside the £49\.50 budget/);
+    expect(await sideways(page)).toBeLessThanOrEqual(0);
+    await page.close();
+  });
+
+  it("passes: End Phase 8 needs the typed phrase; then it records the end, the tier goes back to S0 and the panel goes", async () => {
+    const storage = await openSqliteStorage(":memory:");
+    await storage.controls.set(K.spendTier("market_map"), "S2", "test");
+    await storage.controls.set(
+      K.spendTierExpiry("market_map"),
+      { reverts_to: "S0", until_phase: "outbound_8", by_date: "2099-01-01T00:00:00Z" },
+      "test",
+    );
+    const url = await start(storage);
+    const page = await open(url, "/map");
+    const panel = page.getByTestId("phase8-preflight");
+    await panel.waitFor();
+    await panel.getByTestId("end-phase8").click();
+    const form = page.getByTestId("end-phase8-form");
+    const confirm = form.getByRole("button", { name: "End Phase 8" });
+    expect(await confirm.isDisabled()).toBe(true);
+    await form.getByLabel(/Type end phase 8 to confirm/).fill("end phase");
+    expect(await confirm.isDisabled()).toBe(true);
+    await form.getByRole("button", { name: "Cancel" }).click();
+    expect(await storage.controls.get(K.phaseEnded("outbound_8"))).toBeNull();
+    await panel.getByTestId("end-phase8").click();
+    await form.getByLabel(/Type end phase 8 to confirm/).fill("end phase 8");
+    expect(await confirm.isDisabled()).toBe(false);
+    expect(await sideways(page)).toBeLessThanOrEqual(0);
+    await shot(page, "map-end-phase8-confirm");
+    await confirm.click();
+    await page.getByTestId("phase8-ended").waitFor();
+    expect(await page.getByTestId("phase8-preflight").count()).toBe(0);
+    expect(await storage.controls.get(K.phaseEnded("outbound_8"))).not.toBeNull();
+    expect(await spendTier(storage, "market_map")).toBe("S0");
     expect(await sideways(page)).toBeLessThanOrEqual(0);
     await page.close();
   });

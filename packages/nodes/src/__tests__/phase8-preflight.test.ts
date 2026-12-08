@@ -187,10 +187,44 @@ describe("A. the approved run: 33 standing cells, £49.50", () => {
     expect(p.active).toBe(true);
     expect(await failing()).toEqual([]);
     expect(p.pass).toBe(true);
-    // Recommended switches are shown, not required.
-    expect(p.checks.filter((c) => !c.required).map((c) => c.id)).toEqual(
-      expect.arrayContaining(["stopped:lead_enrich", "stopped:icp_research", "stopped:list_build"]),
+    // Archie, 2026-12-08: all six switches are required; the only check shown but not required is the
+    // "a cell can map now" count (UK cells waiting for CH data don't stop US cells).
+    expect(p.checks.filter((c) => !c.required).map((c) => c.id)).toEqual(["cells_ready"]);
+  });
+
+  it("passes: all six other spending playbooks must be stopped (Archie, 2026-12-08): only market_map may run", () => {
+    expect([...(mapping.phase8?.stopped_playbooks ?? [])].sort()).toEqual(
+      [
+        "claim_site",
+        "icp_research",
+        "lead_enrich",
+        "lead_letter",
+        "list_build",
+        "sme_outreach",
+      ].sort(),
     );
+    expect(mapping.phase8?.stopped_playbooks).not.toContain(MARKET_MAP_PLAYBOOK);
+  });
+
+  it("fails: any one of the six switched off fails the preflight on its own, and nothing maps", async () => {
+    await setupDone();
+    for (const pb of [
+      "sme_outreach",
+      "lead_letter",
+      "claim_site",
+      "lead_enrich",
+      "icp_research",
+      "list_build",
+    ]) {
+      await setKillSwitch(storage, { playbook: pb }, false, "archie");
+      const p = await pre();
+      expect(p.pass).toBe(false);
+      expect(p.checks.filter((c) => c.required && !c.pass).map((c) => c.id)).toEqual([
+        `stopped:${pb}`,
+      ]);
+      await setKillSwitch(storage, { playbook: pb }, true, "archie");
+    }
+    expect((await pre()).pass).toBe(true);
   });
 
   it("fails: each missing setup item blocks the preflight on its own", async () => {

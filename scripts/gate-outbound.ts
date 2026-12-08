@@ -984,10 +984,12 @@ const GATES: Record<string, { files: string[]; checks: Check[]; notes: string[] 
       },
       {
         criterion:
-          "A. Preflight: mapping spends nothing unless every required check passes (key saved, source connected, Maps tools pinned, global and market_map switches off, sending playbooks' switches on, budget and cell count as approved)",
+          "A. Preflight: mapping spends nothing unless every required check passes (key saved, source connected, Maps tools pinned, global and market_map switches off, the own switches of all six other spending playbooks ON, budget and cell count as approved)",
         tests: [
           "fails: each missing setup item blocks the preflight on its own",
           "fails: the Maps source not connected blocks the preflight",
+          "passes: all six other spending playbooks must be stopped (Archie, 2026-12-08): only market_map may run",
+          "fails: any one of the six switched off fails the preflight on its own, and nothing maps",
           "fails: Phase 8 preflight — switches off and source connected, but key unsaved and tools unpinned: nothing is spent",
           "passes: a fresh deployment shows the 33 cells, UK ones waiting for CH data, and fails closed",
         ],
@@ -1038,10 +1040,11 @@ const GATES: Record<string, { files: string[]; checks: Check[]; notes: string[] 
       },
       {
         criterion:
-          "Map page at 390 px: the preflight panel with its checks and the 33 cells, no sideways scroll; gone after Phase 8 ends",
+          "Map page at 390 px: the preflight panel with its checks and the 33 cells, and an End Phase 8 button behind a typed confirmation; no sideways scroll; gone after Phase 8 ends",
         tests: [
           "passes: a fresh deployment shows failing checks, 21 UK cells waiting for CH data and 12 US cells ready",
           "passes: once Phase 8's end is recorded the panel is gone and the budget line still shows £49.50",
+          "passes: End Phase 8 needs the typed phrase; then it records the end, the tier goes back to S0 and the panel goes",
         ],
       },
     ],

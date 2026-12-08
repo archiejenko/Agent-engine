@@ -251,14 +251,100 @@ interface Preflight {
  * Outbound Phase 8 preflight (Archie, 2026-12-07): the checks the mapper runs before it spends, and the
  * approved cells in priority order. Read-only: every figure comes from /api/map/preflight.
  */
+/** The exact phrase the server requires before it records Phase 8's end. */
+const END_PHRASE = "end phase 8";
+
+/**
+ * "End Phase 8" (Archie, 2026-12-08): a typed confirmation, then the existing route. Recording the end only
+ * makes things safer: the preflight stops gating and market_map's temporary tier goes back to S0.
+ */
+function EndPhase8({ onEnded }: { onEnded: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [typed, setTyped] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const ok = typed.trim().toLowerCase() === END_PHRASE;
+  const submit = () => {
+    setBusy(true);
+    setErr(null);
+    fetch("/api/map/phase8/end", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ confirm: END_PHRASE }),
+    })
+      .then(async (r) => {
+        if (!r.ok) throw new Error((await r.json()).error ?? `HTTP ${r.status}`);
+        onEnded();
+      })
+      .catch((e: Error) => setErr(e.message))
+      .finally(() => setBusy(false));
+  };
+  if (!open)
+    return (
+      <button type="button" className="btn" data-testid="end-phase8" onClick={() => setOpen(true)}>
+        End Phase 8
+      </button>
+    );
+  return (
+    <form
+      className="phase8-end"
+      data-testid="end-phase8-form"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (ok && !busy) submit();
+      }}
+    >
+      <label htmlFor="end-phase8-confirm">
+        This stops Phase 8: mapping's daily cap goes back to S0, and the preflight no longer applies
+        (mapping is no longer limited to the 33 cells; the kill switches and the budget still hold
+        it). Type <strong>{END_PHRASE}</strong> to confirm.
+      </label>
+      <input
+        id="end-phase8-confirm"
+        autoComplete="off"
+        value={typed}
+        onChange={(e) => setTyped(e.target.value)}
+      />
+      <div className="phase8-end-actions">
+        <button type="submit" className="btn primary" disabled={!ok || busy}>
+          {busy ? "Ending…" : "End Phase 8"}
+        </button>
+        <button
+          type="button"
+          className="btn"
+          onClick={() => {
+            setOpen(false);
+            setTyped("");
+          }}
+        >
+          Cancel
+        </button>
+      </div>
+      {err && (
+        <p className="error" role="alert">
+          Couldn't end Phase 8: {err}
+        </p>
+      )}
+    </form>
+  );
+}
+
 function Phase8Preflight() {
   const [p, setP] = useState<Preflight | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  useEffect(() => {
+  const [ended, setEnded] = useState(false);
+  const load = useCallback(() => {
     getJson<Preflight>("/api/map/preflight")
       .then(setP)
       .catch((e: Error) => setErr(e.message));
   }, []);
+  useEffect(load, [load]);
+  if (ended && !p?.active)
+    return (
+      <div className="card" role="status" data-testid="phase8-ended">
+        Phase 8 ended. Mapping's daily cap is back to S0.
+      </div>
+    );
   if (err)
     return (
       <div className="card" role="alert">
@@ -309,6 +395,12 @@ function Phase8Preflight() {
           </li>
         ))}
       </ol>
+      <EndPhase8
+        onEnded={() => {
+          setEnded(true);
+          load();
+        }}
+      />
     </div>
   );
 }
@@ -413,7 +505,7 @@ export function MarketMap() {
       {view.mapped_cells === 0 && (
         <EmptyState
           title="Nothing mapped yet"
-          text={`${view.cells.length === 0 ? "The pilot places and categories appear after the mapper's first scheduled run (free: it only counts the registry)." : "Each square shows how many businesses the registry lists."} Mapping fills in Google Maps numbers once the Maps source is connected and the mapping playbook may spend (each place-and-category costs at most £1.50, inside the £${view.budget.budget_gbp} budget).`}
+          text={`${view.cells.length === 0 ? "The pilot places and categories appear after the mapper's first scheduled run (free: it only counts the registry)." : "Each square shows how many businesses the registry lists."} Mapping fills in Google Maps numbers once the Maps source is connected and the mapping playbook may spend (each place-and-category costs at most £1.50, inside the ${money(view.budget.budget_gbp, { whole: Number.isInteger(view.budget.budget_gbp) })} budget).`}
           action={{ label: "Open controls", href: "#/more/controls", cost: "£0 (opens a page)" }}
         />
       )}

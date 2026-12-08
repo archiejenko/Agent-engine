@@ -2262,8 +2262,8 @@ Plan: `brain/build-reports/os-country-aware-plan.md`. Gate: `docs/gates/os-m0b.m
     expiry (rule 14 unchanged).
   - `spendTier()` reverts it to S0 on its next read once Phase 8's end is recorded, or after a 30-day
     backstop, and raises an alert. Every reservation reads the tier, so the lower cap applies at once.
-  - Phase 8's end is recorded through `POST /api/map/phase8/end` (exact confirmation phrase; no dashboard button yet). This
-    only makes things safer.
+  - Phase 8's end is recorded through `POST /api/map/phase8/end` (exact confirmation phrase); since 2026-12-08 also the Map page's "End Phase 8" button. It
+    approves no spend or send, but it does lift the Phase 8 preflight (see 2026-12-08).
   - Changing the tier any other way clears the expiry.
 - **C. US titles:** Owner (primary), President (backup); Managing Director is dropped for the US
   (`campaign.title_targets_by_market.US`). UK size-band pairs are unchanged.
@@ -2273,3 +2273,17 @@ Plan: `brain/build-reports/os-country-aware-plan.md`. Gate: `docs/gates/os-m0b.m
   switches. Mapping starts only when the preflight passes on production.
 - **Who:** Archie decided; Claude implemented. New known bias #55 (US cells map first while CH data is
   missing).
+
+## 2026-12-08 — Phase 8 preflight: all six switches required; End Phase 8 button (Archie)
+
+- **What:** during Phase 8 mapping, the own kill switches of all six other spending playbooks must be ON:
+  `sme_outreach`, `lead_letter`, `claim_site`, `lead_enrich`, `icp_research`, `list_build`. All six are
+  required, and the preflight fails if any is off. Only `market_map` may run. (`lead_enrich`, `icp_research`
+  and `list_build` were "recommended" before.)
+- **What:** an "End Phase 8" button on the Map page's Phase 8 panel. It asks for the phrase `end phase 8`
+  typed out, then calls the existing route. It approves no spend or send: the temporary S2 tier reverts to
+  S0. But it also lifts the Phase 8 preflight. After it, mapping is held only by the kill switches, the source
+  connection and the £49.50 mapping budget, and is no longer limited to the 33 cells. So press it only when
+  Phase 8 is really over. It's listed with the kill switch as a non-approval write (rule 18 test).
+- **Who:** Archie decided; Claude implemented.
+

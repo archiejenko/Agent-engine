@@ -30,7 +30,7 @@ export interface Phase8Check {
   id: string;
   label: string;
   pass: boolean;
-  /** Required checks block mapping; recommended ones are shown only. */
+  /** Required checks block mapping; the rest are shown only. */
   required: boolean;
   detail: string;
 }
@@ -228,11 +228,7 @@ export async function phase8Preflight(d: Phase8Deps): Promise<Phase8Preflight> {
   );
   for (const pb of p8?.stopped_playbooks ?? []) {
     const on = await own(pb);
-    add(`stopped:${pb}`, `${pb} own switch ON (nothing is sent)`, on, on ? "on" : "off");
-  }
-  for (const pb of p8?.recommended_stopped ?? []) {
-    const on = await own(pb);
-    add(`stopped:${pb}`, `${pb} own switch ON (recommended)`, on, on ? "on" : "off", false);
+    add(`stopped:${pb}`, `${pb} own switch ON (only market_map may run)`, on, on ? "on" : "off");
   }
   const anyReady = cells.some((c) => c.status === "ready" || c.status === "in_flight");
   add(

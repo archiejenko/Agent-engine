@@ -400,6 +400,31 @@ h3,
   color: var(--needs-you);
   border-color: var(--needs-you);
 }
+.phase8 [data-testid="end-phase8"],
+.phase8-end {
+  margin-top: 12px;
+}
+.phase8-end {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.phase8-end input {
+  width: 100%;
+  max-width: 100%;
+  min-height: 44px;
+  box-sizing: border-box;
+}
+.phase8-end .btn,
+.phase8 [data-testid="end-phase8"] {
+  min-height: 44px;
+}
+.phase8-end-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
 .map-controls {
   display: flex;
   flex-wrap: wrap;
