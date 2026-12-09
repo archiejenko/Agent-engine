@@ -2287,3 +2287,18 @@ Plan: `brain/build-reports/os-country-aware-plan.md`. Gate: `docs/gates/os-m0b.m
   Phase 8 is really over. It's listed with the kill switch as a non-approval write (rule 18 test).
 - **Who:** Archie decided; Claude implemented.
 
+## 2026-12-09 — End Phase 8 also stops mapping (Archie)
+
+- **What:** "End Phase 8" now does two things in one unit of work: it records Phase 8's end, and it turns
+  `market_map`'s own kill switch ON. Both are rows in the core database, so they're written as one batch.
+  Mapping then stays stopped, even with budget left, until Archie switches `market_map` back on after a new
+  plan is approved. Pressing it again re-applies the switch. The confirmation box says so.
+- **Found while testing:** with `market_map`'s switch on, the tool registry still allowed the free
+  `maps_scrape_validate` call, because free, non-external tools aren't turned into dry runs. The job already
+  stopped earlier, but `map_cell` now also checks the global and `market_map` switches before any Maps call.
+  It makes no call at all, not even validate or a status poll. A started job stays in flight and resumes
+  when the switch is turned back off. The registry itself is unchanged.
+- **Test:** after End Phase 8, the scheduled job (3 ticks) and the mapper make zero Maps calls and spend
+  nothing, with the £49.50 budget untouched. A control run before ending does reach the fake provider.
+- **Who:** Archie decided; Claude implemented.
+

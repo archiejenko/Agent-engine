@@ -1,5 +1,4 @@
-import { endPhase, phaseEnded } from "@ae/infra";
-import { cellDetail, mapView, PHASE8, phase8Preflight } from "@ae/nodes";
+import { cellDetail, endPhase8, mapView, phase8Preflight } from "@ae/nodes";
 import type { Storage } from "@ae/storage";
 import type { Hono } from "hono";
 import { z } from "zod";
@@ -33,20 +32,23 @@ export function mountMap(
   );
 
   /**
-   * Records that Phase 8 has ended (Archie's "End Phase 8" button). It approves no spend or send:
-   * mapping's temporary S2 tier reverts to S0 on its next read, and the Phase 8 preflight stops applying
-   * (mapping is then held by the kill switches, the source connection and the mapping budget, as before
-   * Phase 8). Needs the exact confirmation phrase so a stray click can't send it.
+   * Records that Phase 8 has ended (Archie's "End Phase 8" button) and, in the same action, turns
+   * market_map's own kill switch ON, so mapping stops until Archie switches it back on after a new plan
+   * is approved. It approves no spend or send; the temporary S2 tier reverts to S0. Needs the exact
+   * confirmation phrase so a stray click can't send it.
    */
   app.post("/api/map/phase8/end", async (c) => {
     const body = z
       .strictObject({ confirm: z.literal("end phase 8") })
       .safeParse(await c.req.json().catch(() => null));
     if (!body.success) return c.json({ error: "bad_request" }, 400);
-    const s = deps.storage(c.env);
-    if (await phaseEnded(s, PHASE8)) return c.json({ ended: true, already: true });
-    await endPhase(s, PHASE8, deps.by?.(c) ?? "archie (dashboard)", new Date().toISOString());
-    return c.json({ ended: true, already: false });
+    return c.json(
+      await endPhase8(
+        deps.storage(c.env),
+        deps.by?.(c) ?? "archie (dashboard)",
+        new Date().toISOString(),
+      ),
+    );
   });
 
   app.get("/api/map/cells", async (c) => {

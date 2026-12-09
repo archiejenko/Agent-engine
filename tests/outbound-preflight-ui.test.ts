@@ -128,6 +128,8 @@ describe("Phase 8 preflight panel at 390 px", () => {
     const form = page.getByTestId("end-phase8-form");
     const confirm = form.getByRole("button", { name: "End Phase 8" });
     expect(await confirm.isDisabled()).toBe(true);
+    // The box says the switch goes on in the same step.
+    expect(await form.textContent()).toMatch(/turns market_map's kill switch ON/);
     await form.getByLabel(/Type end phase 8 to confirm/).fill("end phase");
     expect(await confirm.isDisabled()).toBe(true);
     await form.getByRole("button", { name: "Cancel" }).click();
@@ -142,6 +144,8 @@ describe("Phase 8 preflight panel at 390 px", () => {
     expect(await page.getByTestId("phase8-preflight").count()).toBe(0);
     expect(await storage.controls.get(K.phaseEnded("outbound_8"))).not.toBeNull();
     expect(await spendTier(storage, "market_map")).toBe("S0");
+    expect(await storage.controls.get(K.playbook("market_map"))).toBe(true);
+    expect(await page.getByTestId("phase8-ended").textContent()).toMatch(/kill switch is ON/);
     expect(await sideways(page)).toBeLessThanOrEqual(0);
     await page.close();
   });

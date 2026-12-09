@@ -68,6 +68,8 @@ describe("POST /api/map/phase8/end", () => {
     });
     expect(await r.json()).toEqual({ ended: true, already: false });
     expect(await spendTier(storage, "market_map")).toBe("S0");
+    // Same action (Archie, 2026-12-09): market_map's own kill switch is ON.
+    expect(await storage.controls.get(K.playbook("market_map"))).toBe(true);
     const p = (await (await app.request("/api/map/preflight")).json()) as { active: boolean };
     expect(p.active).toBe(false);
   });

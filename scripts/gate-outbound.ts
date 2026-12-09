@@ -1047,6 +1047,18 @@ const GATES: Record<string, { files: string[]; checks: Check[]; notes: string[] 
           "passes: End Phase 8 needs the typed phrase; then it records the end, the tier goes back to S0 and the panel goes",
         ],
       },
+      {
+        criterion:
+          "End Phase 8 also turns market_map's own kill switch ON in the same action (one batch); after it, zero map calls and no spend even with budget left, until Archie switches it back on (Archie, 2026-12-09)",
+        tests: [
+          "control: before ending, the same mapping run does reach the (fake) Maps provider",
+          "fails: after End Phase 8, zero map calls and no spend, even with budget left",
+          "fails: after End Phase 8 the scheduled job makes zero map calls, even with budget left and everything else set",
+          "fails: with the global switch on, map_cell makes no call at all (not even the free validate)",
+          "passes: ending again keeps the switch ON (and switches it back on if someone turned it off)",
+          "passes: recording the end makes the preflight inactive and reverts a temporary tier",
+        ],
+      },
     ],
     notes: [
       "No spend and no live call. No migration: the CH check counts entities (facts) per LAD; the tier expiry and the phase end are controls rows.",

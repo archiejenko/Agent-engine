@@ -295,9 +295,10 @@ function EndPhase8({ onEnded }: { onEnded: () => void }) {
       }}
     >
       <label htmlFor="end-phase8-confirm">
-        This stops Phase 8: mapping's daily cap goes back to S0, and the preflight no longer applies
-        (mapping is no longer limited to the 33 cells; the kill switches and the budget still hold
-        it). Type <strong>{END_PHRASE}</strong> to confirm.
+        This ends Phase 8 and <strong>turns market_map's kill switch ON</strong> in the same step:
+        mapping stops, even with budget left, until you switch it back on after a new plan is
+        approved. Mapping's daily cap also goes back to S0. Type <strong>{END_PHRASE}</strong> to
+        confirm.
       </label>
       <input
         id="end-phase8-confirm"
@@ -342,7 +343,8 @@ function Phase8Preflight() {
   if (ended && !p?.active)
     return (
       <div className="card" role="status" data-testid="phase8-ended">
-        Phase 8 ended. Mapping's daily cap is back to S0.
+        Phase 8 ended. market_map's kill switch is ON (mapping stopped) and its daily cap is back to
+        S0.
       </div>
     );
   if (err)

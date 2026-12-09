@@ -1,6 +1,6 @@
 # Phase outbound-phase-7 gate report
 
-Generated 2026-12-08T22:23:46.816Z on SYNTHETIC data with fake external systems.
+Generated 2026-12-09T08:20:30.014Z on SYNTHETIC data with fake external systems.
 
 | Criterion | Status | Evidence |
 |---|---|---|

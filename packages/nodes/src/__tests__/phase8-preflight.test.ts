@@ -37,7 +37,13 @@ import { normaliseName, SourceRegistry } from "@ae/verification";
 import { beforeEach, describe, expect, it } from "vitest";
 import { MARKET_MAP_PLAYBOOK, mapCellNode, mapCellTask, runMarketMap } from "../map-cell.ts";
 import { cellDefinitions } from "../market-map.ts";
-import { openPhase8TierCard, PHASE8, phase8Preflight, standingCells } from "../phase8.ts";
+import {
+  endPhase8,
+  openPhase8TierCard,
+  PHASE8,
+  phase8Preflight,
+  standingCells,
+} from "../phase8.ts";
 
 /**
  * Outbound Phase 8 preflight (Archie's approval with changes, 2026-12-07):
@@ -465,5 +471,80 @@ describe("B. market_map at S2 for Phase 8 only, back to S0 when it ends", () => 
     await endPhase(storage, PHASE8, "archie", NOW.toISOString());
     expect(await openPhase8TierCard({ ...deps(), mapping })).toBeNull();
     expect(await spendTier(storage, "sme_outreach", NOW)).toBe("S0");
+  });
+});
+
+describe("End Phase 8 also stops mapping (Archie, 2026-12-09)", () => {
+  const mapDeps = async (rest: FakeRestToolClient) => ({
+    storage,
+    tools: await registry(rest),
+    download: async () => CSV,
+    now: () => NOW,
+    sleep: async () => {},
+    mapping,
+    categories,
+  });
+
+  it("control: before ending, the same mapping run does reach the (fake) Maps provider", async () => {
+    await setupDone();
+    const rest = fakeRest();
+    await runMarketMap(await mapDeps(rest), { maxCells: 1 });
+    expect(rest.calls.length).toBeGreaterThan(0);
+  });
+
+  it("fails: after End Phase 8, zero map calls and no spend, even with budget left", async () => {
+    await setupDone();
+    const r = await endPhase8(storage, "archie", NOW.toISOString());
+    expect(r).toEqual({ ended: true, already: false });
+    // Both written together: Phase 8's end and market_map's own switch ON.
+    expect(await storage.controls.get(K.phaseEnded(PHASE8))).not.toBeNull();
+    expect(await storage.controls.get(K.playbook(MARKET_MAP_PLAYBOOK))).toBe(true);
+    const before = await storage.cellRuns.budgetUsed();
+    expect(before).toEqual({ spent: 0, in_flight: 0 });
+    expect(mapping.budget_gbp).toBe(49.5);
+    const rest = fakeRest();
+    await runMarketMap(await mapDeps(rest), { maxCells: 5 });
+    expect(rest.calls).toEqual([]);
+    expect((await storage.cellRuns.budgetUsed()).spent).toBe(0);
+    const live = (await storage.costEvents.range({ from: "2000-01-01", to: "2100-01-01" })).filter(
+      (e) => !e.dry_run && e.amount_gbp > 0,
+    );
+    expect(live).toEqual([]);
+  });
+
+  it("fails: with the global switch on, map_cell makes no call at all (not even the free validate)", async () => {
+    await setupDone();
+    await setKillSwitch(storage, "global", true, "archie");
+    const rest = fakeRest();
+    const id = cellIdFor("US", "12057", "Plumber");
+    const task = await mapCellTask(storage, id, mapping, NOW, false);
+    const r = await mapCellNode(
+      { cell_id: id },
+      {
+        storage,
+        now: () => NOW,
+        synthetic: false,
+        run_id: task.task_id,
+        tools: await registry(rest),
+        task,
+        download: async () => CSV,
+        sleep: async () => {},
+        mapping,
+        categories,
+      },
+    );
+    expect(r.status === "failed" && r.detail).toMatch(/kill switch on/);
+    expect(rest.calls).toEqual([]);
+    expect(await storage.cellRuns.forCell(id)).toEqual([]);
+  });
+
+  it("passes: ending again keeps the switch ON (and switches it back on if someone turned it off)", async () => {
+    await endPhase8(storage, "archie", NOW.toISOString());
+    await setKillSwitch(storage, { playbook: MARKET_MAP_PLAYBOOK }, false, "someone");
+    expect(await endPhase8(storage, "archie", NOW.toISOString())).toEqual({
+      ended: true,
+      already: true,
+    });
+    expect(await storage.controls.get(K.playbook(MARKET_MAP_PLAYBOOK))).toBe(true);
   });
 });

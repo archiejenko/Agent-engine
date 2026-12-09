@@ -11,7 +11,15 @@ import {
   type OriginsConfig,
 } from "@ae/config";
 import { cellIdFor, type Market } from "@ae/contracts";
-import { type DecisionDeps, K, openRequest, phaseEnded, spendTier } from "@ae/infra";
+import {
+  type DecisionDeps,
+  endPhase,
+  K,
+  openRequest,
+  phaseEnded,
+  setKillSwitch,
+  spendTier,
+} from "@ae/infra";
 import type { Storage } from "@ae/storage";
 import { MARKET_MAP_PLAYBOOK, WAITING_CH_DATA } from "./map-cell.ts";
 import { cellDefinitions } from "./market-map.ts";
@@ -334,4 +342,27 @@ export async function usContactCost(
       .map(([id]) => id)
       .sort(),
   };
+}
+
+/**
+ * "End Phase 8" (Archie, 2026-12-09): records Phase 8's end AND turns market_map's own kill switch ON, in
+ * one unit of work (one core batch: both are controls rows, so neither is written without the other).
+ * Mapping then stays stopped, whatever budget is left, until Archie switches market_map back on after a
+ * new plan is approved. The temporary S2 tier reverts to S0 on its next read.
+ */
+export async function endPhase8(
+  storage: Storage,
+  by: string,
+  at: string,
+): Promise<{ ended: true; already: boolean }> {
+  if (await phaseEnded(storage, PHASE8)) {
+    // Already ended: still make sure mapping is stopped.
+    await setKillSwitch(storage, { playbook: MARKET_MAP_PLAYBOOK }, true, by);
+    return { ended: true, already: true };
+  }
+  await storage.unit(async (s) => {
+    await setKillSwitch(s, { playbook: MARKET_MAP_PLAYBOOK }, true, `${by} (End Phase 8)`);
+    await endPhase(s, PHASE8, by, at);
+  });
+  return { ended: true, already: false };
 }

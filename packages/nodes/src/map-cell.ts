@@ -1,4 +1,6 @@
 import {
+  type InfraConfig,
+  loadInfraConfig,
   loadIntegrationsConfig,
   loadMappingConfig,
   loadMapsCategories,
@@ -9,7 +11,7 @@ import {
   type MapsCategoriesConfig,
 } from "@ae/config";
 import { type BusinessOrigin, cellIdFor, type NodeResult, type OffersConfig } from "@ae/contracts";
-import type { ToolRegistry } from "@ae/infra";
+import { externalActionsAllowed, type ToolRegistry } from "@ae/infra";
 import type { CellMember, Storage, StoredCell, StoredTask } from "@ae/storage";
 import { MapsCsvError, type MapsRow, parseMapsCsv } from "./maps-csv.ts";
 import {
@@ -63,6 +65,8 @@ export interface MapEnv {
   mapping?: MappingConfig;
   categories?: MapsCategoriesConfig;
   offers?: OffersConfig;
+  /** For the kill switches' default (global ON until Archie turns it off). */
+  infra?: InfraConfig;
 }
 
 export interface MapCellOutput {
@@ -124,6 +128,11 @@ export async function mapCellNode(
       "bad_input",
       `${WAITING_CH_DATA}: no Companies House companies held for ${cell.region_name}`,
     );
+  // Kill switches (Archie, 2026-12-09: End Phase 8 turns market_map's own switch ON): no Maps call of
+  // any kind, not even the free validate or a status poll, while the global or market_map switch is on.
+  // A job already started stays in flight and is picked up again once the switch is turned back off.
+  if (!(await externalActionsAllowed(s, env.infra ?? loadInfraConfig(), MARKET_MAP_PLAYBOOK)))
+    return failed("bad_input", "kill switch on: no map calls (global or market_map)");
   const runId = env.task.task_id;
   const ctx = {
     task: env.task,

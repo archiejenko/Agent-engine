@@ -1,9 +1,11 @@
 import { join } from "node:path";
 import { AgentService, fakeModel, handleJob, loadPlaybooks, scheduledJobs } from "@ae/agent-runner";
 import { endPhase, setKillSwitch } from "@ae/infra";
+import { FakeRestToolClient } from "@ae/ports";
 import { openSqliteStorage } from "@ae/storage/sqlite";
 import { SourceRegistry } from "@ae/verification";
 import { describe, expect, it } from "vitest";
+import { createApp } from "./app.ts";
 
 /**
  * Outbound Phase 2: the Market Map job on the scheduled loop. It always does the free work (cells and
@@ -102,5 +104,43 @@ describe("map_cells job", () => {
         (d) => d.type === "spend_tier",
       ),
     ).toEqual([]);
+  });
+
+  it("fails: after End Phase 8 the scheduled job makes zero map calls, even with budget left and everything else set", async () => {
+    const storage = await openSqliteStorage(":memory:");
+    const rest = new FakeRestToolClient({});
+    const service = new AgentService({
+      storage,
+      playbooks: await loadPlaybooks(join(import.meta.dirname, "../../../playbooks")),
+      model: fakeModel(),
+      rest,
+    });
+    const rt = {
+      service,
+      send: async () => {},
+      refresh: async () => false,
+      now: () => new Date("2026-12-09T10:00:00Z"),
+      mapsDownload: async () => {
+        throw new Error("no download in this test");
+      },
+    };
+    await setKillSwitch(storage, "global", false, "test");
+    const sources = new SourceRegistry({ storage, fetchers: {} });
+    await sources.sync();
+    await sources.connect("treg_local_business", "phase 8 test");
+    const app = createApp({ runtime: "node", storage: () => storage });
+    const r = await app.request("/api/map/phase8/end", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ confirm: "end phase 8" }),
+    });
+    expect(r.status).toBe(200);
+    for (let i = 0; i < 3; i++) {
+      const out = (await handleJob(rt, { kind: "map_cells" })) as { skipped: string };
+      expect(out.skipped).toMatch(/kill switch on/);
+    }
+    expect(rest.calls).toEqual([]);
+    expect(await storage.cellRuns.budgetUsed()).toEqual({ spent: 0, in_flight: 0 });
+    expect(await storage.costEvents.range({ from: "2000-01-01", to: "2100-01-01" })).toEqual([]);
   });
 });

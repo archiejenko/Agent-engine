@@ -1,6 +1,6 @@
 # Phase outbound-phase-8-preflight gate report
 
-Generated 2026-12-08T22:23:30.223Z on SYNTHETIC data with fake external systems.
+Generated 2026-12-09T08:20:13.264Z on SYNTHETIC data with fake external systems.
 
 | Criterion | Status | Evidence |
 |---|---|---|
@@ -11,6 +11,7 @@ Generated 2026-12-08T22:23:30.223Z on SYNTHETIC data with fake external systems.
 | C. US title targets: Owner (primary), President (backup); Managing Director never searched for in the US; UK pairs unchanged | passed | "passes: no campaign titles → the US config pair (Owner, then President), whatever the size band": 1/1 passed; "fails: Managing Director is never searched for in the US; the UK size-band pairs are unchanged (Archie, 2026-12-07)": 1/1 passed; "passes: the backup title is searched only when the primary finds nobody": 1/1 passed |
 | Cap per US business: £0.04 a call, at most 3 calls / £0.12; Gate A reports the actual average cost per US business from the cost ledger | passed | "cap: each call carries the existing contacts_find cap; at most two searches and one find per business": 1/1 passed; "Gate A figure: the actual average cost per US business comes from the cost ledger, within 3 calls / £0.12": 1/1 passed; "fails: dry-run, synthetic, UK and other nodes' costs never count; a business over the cap is named": 1/1 passed |
 | Map page at 390 px: the preflight panel with its checks and the 33 cells, and an End Phase 8 button behind a typed confirmation; no sideways scroll; gone after Phase 8 ends | passed | "passes: a fresh deployment shows failing checks, 21 UK cells waiting for CH data and 12 US cells ready": 1/1 passed; "passes: once Phase 8's end is recorded the panel is gone and the budget line still shows £49.50": 1/1 passed; "passes: End Phase 8 needs the typed phrase; then it records the end, the tier goes back to S0 and the panel goes": 1/1 passed |
+| End Phase 8 also turns market_map's own kill switch ON in the same action (one batch); after it, zero map calls and no spend even with budget left, until Archie switches it back on (Archie, 2026-12-09) | passed | "control: before ending, the same mapping run does reach the (fake) Maps provider": 1/1 passed; "fails: after End Phase 8, zero map calls and no spend, even with budget left": 1/1 passed; "fails: after End Phase 8 the scheduled job makes zero map calls, even with budget left and everything else set": 1/1 passed; "fails: with the global switch on, map_cell makes no call at all (not even the free validate)": 1/1 passed; "passes: ending again keeps the switch ON (and switches it back on if someone turned it off)": 1/1 passed; "passes: recording the end makes the preflight inactive and reverts a temporary tier": 1/1 passed |
 
 No spend and no live call. No migration: the CH check counts entities (facts) per LAD; the tier expiry and the phase end are controls rows.
 Production today (read-only check before this change): facts holds 0 Companies House companies, so all 21 UK cells will show 'waiting for CH data' and the 12 US cells map first.
