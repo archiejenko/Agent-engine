@@ -27,10 +27,16 @@ Nothing has been spent.** Mapping starts only when every preflight check passes 
 Shown but not required: how many cells are ready, mapped, or waiting for CH data. Waiting for CH data
 doesn't fail the preflight, because US cells can run first.
 
-**Ending Phase 8:** the panel's "End Phase 8" button asks you to type `end phase 8`. In one step it then
-records the end **and turns `market_map`'s own kill switch ON** (Archie, 2026-12-09). Mapping stops, even
-with budget left, until you switch `market_map` back on in Controls after a new plan is approved. A Maps job
-already started stays in flight and resumes then. `market_map`'s temporary tier goes back to S0 at once.
+**Ending Phase 8:** the panel's "End Phase 8" button asks you to type `end phase 8`. Then, in one step
+(Archie, 2026-12-09), it:
+- turns `market_map`'s own kill switch **ON**;
+- **cancels any mapping job still running**. The run is recorded as cancelled, and what it recorded (provider
+  job id, rows, cost) is kept. Its full £1.50 cap counts as spent, because we stop watching the provider's
+  job. It is never resumed;
+- records Phase 8's end. After that, the Phase 8 mapping config maps nothing more, even if `market_map` is
+  switched back on. New mapping only runs from a newly approved plan, which replaces the Phase 8 config.
+
+`market_map`'s temporary tier goes back to S0 at once.
 
 **Mapping order inside the 33:** every standing cell has the same boost, so the code orders them by
 registry count. US cells go in the table order below. UK cells join once their borough has CH companies.

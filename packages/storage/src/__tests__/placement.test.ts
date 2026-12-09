@@ -204,6 +204,8 @@ describe("data layer migrations run up, down and up again", () => {
     ["core", "0045_outbound_send_rules.sql"],
     // decision D10 (2026-12-07): the touch's address basis and domain provenance
     ["core", "0046_outbound_address_basis.sql"],
+    // Archie, 2026-12-09: End Phase 8 cancels in-flight mapping runs (status 'cancelled')
+    ["core", "0047_outbound_run_cancelled.sql"],
     ["facts", "0009_outbound_us_contacts.sql"],
   ] as const)("%s %s", async (store, n) => {
     const all = loadMigrations(migrationsDirFor(store)).filter((m) => m.name <= n);
@@ -325,5 +327,57 @@ describe("splitting an existing local database", () => {
     const again = await openSqliteStorage(path);
     expect(await again.runLog.forTask("11111111-1111-4111-8111-111111111111")).toHaveLength(1);
     await again.close();
+  });
+});
+
+describe("migration 0047 (Archie, 2026-12-09: End Phase 8 cancels in-flight mapping runs)", () => {
+  const seed = async (d: SqlDriver) => {
+    await d.run(
+      "INSERT INTO market_cells (cell_id, market, region_code, region_name, maps_category, updated_at) VALUES ('US:12057:plumber', 'US', '12057', 'Hillsborough', 'Plumber', '2026-12-09')",
+    );
+    await d.run(
+      "INSERT INTO market_cell_runs (run_id, cell_id, provider_job_id, status, rows, with_email, max_cost_gbp, cost_gbp, started_at) VALUES ('r1', 'US:12057:plumber', 'job-1', 'polling', 40, 12, 1.5, 0.3, '2026-12-09T10:00:00Z')",
+    );
+  };
+  const runs = (d: SqlDriver) =>
+    d.all(
+      "SELECT run_id, provider_job_id, status, rows, with_email, cost_gbp FROM market_cell_runs",
+    );
+
+  it("passes: the rebuild keeps every row as it was, and 'cancelled' is allowed afterwards", async () => {
+    const all = loadMigrations(migrationsDirFor("core"));
+    const db = sqliteDriver(":memory:");
+    await migrate(
+      db,
+      all.filter((m) => m.name < "0047"),
+    );
+    await seed(db);
+    const before = await runs(db);
+    await migrate(db, all);
+    expect(await runs(db)).toEqual(before);
+    await db.run("UPDATE market_cell_runs SET status = 'cancelled' WHERE run_id = 'r1'");
+    expect((await runs(db))[0]).toMatchObject({ status: "cancelled", rows: 40, cost_gbp: 0.3 });
+  });
+
+  it("fails: before 0047 the table refuses 'cancelled'; the down file turns cancelled runs into failed ones", async () => {
+    const all = loadMigrations(migrationsDirFor("core"));
+    const db = sqliteDriver(":memory:");
+    await migrate(
+      db,
+      all.filter((m) => m.name < "0047"),
+    );
+    await seed(db);
+    await expect(
+      db.run("UPDATE market_cell_runs SET status = 'cancelled' WHERE run_id = 'r1'"),
+    ).rejects.toThrow(/CHECK/);
+    await migrate(db, all);
+    await db.run("UPDATE market_cell_runs SET status = 'cancelled' WHERE run_id = 'r1'");
+    const n = "0047_outbound_run_cancelled.sql";
+    await rollback(
+      db,
+      all.find((m) => m.name === n) as never,
+      loadDownMigrations(migrationsDownDirFor("core")).get(n) as string,
+    );
+    expect((await runs(db))[0]).toMatchObject({ status: "failed", rows: 40, cost_gbp: 0.3 });
   });
 });

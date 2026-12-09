@@ -2302,3 +2302,21 @@ Plan: `brain/build-reports/os-country-aware-plan.md`. Gate: `docs/gates/os-m0b.m
   nothing, with the £49.50 budget untouched. A control run before ending does reach the fake provider.
 - **Who:** Archie decided; Claude implemented.
 
+## 2026-12-09 — End Phase 8 cancels in-flight mapping; nothing resumes (Archie)
+
+- **What:** End Phase 8 now also cancels every mapping run still in flight, in the same batch as the kill
+  switch and the phase end. The run is recorded as `cancelled` (migration core 0047 adds the status), and its
+  task is cancelled too. What the run recorded is kept: provider job id, rows, cost and any members.
+- **Money:** a cancelled run that had started a provider job counts against the mapping budget at its full
+  cap (or its recorded cost if higher). We stop watching the job, so we can't see what it finally charged;
+  never under-count. No cancel request goes to the provider, because that would be a map call.
+- **Never resumed:** a cancelled run is not "in flight", so the mapper doesn't pick it up, and `map_cell`
+  refuses a cancelled run outright.
+- **New mapping only from a newly approved plan:** once Phase 8's end is recorded, `runMarketMap` and
+  `map_cell` refuse all mapping under the current config (its `phase8` block), even with `market_map`
+  switched back on. A new plan Archie approves replaces that block. There is no mapping-plan approval flow
+  yet; it gets built with the next plan.
+- **Migration 0047:** rebuilds `market_cell_runs` through a copy table, because SQLite can't change a CHECK.
+  Every row is kept (tested). The down file maps `cancelled` to `failed`.
+- **Who:** Archie decided; Claude implemented.
+

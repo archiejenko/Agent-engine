@@ -130,6 +130,8 @@ describe("Phase 8 preflight panel at 390 px", () => {
     expect(await confirm.isDisabled()).toBe(true);
     // The box says the switch goes on in the same step.
     expect(await form.textContent()).toMatch(/turns market_map's kill switch ON/);
+    expect(await form.textContent()).toMatch(/cancels any mapping job still running/);
+    expect(await form.textContent()).toMatch(/newly approved plan/);
     await form.getByLabel(/Type end phase 8 to confirm/).fill("end phase");
     expect(await confirm.isDisabled()).toBe(true);
     await form.getByRole("button", { name: "Cancel" }).click();

@@ -964,6 +964,7 @@ const GATES: Record<string, { files: string[]; checks: Check[]; notes: string[] 
   "8-preflight": {
     files: [
       "packages/nodes/src/__tests__/phase8-preflight.test.ts",
+      "packages/storage/src/__tests__/placement.test.ts",
       "packages/nodes/src/__tests__/us-people-search.test.ts",
       "apps/api/src/map-cells-job.test.ts",
       "apps/api/src/map-preflight-route.test.ts",
@@ -1056,12 +1057,23 @@ const GATES: Record<string, { files: string[]; checks: Check[]; notes: string[] 
           "fails: after End Phase 8 the scheduled job makes zero map calls, even with budget left and everything else set",
           "fails: with the global switch on, map_cell makes no call at all (not even the free validate)",
           "passes: ending again keeps the switch ON (and switches it back on if someone turned it off)",
+        ],
+      },
+      {
+        criterion:
+          "End Phase 8 cancels any in-flight mapping job (recorded as cancelled, partial results kept, cap counted as spent); switching market_map back on never resumes it, and the Phase 8 config maps nothing more: new mapping only from a newly approved plan (Archie, 2026-12-09). Migration core 0047 up/down keeps every row",
+        tests: [
+          "passes: a job still running at End Phase 8 is cancelled, its records kept, and never resumed",
+          "fails: even a cancelled run alone (Phase 8 not ended, switches off) is never resumed",
+          "fails: after End Phase 8 the scheduled job makes zero map calls, even with budget left and everything else set",
+          "passes: the rebuild keeps every row as it was, and 'cancelled' is allowed afterwards",
+          "fails: before 0047 the table refuses 'cancelled'; the down file turns cancelled runs into failed ones",
           "passes: recording the end makes the preflight inactive and reverts a temporary tier",
         ],
       },
     ],
     notes: [
-      "No spend and no live call. No migration: the CH check counts entities (facts) per LAD; the tier expiry and the phase end are controls rows.",
+      "No spend and no live call. The CH check counts entities (facts) per LAD; the tier expiry and the phase end are controls rows. One migration (core 0047, 2026-12-09): market_cell_runs.status gains 'cancelled' (table rebuilt through a copy, every row kept; up/down tested, rehearse:prod run).",
       "Production today (read-only check before this change): facts holds 0 Companies House companies, so all 21 UK cells will show 'waiting for CH data' and the 12 US cells map first.",
       "At S0 (£5 a day) mapping fits 3 cells a day at £1.50 each; at S2 (£25) 16 a day. The job maps at most 5 cells a tick either way.",
     ],

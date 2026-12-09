@@ -50,7 +50,15 @@ export interface CellMeasurement {
   synthetic: boolean;
 }
 
-export type CellRunStatus = "validated" | "started" | "polling" | "done" | "failed" | "over_budget";
+export type CellRunStatus =
+  | "validated"
+  | "started"
+  | "polling"
+  | "done"
+  | "failed"
+  | "over_budget"
+  /** Stopped at Phase 8's end (migration 0047): never resumed; what it recorded is kept. */
+  | "cancelled";
 
 export interface CellRun {
   run_id: string;
@@ -1501,6 +1509,24 @@ export function outboundStorage(db: SqlDriver) {
         );
         return r ? runRow(r) : null;
       },
+      /** Runs not finished yet: validated (nothing started), started or polling (a provider job exists). */
+      inFlight: async (): Promise<CellRun[]> =>
+        (
+          await db.all(
+            "SELECT * FROM market_cell_runs WHERE status IN ('validated', 'started', 'polling') ORDER BY started_at, run_id, cell_id",
+          )
+        ).map(runRow),
+      /**
+       * Cancels one unfinished run (Archie, 2026-12-09: End Phase 8). Only status, error and finished_at
+       * change: rows, cost and the provider job id it recorded are kept. A finished run is left alone.
+       */
+      cancel: async (runId: string, cellId: string, reason: string, at: string): Promise<void> => {
+        await db.run(
+          `UPDATE market_cell_runs SET status = 'cancelled', error = ?, finished_at = ?
+           WHERE run_id = ? AND cell_id = ? AND status IN ('validated', 'started', 'polling')`,
+          [reason, at, runId, cellId],
+        );
+      },
       forCell: async (cellId: string): Promise<CellRun[]> =>
         (
           await db.all(
@@ -1513,8 +1539,12 @@ export function outboundStorage(db: SqlDriver) {
        * in flight (their cost isn't known until they settle). Synthetic runs never count.
        */
       budgetUsed: async (): Promise<{ spent: number; in_flight: number }> => {
+        // A cancelled run counts at its full cap (or its recorded cost if higher): once cancelled we stop
+        // watching the provider's job, so we can't see what it finally charged. Never under-count money.
         const [r] = await db.all<{ spent: number; in_flight: number }>(
-          `SELECT COALESCE(SUM(CASE WHEN status IN ('done', 'failed') THEN cost_gbp ELSE 0 END), 0) AS spent,
+          `SELECT COALESCE(SUM(CASE WHEN status IN ('done', 'failed') THEN cost_gbp
+                                    WHEN status = 'cancelled' THEN MAX(cost_gbp, max_cost_gbp)
+                                    ELSE 0 END), 0) AS spent,
                   COALESCE(SUM(CASE WHEN status IN ('started', 'polling') THEN max_cost_gbp ELSE 0 END), 0) AS in_flight
            FROM market_cell_runs WHERE synthetic = 0`,
         );

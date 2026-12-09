@@ -21,7 +21,7 @@ import {
   spendTier,
 } from "@ae/infra";
 import type { Storage } from "@ae/storage";
-import { MARKET_MAP_PLAYBOOK, WAITING_CH_DATA } from "./map-cell.ts";
+import { MARKET_MAP_PLAYBOOK, PHASE8_ID, WAITING_CH_DATA } from "./map-cell.ts";
 import { cellDefinitions } from "./market-map.ts";
 
 /**
@@ -30,7 +30,7 @@ import { cellDefinitions } from "./market-map.ts";
  * feeds the map_cells job (which refuses to spend on a fail) and the Map page's preflight panel, so what
  * Archie sees is exactly what the job checks.
  */
-export const PHASE8 = "outbound_8";
+export const PHASE8 = PHASE8_ID;
 
 export type Phase8CellStatus = "mapped" | "in_flight" | "ready" | "waiting_ch_data" | "missing";
 
@@ -344,25 +344,34 @@ export async function usContactCost(
   };
 }
 
+/** The error recorded on a mapping run cancelled by End Phase 8. */
+export const CANCELLED_AT_PHASE8_END = "cancelled: Phase 8 ended (never resumed)";
+
 /**
- * "End Phase 8" (Archie, 2026-12-09): records Phase 8's end AND turns market_map's own kill switch ON, in
- * one unit of work (one core batch: both are controls rows, so neither is written without the other).
- * Mapping then stays stopped, whatever budget is left, until Archie switches market_map back on after a
- * new plan is approved. The temporary S2 tier reverts to S0 on its next read.
+ * "End Phase 8" (Archie, 2026-12-09). In one unit of work (one core batch):
+ * - turns market_map's own kill switch ON;
+ * - cancels every mapping run still in flight (recorded as cancelled; its rows, cost and provider job id
+ *   are kept) and its task. A cancelled run is never resumed, whatever the switch says later;
+ * - records Phase 8's end. After it, map_cell and runMarketMap refuse new mapping: new mapping only runs
+ *   from a newly approved plan (a new mapping config Archie signs in place of the phase8 block).
+ * The temporary S2 tier reverts to S0 on its next read. No provider is called (no cancel request either:
+ * that would be a map call); a cancelled run's budget counts at its full cap.
  */
 export async function endPhase8(
   storage: Storage,
   by: string,
   at: string,
-): Promise<{ ended: true; already: boolean }> {
-  if (await phaseEnded(storage, PHASE8)) {
-    // Already ended: still make sure mapping is stopped.
-    await setKillSwitch(storage, { playbook: MARKET_MAP_PLAYBOOK }, true, by);
-    return { ended: true, already: true };
-  }
+): Promise<{ ended: true; already: boolean; cancelled: string[] }> {
+  const runs = await storage.cellRuns.inFlight();
+  const cancelled = runs.map((r) => `${r.run_id}:${r.cell_id}`);
+  const already = await phaseEnded(storage, PHASE8);
   await storage.unit(async (s) => {
     await setKillSwitch(s, { playbook: MARKET_MAP_PLAYBOOK }, true, `${by} (End Phase 8)`);
-    await endPhase(s, PHASE8, by, at);
+    for (const r of runs) {
+      await s.cellRuns.cancel(r.run_id, r.cell_id, CANCELLED_AT_PHASE8_END, at);
+      await s.tasks.update(r.run_id, { status: "cancelled", error: CANCELLED_AT_PHASE8_END });
+    }
+    if (!already) await endPhase(s, PHASE8, by, at);
   });
-  return { ended: true, already: false };
+  return { ended: true, already, cancelled };
 }

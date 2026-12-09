@@ -295,10 +295,11 @@ function EndPhase8({ onEnded }: { onEnded: () => void }) {
       }}
     >
       <label htmlFor="end-phase8-confirm">
-        This ends Phase 8 and <strong>turns market_map's kill switch ON</strong> in the same step:
-        mapping stops, even with budget left, until you switch it back on after a new plan is
-        approved. Mapping's daily cap also goes back to S0. Type <strong>{END_PHRASE}</strong> to
-        confirm.
+        This ends Phase 8 and, in the same step, <strong>turns market_map's kill switch ON</strong>{" "}
+        and <strong>cancels any mapping job still running</strong> (what it recorded is kept; it is
+        never resumed). Mapping stops, even with budget left. Switching market_map back on doesn't
+        restart it: new mapping only runs from a newly approved plan. Mapping's daily cap also goes
+        back to S0. Type <strong>{END_PHRASE}</strong> to confirm.
       </label>
       <input
         id="end-phase8-confirm"

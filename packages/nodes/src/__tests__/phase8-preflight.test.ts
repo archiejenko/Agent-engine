@@ -38,6 +38,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { MARKET_MAP_PLAYBOOK, mapCellNode, mapCellTask, runMarketMap } from "../map-cell.ts";
 import { cellDefinitions } from "../market-map.ts";
 import {
+  CANCELLED_AT_PHASE8_END,
   endPhase8,
   openPhase8TierCard,
   PHASE8,
@@ -124,7 +125,7 @@ const pre = (o: { mapping?: MappingConfig; integrations?: IntegrationsConfig } =
 const failing = async (o?: Parameters<typeof pre>[0]) =>
   (await pre(o)).checks.filter((c) => c.required && !c.pass).map((c) => c.id);
 
-function fakeRest() {
+function fakeRest(status: "completed" | "running" = "completed") {
   return new FakeRestToolClient({
     treg_maps: {
       "mapsdata.web.scrape.job.validate": {
@@ -138,7 +139,7 @@ function fakeRest() {
       },
       "mapsdata.web.scrape.job.status": {
         inputSchema: catalog("mapsdata.web.scrape.job.status"),
-        result: fx("treg/job-status-completed.json").body,
+        result: fx(`treg/job-status-${status}.json`).body,
       },
       "mapsdata.web.scrape.job.results": {
         inputSchema: catalog("mapsdata.web.scrape.job.results"),
@@ -475,15 +476,17 @@ describe("B. market_map at S2 for Phase 8 only, back to S0 when it ends", () => 
 });
 
 describe("End Phase 8 also stops mapping (Archie, 2026-12-09)", () => {
-  const mapDeps = async (rest: FakeRestToolClient) => ({
+  const mapDeps = async (rest: FakeRestToolClient, m: MappingConfig = mapping) => ({
     storage,
     tools: await registry(rest),
     download: async () => CSV,
     now: () => NOW,
     sleep: async () => {},
-    mapping,
+    mapping: m,
     categories,
   });
+  // Two quick polls, so a still-running provider job leaves the run "polling".
+  const shortPoll = { ...mapping, poll: { interval_ms: 1, max_polls: 2 } };
 
   it("control: before ending, the same mapping run does reach the (fake) Maps provider", async () => {
     await setupDone();
@@ -495,7 +498,7 @@ describe("End Phase 8 also stops mapping (Archie, 2026-12-09)", () => {
   it("fails: after End Phase 8, zero map calls and no spend, even with budget left", async () => {
     await setupDone();
     const r = await endPhase8(storage, "archie", NOW.toISOString());
-    expect(r).toEqual({ ended: true, already: false });
+    expect(r).toEqual({ ended: true, already: false, cancelled: [] });
     // Both written together: Phase 8's end and market_map's own switch ON.
     expect(await storage.controls.get(K.phaseEnded(PHASE8))).not.toBeNull();
     expect(await storage.controls.get(K.playbook(MARKET_MAP_PLAYBOOK))).toBe(true);
@@ -544,7 +547,107 @@ describe("End Phase 8 also stops mapping (Archie, 2026-12-09)", () => {
     expect(await endPhase8(storage, "archie", NOW.toISOString())).toEqual({
       ended: true,
       already: true,
+      cancelled: [],
     });
     expect(await storage.controls.get(K.playbook(MARKET_MAP_PLAYBOOK))).toBe(true);
+  });
+
+  it("passes: a job still running at End Phase 8 is cancelled, its records kept, and never resumed", async () => {
+    await setupDone();
+    const id = cellIdFor("US", "12057", "Plumber");
+    // A run that started a provider job and is still polling.
+    const running = fakeRest("running");
+    const first = await runMarketMap(await mapDeps(running, shortPoll), {
+      maxCells: 1,
+      only: [id],
+    });
+    expect(first.waiting).toEqual([id]);
+    const [run] = await storage.cellRuns.forCell(id);
+    expect(run?.status).toBe("polling");
+    expect(run?.provider_job_id).not.toBeNull();
+    const kept = { ...run };
+    const spentBefore = (await storage.cellRuns.budgetUsed()).spent;
+
+    const r = await endPhase8(storage, "archie", NOW.toISOString());
+    expect(r.cancelled).toEqual([`${run?.run_id}:${id}`]);
+    const [after] = await storage.cellRuns.forCell(id);
+    // Recorded as cancelled; what it recorded (provider job, rows, cost) is kept.
+    expect(after).toMatchObject({
+      status: "cancelled",
+      error: CANCELLED_AT_PHASE8_END,
+      provider_job_id: kept.provider_job_id,
+      rows: kept.rows,
+      with_email: kept.with_email,
+      cost_gbp: kept.cost_gbp,
+      finished_at: NOW.toISOString(),
+    });
+    expect((await storage.tasks.get(run?.run_id as string))?.status).toBe("cancelled");
+    // Never under-counted: the cancelled run holds its full cap as spent, nothing as in flight.
+    expect(await storage.cellRuns.budgetUsed()).toEqual({
+      spent: spentBefore + Math.max(kept.cost_gbp ?? 0, kept.max_cost_gbp ?? 0),
+      in_flight: 0,
+    });
+    expect(await storage.cellRuns.inFlight()).toEqual([]);
+
+    // Archie switches market_map back on (and the global switch is off): still nothing maps or resumes.
+    await setKillSwitch(storage, { playbook: MARKET_MAP_PLAYBOOK }, false, "archie");
+    const rest = fakeRest();
+    const again = await runMarketMap(await mapDeps(rest), { maxCells: 5 });
+    expect(again.stopped).toMatch(/newly approved plan/);
+    expect([...again.mapped, ...again.waiting]).toEqual([]);
+    // Calling map_cell directly with the cancelled run's own task: refused, nothing called.
+    const task = (await storage.tasks.get(run?.run_id as string)) as Parameters<
+      typeof mapCellNode
+    >[1]["task"];
+    const direct = await mapCellNode(
+      { cell_id: id },
+      {
+        storage,
+        now: () => NOW,
+        synthetic: false,
+        run_id: task.task_id,
+        tools: await registry(rest),
+        task,
+        download: async () => CSV,
+        sleep: async () => {},
+        mapping,
+        categories,
+      },
+    );
+    expect(direct.status).toBe("failed");
+    expect(rest.calls).toEqual([]);
+    expect((await storage.cellRuns.forCell(id)).map((x) => x.status)).toEqual(["cancelled"]);
+  });
+
+  it("fails: even a cancelled run alone (Phase 8 not ended, switches off) is never resumed", async () => {
+    await setupDone();
+    const id = cellIdFor("US", "12057", "Plumber");
+    await runMarketMap(await mapDeps(fakeRest("running"), shortPoll), {
+      maxCells: 1,
+      only: [id],
+    });
+    const [run] = await storage.cellRuns.forCell(id);
+    await storage.cellRuns.cancel(run?.run_id as string, id, "test", NOW.toISOString());
+    const rest = fakeRest();
+    const task = (await storage.tasks.get(run?.run_id as string)) as Parameters<
+      typeof mapCellNode
+    >[1]["task"];
+    const r = await mapCellNode(
+      { cell_id: id },
+      {
+        storage,
+        now: () => NOW,
+        synthetic: false,
+        run_id: task.task_id,
+        tools: await registry(rest),
+        task,
+        download: async () => CSV,
+        sleep: async () => {},
+        mapping,
+        categories,
+      },
+    );
+    expect(r.status === "failed" && r.detail).toMatch(/was cancelled/);
+    expect(rest.calls).toEqual([]);
   });
 });

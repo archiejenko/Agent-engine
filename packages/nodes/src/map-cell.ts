@@ -11,7 +11,7 @@ import {
   type MapsCategoriesConfig,
 } from "@ae/config";
 import { type BusinessOrigin, cellIdFor, type NodeResult, type OffersConfig } from "@ae/contracts";
-import { externalActionsAllowed, type ToolRegistry } from "@ae/infra";
+import { externalActionsAllowed, phaseEnded, type ToolRegistry } from "@ae/infra";
 import type { CellMember, Storage, StoredCell, StoredTask } from "@ae/storage";
 import { MapsCsvError, type MapsRow, parseMapsCsv } from "./maps-csv.ts";
 import {
@@ -133,6 +133,8 @@ export async function mapCellNode(
   // A job already started stays in flight and is picked up again once the switch is turned back off.
   if (!(await externalActionsAllowed(s, env.infra ?? loadInfraConfig(), MARKET_MAP_PLAYBOOK)))
     return failed("bad_input", "kill switch on: no map calls (global or market_map)");
+  const closed = await mappingClosedByPhase8End(s, cfg);
+  if (closed) return failed("bad_input", closed);
   const runId = env.task.task_id;
   const ctx = {
     task: env.task,
@@ -166,6 +168,9 @@ export async function mapCellNode(
     run = await s.cellRuns.get(runId, cell.cell_id);
   }
   if (!run || run.status === "over_budget") return failed("over_budget", "mapping budget");
+  // Cancelled at Phase 8's end: never resumed, whatever the switches say now.
+  if (run.status === "cancelled")
+    return failed("bad_input", `run ${runId} was cancelled (${run.error ?? "Phase 8 ended"})`);
   if (run.status === "done") return failed("bad_input", `run ${runId} already mapped this cell`);
 
   const args = {
@@ -553,6 +558,22 @@ export async function mapCellTask(
  * (a job still running first, then never-mapped cells with the most registered businesses, then the
  * stalest), and stops at the mapping budget.
  */
+/** Outbound Phase 8's id in the phase-ended controls (phase8.ts exports it as PHASE8). */
+export const PHASE8_ID = "outbound_8";
+
+/**
+ * After Phase 8's end is recorded, the current mapping config (its phase8 block) maps nothing more: new
+ * mapping only runs from a newly approved plan, which replaces that block (Archie, 2026-12-09). Returns
+ * why mapping is refused, or null. Switching market_map back on doesn't change this.
+ */
+export async function mappingClosedByPhase8End(
+  storage: Storage,
+  mapping: MappingConfig,
+): Promise<string | null> {
+  if (!mapping.phase8 || !(await phaseEnded(storage, PHASE8_ID))) return null;
+  return "Phase 8 ended: no new mapping until a newly approved plan replaces the Phase 8 mapping config";
+}
+
 /** The card's words for a UK cell held back until its borough has Companies House data. */
 export const WAITING_CH_DATA = "waiting for CH data";
 
@@ -579,6 +600,8 @@ export async function runMarketMap(
   const cfg = d.mapping ?? loadMappingConfig();
   const categories = d.categories ?? loadMapsCategories();
   const now = d.now ?? (() => new Date());
+  const closed = await mappingClosedByPhase8End(d.storage, cfg);
+  if (closed) return { mapped: [], waiting: [], waiting_ch_data: [], failed: [], stopped: closed };
   await d.storage.cells.define(cellDefinitions(cfg, categories));
   const cells = await d.storage.cells.list({ includeSynthetic: true });
   const stale = now().getTime() - cfg.remap_days * 86_400_000;

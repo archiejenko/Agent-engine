@@ -142,5 +142,13 @@ describe("map_cells job", () => {
     expect(rest.calls).toEqual([]);
     expect(await storage.cellRuns.budgetUsed()).toEqual({ spent: 0, in_flight: 0 });
     expect(await storage.costEvents.range({ from: "2000-01-01", to: "2100-01-01" })).toEqual([]);
+    // Archie switches market_map back on: the Phase 8 config still maps nothing (a newly approved plan
+    // must replace it), and no run is started or resumed.
+    await setKillSwitch(storage, { playbook: "market_map" }, false, "archie");
+    const after = (await handleJob(rt, { kind: "map_cells" })) as { stopped: string | null };
+    expect(after.stopped).toMatch(/newly approved plan/);
+    expect(rest.calls).toEqual([]);
+    expect(await storage.cellRuns.inFlight()).toEqual([]);
+    expect(await storage.cellRuns.budgetUsed()).toEqual({ spent: 0, in_flight: 0 });
   });
 });
