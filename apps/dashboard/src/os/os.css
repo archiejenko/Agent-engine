@@ -351,3 +351,329 @@ h3,
     border-radius: var(--r-panel) var(--r-panel) 0 0;
   }
 }
+
+/* ---- Market Map (outbound Phase 2) ----------------------------------------------------------- */
+.map-budget {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+  margin-bottom: 12px;
+}
+/* Outbound Phase 8 preflight: checks then the approved cells; wraps on a phone, no sideways scroll. */
+.phase8 h3 {
+  margin: 0 0 6px;
+  font-size: var(--fs-16);
+}
+.phase8 .ok {
+  color: var(--earning);
+}
+.phase8 .error {
+  color: var(--broken);
+}
+.phase8 ul.checks,
+.phase8 ol.phase8-cells {
+  margin: 8px 0 0;
+  padding-left: 0;
+  list-style: none;
+  font-size: var(--fs-13);
+  overflow-wrap: anywhere;
+}
+.phase8 ul.checks li,
+.phase8 ol.phase8-cells li {
+  padding: 3px 0;
+}
+.phase8 ol.phase8-cells {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
+  gap: 2px 16px;
+}
+.phase8 .badge {
+  display: inline-block;
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: var(--fs-12);
+}
+.phase8 .badge.warn {
+  color: var(--needs-you);
+  border-color: var(--needs-you);
+}
+.phase8 [data-testid="end-phase8"],
+.phase8-end {
+  margin-top: 12px;
+}
+.phase8-end {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.phase8-end input {
+  width: 100%;
+  max-width: 100%;
+  min-height: 44px;
+  box-sizing: border-box;
+}
+.phase8-end .btn,
+.phase8 [data-testid="end-phase8"] {
+  min-height: 44px;
+}
+.phase8-end-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.map-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  align-items: center;
+  margin-bottom: 12px;
+}
+.map-controls .seg {
+  display: flex;
+  gap: 6px;
+}
+.map-colour select {
+  max-width: 100%;
+}
+.map-grid .heatmap th[scope="row"] {
+  white-space: nowrap;
+  position: sticky;
+  left: 0;
+  background: var(--c-bg);
+  z-index: 1;
+}
+.map-grid td.heat {
+  padding: 0;
+}
+.map-grid td.heat.unmapped {
+  background: var(--c-bg);
+}
+.map-cell {
+  all: unset;
+  display: block;
+  width: 100%;
+  min-height: 40px;
+  line-height: 40px;
+  text-align: center;
+  cursor: pointer;
+}
+.map-cell:focus-visible {
+  outline: 2px solid var(--c-accent);
+  outline-offset: -2px;
+}
+.map-sheet section {
+  margin-bottom: 16px;
+}
+.map-dl {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 4px 12px;
+  margin: 0;
+}
+.map-dl-row {
+  display: contents;
+}
+.map-dl dd {
+  margin: 0;
+  text-align: right;
+}
+.map-offers {
+  width: 100%;
+}
+.map-runs {
+  padding-left: 18px;
+  margin: 0;
+}
+.map-controls fieldset.seg {
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+.map-grid {
+  max-width: 100%;
+  overflow-x: auto;
+}
+.map-grid table {
+  font-size: 0.85rem;
+  border-collapse: collapse;
+}
+.map-grid td.heat {
+  min-width: 56px;
+  background: color-mix(in srgb, var(--c-accent) calc(var(--i, 0) * 100%), var(--c-bg));
+}
+.map-page,
+.map-controls fieldset.seg {
+  min-width: 0;
+  max-width: 100%;
+}
+.map-colour {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+}
+.map-colour select {
+  min-width: 0;
+  flex: 1 1 auto;
+  width: 100%;
+}
+/* The Market Map grid stays a grid on phones (the page-wide rule stacks tables into cards). It
+   scrolls sideways inside its own box; the page itself never does. */
+.map-grid table {
+  display: table;
+  width: auto;
+}
+.map-grid thead {
+  display: table-header-group;
+  position: static;
+  width: auto;
+  height: auto;
+  overflow: visible;
+  clip: auto;
+}
+.map-grid tbody {
+  display: table-row-group;
+  width: auto;
+}
+.map-grid tr {
+  display: table-row;
+  width: auto;
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+.map-grid th,
+.map-grid td {
+  display: table-cell;
+  width: auto;
+  padding: 0 6px;
+  border-bottom: 1px solid var(--line);
+}
+.map-grid thead th {
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+.map-grid td.heat {
+  padding: 0;
+  min-width: 52px;
+}
+.map-grid td[data-label]::before {
+  content: none;
+  display: none;
+}
+.map-grid td.heat {
+  background: color-mix(in srgb, var(--c-accent) calc(var(--i, 0) * 60%), var(--c-bg));
+}
+
+/* ---- Outbound plan (outbound Phase 3) -------------------------------------------------------- */
+.plan-campaign {
+  margin: 12px 0;
+  min-width: 0;
+}
+.plan-campaign.left-out {
+  opacity: 0.7;
+}
+.plan-campaign-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+  margin-bottom: 8px;
+}
+.plan-cells {
+  border: 0;
+  padding: 0;
+  margin: 8px 0;
+  min-width: 0;
+}
+.plan-cell {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  padding: 6px 0;
+  min-height: 44px;
+  overflow-wrap: anywhere;
+}
+.plan-allocation {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.plan-allocation input {
+  width: 6rem;
+  max-width: 100%;
+}
+.plan-history {
+  padding-left: 18px;
+  overflow-wrap: anywhere;
+}
+
+/* ---- Offer research (outbound Phase 4) -------------------------------------------------------- */
+.research-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.research-form input {
+  width: 100%;
+  max-width: 100%;
+  min-height: 44px;
+  box-sizing: border-box;
+}
+.research-form .btn {
+  min-height: 44px;
+  align-self: flex-start;
+}
+.research-url,
+.research-row,
+.research-icp {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.research-icp {
+  margin: 8px 0;
+}
+
+/* Outbound Phase 5: the send queue (#/map/queue). */
+.queue-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+.queue-table th,
+.queue-table td {
+  text-align: left;
+  padding: 0.25rem 0.25rem;
+  overflow-wrap: anywhere;
+}
+.queue-page li {
+  overflow-wrap: anywhere;
+}
+
+/* Outbound Phase 7: Command KPIs and the CRM outbound record. */
+.kpis {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  padding: 0;
+  list-style: none;
+}
+.crm-outbound li,
+.kpis li {
+  overflow-wrap: anywhere;
+}

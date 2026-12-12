@@ -24,6 +24,16 @@ export const CheckFn = z.enum([
   "us_header_accurate",
   "us_subject_not_deceptive",
   "us_ad_identified",
+  // Outbound Phase 5 (PLAN-outbound.md §6): uk@2 / us@2
+  "free_mail_blocked",
+  "named_email_corporate",
+  "named_person_verified",
+  "email_verification_ok",
+  // Decisions D10 / D11 (Archie, 2026-12-07): uk@3 / us@3
+  "business_controlled_domain",
+  "free_mail_published_only",
+  "named_person_switch",
+  "us_named_contact",
 ]);
 export type CheckFn = z.infer<typeof CheckFn>;
 

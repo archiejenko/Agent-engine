@@ -249,7 +249,7 @@ export async function runV4Phase1Gate(
 
 /** The synthetic world the gate runs on by default: companies, facts, lead scores, signals, seed ideas. */
 async function buildSyntheticGateWorld(storage: SqlStorage, root: string, count: number) {
-  const world = await buildSyntheticWorld(storage, fakeModel(), { count });
+  const world = await buildSyntheticWorld(storage, fakeModel(), { count, allocate: false });
   // The lead-gen module, as Phase 2 runs it: engine signals (signal_values) and lead scores.
   const fw = await parseFramework(
     readFileSync(join(root, "brain/frameworks/lead_gen_sme_web.md"), "utf8"),

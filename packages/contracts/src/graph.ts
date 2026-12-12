@@ -377,6 +377,8 @@ export const CostEvent = z.object({
   /** Copied from the task so per-playbook caps need no join. Null for unattributed calls. */
   playbook: z.string().nullable().default(null),
   step_id: z.string().nullable().default(null),
+  /** Outbound Phase 5: the business a per-business paid call was for (from its allocation). */
+  business_id: z.string().nullable().default(null),
 });
 export type CostEvent = z.infer<typeof CostEvent>;
 

@@ -1,28 +1,67 @@
 import {
   loadDecisionsConfig,
+  loadMappingConfig,
+  loadMapsCategories,
+  loadOriginsConfig,
   loadTriggersConfig,
   loadUniverseConfig,
   type TriggersConfig,
 } from "@ae/config";
 import {
   askQuestion,
+  autonomyLadderTick,
   type CompanyEvent,
   chunkEvents,
   dailyDigest,
   expireDecisions,
+  externalActionsAllowed,
   feedIsStale,
   type GraphNodeJob,
   type LocalWorkflowEngine,
   loadTriggerScope,
+  openBackfillDecision,
+  openPostmasterCards,
+  openSpotChecks,
   pollFallback,
   processEvents,
+  runApprovedBackfill,
   runGraphNodeJob,
+  runModelBatches,
   syncDecisions,
   type WorkflowPort,
+  weeklyAllocation,
 } from "@ae/infra";
+import {
+  addSignalOrigins,
+  cellDefinitions,
+  classifyReplies,
+  httpDownload,
+  icpResearchNode,
+  importRegistryCounts,
+  LEAD_ENRICH_PLAYBOOK,
+  listBuildNode,
+  localScrapeList,
+  localSignalsForQueue,
+  MAPS_SOURCE,
+  MARKET_MAP_PLAYBOOK,
+  namedSwitch,
+  openHeldCards,
+  openPhase8TierCard,
+  phase8Preflight,
+  planGenerate,
+  providerSweep,
+  pullQueue,
+  runMarketMap,
+  runQueue,
+} from "@ae/nodes";
 import { explainOpportunity } from "@ae/opportunity";
+import type { ModelClient, SmartleadApi, WebFetcher } from "@ae/ports";
 import type { Storage } from "@ae/storage";
 import type { AgentService } from "./service.ts";
+
+/** The kill-switch names of the two Gemini nodes (keys.json lists GEMINI_API_KEY under the same names). */
+export const ICP_RESEARCH_PLAYBOOK = "icp_research";
+export const LIST_BUILD_PLAYBOOK = "list_build";
 
 /**
  * Jobs (v2 Phase 2). On Cloudflare a Cron Trigger enqueues jobs onto the `ae-jobs` queue and the queue
@@ -37,6 +76,23 @@ export type Job =
   | { kind: "reverify"; entity_id: string; reason: string }
   | { kind: "workflows_tick" }
   | { kind: "decisions" }
+  /** v4 Phase 3: submit pending batched model calls and collect ended batches. */
+  | { kind: "model_batches" }
+  /** v4 Phase 3: pull any lead queued at Smartlead that the suppression list now covers. */
+  | { kind: "provider_sweep" }
+  /** Outbound Phase 2: registry counts for every Market Map cell, then map the due cells (budgeted). */
+  | { kind: "map_cells"; max?: number }
+  /** Outbound Phase 3: propose the next outbound plan as one card (allocates nothing). */
+  | { kind: "plan_outbound" }
+  /**
+   * Outbound Phase 4 (PLAN-outbound.md §4): cross-feed the origins (signal origin rows, Maps listing
+   * signals for the send queue; free), then run research Archie approved (Gemini; skipped without it).
+   */
+  | { kind: "origins" }
+  /** Outbound Phase 5: size the next 7 days, then contacts → verify → comply pre-check → report. */
+  | { kind: "enrich_queue"; max?: number }
+  /** Outbound Phase 6: classify every reply not yet classified (within 5 minutes; the cron's period). */
+  | { kind: "replies" }
   /** v3 Phase 6: the planner answers Archie's question on an idea card. */
   | { kind: "idea_question"; card_id: string; text: string; by: string }
   /** Task graph runtime (graph plan G2): run one role node, then wake its graph_run. */
@@ -53,6 +109,17 @@ export interface JobRuntime {
   workflowPort?: WorkflowPort;
   triggers?: TriggersConfig;
   now?: () => Date;
+  /** v4 Phase 3: the email provider's client (null without a key: the sweep then only marks locally). */
+  provider?: () => { api: SmartleadApi | null };
+  /** Outbound Phase 2: fetches a finished Maps file from its signed link (default: https, size-capped). */
+  mapsDownload?: (url: string) => Promise<string>;
+  /**
+   * Outbound Phase 4: the Gemini client for icp_research and list_build (decision D3), built by the
+   * composition root from the key ring (rule 20). Absent: approved research waits, queued.
+   */
+  gemini?: (model: string) => ModelClient | null | Promise<ModelClient | null>;
+  /** The page fetcher icp_research checks evidence quotes against. */
+  web?: WebFetcher;
 }
 
 /** What the scheduled trigger enqueues on each run. */
@@ -62,6 +129,13 @@ export function scheduledJobs(): Job[] {
     { kind: "poll_fallback" },
     { kind: "workflows_tick" },
     { kind: "decisions" },
+    { kind: "model_batches" },
+    { kind: "provider_sweep" },
+    { kind: "map_cells" },
+    { kind: "plan_outbound" },
+    { kind: "origins" },
+    { kind: "enrich_queue" },
+    { kind: "replies" },
   ];
 }
 
@@ -112,6 +186,121 @@ export async function handleJob(rt: JobRuntime, job: Job): Promise<unknown> {
     }
     case "reverify":
       return rt.refresh(job.entity_id);
+    case "model_batches": {
+      const r = await runModelBatches(storage, rt.service.batch, { now: () => now });
+      await storage.runtimeStatus.beat("model_batches", r);
+      return r;
+    }
+    case "provider_sweep": {
+      const dryRun = !(await externalActionsAllowed(storage, rt.service.infra, "sme_outreach"));
+      const r = await providerSweep(
+        {
+          storage,
+          api: rt.provider?.().api ?? null,
+          now: () => now,
+          synthetic: rt.service.synthetic,
+        },
+        { dryRun },
+      );
+      await storage.runtimeStatus.beat("provider_sweep", r);
+      return r;
+    }
+    case "map_cells": {
+      const r = await mapCellsJob(rt, now, job.max);
+      await storage.runtimeStatus.beat("map_cells", r);
+      return r;
+    }
+    case "plan_outbound": {
+      // Free and deterministic: ranks mapped cells and opens (or keeps) one plan card. Nothing is
+      // allocated until Archie approves it through /api/decisions/:id/decide.
+      const r = await planGenerate(storage, {
+        now,
+        includeSynthetic: rt.service.synthetic,
+        synthetic: rt.service.synthetic,
+        dcfg: loadDecisionsConfig(),
+      });
+      const out = { plan_id: r.plan_id, campaigns: r.campaigns.length, reason: r.reason };
+      await storage.runtimeStatus.beat("plan_outbound", out);
+      return out;
+    }
+    case "origins": {
+      const at = now.toISOString();
+      const out: Record<string, unknown> = {
+        signal_origins: await addSignalOrigins(storage, at),
+        listing_signals: await localSignalsForQueue(storage, {
+          now,
+          synthetic: rt.service.synthetic,
+        }),
+      };
+      const queued = await storage.offerResearch.queued(3);
+      const oc = loadOriginsConfig();
+      // Phase 8 step 0: Gemini spends money, so research sits behind the kill switches like mapping and
+      // enrichment do (global, then each node's own). Checked before the client is even built.
+      const researchAllowed =
+        queued.length > 0 &&
+        (await externalActionsAllowed(storage, rt.service.infra, ICP_RESEARCH_PLAYBOOK)) &&
+        (await externalActionsAllowed(storage, rt.service.infra, LIST_BUILD_PLAYBOOK));
+      const research = researchAllowed
+        ? ((await rt.gemini?.(oc.icp_research.model)) ?? null)
+        : null;
+      const lists = researchAllowed ? ((await rt.gemini?.(oc.list_build.model)) ?? null) : null;
+      if (queued.length && !researchAllowed)
+        out.research = `${queued.length} waiting: kill switch on (no research spend)`;
+      else if (queued.length && (!research || !lists || !rt.web))
+        out.research = `${queued.length} waiting: no Gemini client yet (GEMINI_API_KEY, Phase 8)`;
+      else if (queued.length && research && lists && rt.web) {
+        const done: unknown[] = [];
+        for (const q of queued) {
+          const base = {
+            storage,
+            ctx: rt.service.ctx,
+            now: () => now,
+            synthetic: q.synthetic,
+            lane: "paid_own_use" as const,
+            run_id: q.offer_research_id,
+            web: rt.web,
+          };
+          const r = await icpResearchNode(
+            { url: q.url, offer_research_id: q.offer_research_id },
+            { ...base, gemini: research },
+          );
+          if (r.status !== "done") {
+            if (r.status === "failed")
+              await storage.offerResearch.finish(q.offer_research_id, {
+                status: "failed",
+                fetched_at: null,
+                summary: null,
+                proof: [],
+                pricing: [],
+              });
+            done.push({ id: q.offer_research_id, status: r.status });
+            continue;
+          }
+          let listed = 0;
+          for (const icp of r.output.icps) {
+            const l = await listBuildNode(
+              { segment_id: icp.segment_id },
+              { ...base, gemini: lists },
+            );
+            if (l.status === "done") listed += l.output.resolved.length;
+          }
+          done.push({ id: q.offer_research_id, icps: r.output.icps.length, listed });
+        }
+        out.research = done;
+      }
+      await storage.runtimeStatus.beat("origins", out);
+      return out;
+    }
+    case "replies": {
+      const r = await repliesJob(rt, now);
+      await storage.runtimeStatus.beat("replies", r);
+      return r;
+    }
+    case "enrich_queue": {
+      const r = await enrichQueueJob(rt, now, job.max);
+      await storage.runtimeStatus.beat("enrich_queue", r);
+      return r;
+    }
     case "workflows_tick":
       return rt.workflows ? rt.workflows.tick() : 0;
     case "graph_node":
@@ -134,12 +323,28 @@ export async function handleJob(rt: JobRuntime, job: Job): Promise<unknown> {
         storage,
         cfg: rt.service.infra,
         dcfg: loadDecisionsConfig(),
-        decideTask: (id: string, x: "approve" | "edit" | "reject", t: string | null) =>
-          rt.service.decide(id, x, t),
+        decideTask: (
+          id: string,
+          x: "approve" | "edit" | "reject",
+          t: string | null,
+          o?: { defaulted?: boolean },
+        ) => rt.service.decide(id, x, t, o),
         ...(rt.workflowPort ? { workflows: rt.workflowPort } : {}),
       };
       const opened = await syncDecisions(d);
       const defaulted = await expireDecisions(d);
+      // v4 Phase 3: the production backfill. A card first; it runs only after Archie's approval, once.
+      await openBackfillDecision(storage, d.dcfg, now);
+      // v4 Phase 4 (addition 3): one card per sending domain per week for its Postmaster spam rate.
+      await openPostmasterCards(storage, d.dcfg, now);
+      // v4 Phase 5: the weekly portfolio split (once per week; advisory until real sales exist).
+      await weeklyAllocation(storage, { cfg: rt.service.infra, dcfg: d.dcfg, now });
+      // v4 Phase 5: the autonomy ladder, every tick (demotion is immediate).
+      await autonomyLadderTick(storage, { dcfg: d.dcfg, now });
+      // Archie's 20% post-send spot-check: Sample review cards for sends that skipped the draft card.
+      await openSpotChecks(storage, { cfg: rt.service.infra, dcfg: d.dcfg, now });
+      const backfill = await runApprovedBackfill(storage, () => now);
+      if (backfill) await storage.runtimeStatus.beat("v4_backfill", backfill);
       const digest = await dailyDigest(storage, rt.service.infra, d.dcfg, now);
       await storage.runtimeStatus.beat("decisions", {
         opened,
@@ -209,4 +414,136 @@ export class LocalJobQueue {
     }
     return n;
   }
+}
+
+/**
+ * The Market Map job (outbound Phase 2). Free work always: the cells from config and their registry
+ * counts (once a day). Paid work only when the mapping playbook may act (kill switches off) and the
+ * Maps source is connected (Archie, Phase 8); otherwise it says why and spends nothing.
+ */
+/**
+ * Outbound Phase 5 (PLAN-outbound.md §8). Free steps always run: opportunity #1's signal version is
+ * offered for signing (one card, safe default "not now"), and the next 7 days are pulled into the queue.
+ * The paid steps (people finder, NeverBounce, report) run only while external actions are allowed for
+ * this playbook; otherwise queued businesses wait, untouched.
+ */
+/**
+ * Outbound Phase 6: the reply agent's tick. Classifies stored provider replies of the last 2 days that
+ * aren't classified yet (rules first, the model only when none matched); a model-found opt-out is
+ * suppressed at once through the one suppression function (which also holds the waiting lead).
+ */
+async function repliesJob(rt: JobRuntime, now: Date) {
+  const s = rt.service;
+  return classifyReplies(
+    {
+      storage: s.storage,
+      ctx: s.ctx,
+      now: () => now,
+      synthetic: s.synthetic,
+      lane: "paid_own_use",
+      run_id: `replies:${now.toISOString()}`,
+      model: s.model,
+    },
+    {
+      since: new Date(now.getTime() - 2 * 86_400_000).toISOString(),
+      suppress: s.suppress,
+    },
+  );
+}
+
+async function enrichQueueJob(rt: JobRuntime, now: Date, max?: number) {
+  const storage = rt.service.storage;
+  const synthetic = rt.service.synthetic;
+  const card = await rt.service.proposeSignalVersion();
+  const pulled = await pullQueue(storage, { now, includeSynthetic: synthetic });
+  const out = {
+    signal_version_card: card,
+    capacity_per_day: pulled.capacity_per_day,
+    slots: pulled.slots,
+    queued: pulled.per_origin,
+  };
+  if (!(await externalActionsAllowed(storage, rt.service.infra, LEAD_ENRICH_PLAYBOOK)))
+    return { ...out, skipped: "kill switch on: no enrichment spend" };
+  const ran = await runQueue(
+    {
+      storage,
+      ctx: rt.service.ctx,
+      now: () => now,
+      lane: "paid_own_use",
+      tools: rt.service.tools,
+      ...(rt.web ? { web: rt.web } : {}),
+    },
+    {
+      max: max ?? 20,
+      includeSynthetic: synthetic,
+      // D11: the named-person switch, checked once per run (our own notice page; fail closed).
+      notice_status: (await namedSwitch(rt.web)).notice_status,
+    },
+  );
+  // Outbound Phase 7: one batched card per campaign per day for what this left held (asks only).
+  const held = await openHeldCards(storage, { now });
+  return { ...out, ...ran, held_cards: held.opened.length };
+}
+
+async function mapCellsJob(rt: JobRuntime, now: Date, max?: number) {
+  const storage = rt.service.storage;
+  const cfg = loadMappingConfig();
+  const categories = loadMapsCategories();
+  await storage.cells.define(cellDefinitions(cfg, categories));
+  const day = now.toISOString().slice(0, 10);
+  const cells = await storage.cells.list({ includeSynthetic: true });
+  let registry: { uk: number; us: number } | null = null;
+  if (
+    cells.some((c) => c.registry_as_of === null || (c.market === "UK" && c.registry_as_of !== day))
+  )
+    registry = await importRegistryCounts(storage, { ukAsOf: day });
+  // Outbound Phase 8 (Archie, 2026-12-07): the temporary-tier card opens as soon as Phase 8 runs, so
+  // Archie can raise market_map before mapping starts. It changes nothing until he decides.
+  await openPhase8TierCard({
+    storage,
+    cfg: rt.service.infra,
+    dcfg: loadDecisionsConfig(),
+    now: () => now,
+    mapping: cfg,
+  });
+  if (!(await externalActionsAllowed(storage, rt.service.infra, MARKET_MAP_PLAYBOOK)))
+    return { registry, skipped: "kill switch on: no mapping spend" };
+  const source = await storage.vault.sources.get(MAPS_SOURCE);
+  if (!source?.connected)
+    return { registry, skipped: `${MAPS_SOURCE} isn't connected (Archie connects it in Phase 8)` };
+  // Outbound Phase 8 (Archie, 2026-12-07): while it runs, nothing is spent unless every preflight
+  // check passes, and only the approved standing cells map (UK ones once CH data exists).
+  const pre = await phase8Preflight({
+    storage,
+    now,
+    infra: rt.service.infra,
+    mapping: cfg,
+    categories,
+  });
+  if (pre.active && !pre.pass)
+    return {
+      registry,
+      skipped: `preflight: ${pre.checks
+        .filter((c) => c.required && !c.pass)
+        .map((c) => `${c.label} (${c.detail})`)
+        .join("; ")}`,
+    };
+  const r = await runMarketMap(
+    {
+      storage,
+      tools: rt.service.tools,
+      download: rt.mapsDownload ?? ((u) => httpDownload(u)),
+      now: () => now,
+      synthetic: rt.service.synthetic,
+      mapping: cfg,
+      categories,
+    },
+    // Outbound Phase 4: the standing list, local ICPs, hot sectors and new incorporations go first.
+    {
+      maxCells: max ?? 5,
+      scrape: await localScrapeList(storage, { now, mapping: cfg, categories }),
+      ...(pre.active && cfg.phase8?.only_standing ? { only: pre.cells.map((c) => c.cell_id) } : {}),
+    },
+  );
+  return { registry, ...r };
 }

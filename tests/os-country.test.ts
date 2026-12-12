@@ -99,6 +99,8 @@ describe("Census fixtures (versioned, no network)", () => {
 
   it("every committed file matches its manifest hash, with its source URL and date", () => {
     expect(manifest.files.map((f) => f.id).sort()).toEqual([
+      // Outbound Phase 2 (decision D8): County Business Patterns, the US registry counts.
+      "cbp_county_2023",
       "gazetteer_counties_2020",
       "naics_2022",
       "zcta_county_2020",

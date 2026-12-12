@@ -1,4 +1,4 @@
-import { type InfraConfig, loadModelsConfig, tradingDisclosure } from "@ae/config";
+import { type InfraConfig, loadModelsConfig, tagCost, tradingDisclosure } from "@ae/config";
 import type { VerifiedFact } from "@ae/contracts";
 import type { ModelRequest } from "@ae/ports";
 import type { LetterFlag, Storage } from "@ae/storage";
@@ -6,6 +6,7 @@ import { contactBlock, recordContactBlocked } from "../contact.ts";
 import { externalActionsAllowed } from "../controls.ts";
 import { mergePdfs, renderDemoHtml, renderLetterPdf } from "../letters/render.ts";
 import type { PlaybookImpl, RoleImpl, TaskState } from "../runner.ts";
+import type { SuppressFn } from "../suppress-port.ts";
 import type { ToolRegistry } from "../tools.ts";
 import {
   BRIEF_FIELDS,
@@ -248,6 +249,9 @@ export function registerLetterTools(
       allowed_roles: ["writer"],
       rate_limit_per_min: 120,
       cost_gbp_per_call: 0,
+      // The hard gate (PLAN-outbound.md §7): only to a business in an approved campaign.
+      requires_allocation: "letter",
+      business_arg: "entity_id",
     },
     async (args, { task }) => {
       const a = args as {
@@ -440,29 +444,31 @@ export async function decidePrintBatch(
     // commit 0). Archie prints and posts by hand, so it's a real cost, not a dry run; the caps leave the
     // step out (infra.json exclude_steps), as before.
     const task = await storage.tasks.get(l.task_id);
-    await storage.costEvents.add({
-      event_id: crypto.randomUUID(),
-      at: new Date().toISOString(),
-      run_id: null,
-      graph_id: null,
-      graph_version: null,
-      node_id: null,
-      task_id: l.task_id,
-      opportunity_id: task?.source_ref.match(/^opportunity:([^:]+)/)?.[1] ?? null,
-      revenue_path: task?.revenue_path ?? null,
-      shape_fingerprint: null,
-      mode: "live",
-      category: "third_party",
-      unit: "letter:print_and_post",
-      quantity: 1,
-      unit_price_gbp: perLetter,
-      amount_gbp: perLetter,
-      price_table_version: loadModelsConfig().price_table_version,
-      synthetic: task?.synthetic === true,
-      dry_run: false,
-      playbook: "sme_letter",
-      step_id: "print_and_post",
-    });
+    await storage.costEvents.add(
+      tagCost({
+        event_id: crypto.randomUUID(),
+        at: new Date().toISOString(),
+        run_id: null,
+        graph_id: null,
+        graph_version: null,
+        node_id: null,
+        task_id: l.task_id,
+        opportunity_id: task?.source_ref.match(/^opportunity:([^:]+)/)?.[1] ?? null,
+        revenue_path: task?.revenue_path ?? null,
+        shape_fingerprint: null,
+        mode: "live",
+        category: "third_party",
+        unit: "letter:print_and_post",
+        quantity: 1,
+        unit_price_gbp: perLetter,
+        amount_gbp: perLetter,
+        price_table_version: loadModelsConfig().price_table_version,
+        synthetic: task?.synthetic === true,
+        dry_run: false,
+        playbook: "sme_letter",
+        step_id: "print_and_post",
+      }),
+    );
   }
   for (const l of ok) await decideTask(l.task_id, "approve");
   for (const l of no) await decideTask(l.task_id, "reject");
@@ -500,9 +506,20 @@ export async function servableDemo(
 }
 
 /** "No more letters" via the short URL or an emailed code: the shared suppression list. */
-export async function optOutByCode(storage: Storage, code: string, via: string) {
+export async function optOutByCode(
+  storage: Storage,
+  code: string,
+  via: string,
+  /** The one suppression function (Archie, 2026-12-02). */
+  suppress: SuppressFn,
+) {
   const letter = await storage.letters.byOptOutCode(code);
   if (!letter) return null;
-  await storage.suppressions.add(letterSuppressionKey(letter.entity_id), `letter opt-out (${via})`);
+  await suppress({
+    entity_id: letter.entity_id,
+    source: "opt_out",
+    reason: `letter opt-out (${via})`,
+    market: "UK",
+  });
   return letter;
 }

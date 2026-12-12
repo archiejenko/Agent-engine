@@ -1,0 +1,110 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { parseArgs } from "node:util";
+import {
+  type AccessApp,
+  type AccessPolicy,
+  accessVerdict,
+  toAccessApp,
+  wranglerHosts,
+} from "../apps/api/src/access-check.ts";
+import { ROOT } from "./lib.ts";
+
+// Archie's condition (v4 Phase 4c, 2026-12-04): a check that fails if a claim route sits behind Access.
+// `pnpm cf:deploy` runs this before deploying (and with --live after). It only reads: the Access apps
+// (Cloudflare API, needs the deploy token's "Access: Apps and Policies Read") and wrangler.jsonc.
+// With PUBLIC_BASE_URL empty, claim pages answer on no host, so there is nothing to check: it skips.
+const { values } = parseArgs({ options: { live: { type: "boolean", default: false } } });
+const w = wranglerHosts(readFileSync(join(ROOT, "apps/api/wrangler.jsonc"), "utf8"));
+
+function done(ok: boolean, lines: string[]) {
+  for (const l of lines) console.log(l);
+  if (!ok) {
+    console.error(
+      "Access check failed: nothing was deployed. See docs/runbooks/deploy.md → Public host.",
+    );
+    process.exit(1);
+  }
+}
+
+if (w.publicHost === null) {
+  done(true, ["skip PUBLIC_BASE_URL is empty: claim pages answer on no host, nothing to check"]);
+  process.exit(0);
+}
+const publicHost = w.publicHost;
+
+if (values.live) {
+  // After the deploy: the public host answers claim paths itself (no Access login), and never /api.
+  const lines: string[] = [];
+  let ok = true;
+  const probe = async (url: string) =>
+    fetch(url, { redirect: "manual", headers: { accept: "text/html" } });
+  const offer = await probe(`https://${publicHost}/claim/offer/${"x".repeat(43)}`);
+  const loc = offer.headers.get("location") ?? "";
+  if (loc.includes("cloudflareaccess.com") || offer.status === 401 || offer.status === 403) {
+    ok = false;
+    lines.push(
+      `FAIL https://${publicHost}/claim/offer/… sits behind Access (HTTP ${offer.status})`,
+    );
+  } else if (offer.status !== 404 || !offer.headers.get("x-robots-tag")?.includes("noindex")) {
+    ok = false;
+    lines.push(
+      `FAIL https://${publicHost}/claim/offer/… answered HTTP ${offer.status}, not the Worker's noindex 404`,
+    );
+  } else lines.push(`ok   https://${publicHost}/claim/offer/… is public and noindex`);
+  const api = await probe(`https://${publicHost}/api/health`);
+  if (api.status === 200) {
+    ok = false;
+    lines.push(`FAIL https://${publicHost}/api/health answered without a login`);
+  } else lines.push(`ok   https://${publicHost}/api/health doesn't answer (HTTP ${api.status})`);
+  done(ok, lines);
+  process.exit(0);
+}
+
+const lines: string[] = [];
+let ok = true;
+if (!w.customDomains.includes(publicHost)) {
+  ok = false;
+  lines.push(`FAIL ${publicHost} isn't a Custom Domain in wrangler.jsonc "routes"`);
+}
+const account = process.env.CLOUDFLARE_ACCOUNT_ID;
+const token = process.env.CLOUDFLARE_API_TOKEN;
+if (!account || !token) {
+  done(false, [
+    ...lines,
+    "FAIL CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN are needed to read the Access apps",
+  ]);
+}
+const api = async (path: string) => {
+  const r = await fetch(`https://api.cloudflare.com/client/v4/accounts/${account}${path}`, {
+    headers: { authorization: `Bearer ${token}` },
+  });
+  const body = (await r.json().catch(() => ({}))) as {
+    success?: boolean;
+    result?: unknown;
+    result_info?: { total_pages?: number };
+  };
+  if (!r.ok || body.success === false)
+    throw new Error(
+      `Cloudflare API ${path} answered HTTP ${r.status}${r.status === 403 ? ' (give the deploy token "Access: Apps and Policies Read")' : ""}`,
+    );
+  return body;
+};
+const apps: AccessApp[] = [];
+try {
+  for (let page = 1; page <= 20; page++) {
+    const b = await api(`/access/apps?page=${page}&per_page=100`);
+    const rows = (b.result as Record<string, unknown>[]) ?? [];
+    for (const raw of rows) {
+      let policies = Array.isArray(raw.policies) ? (raw.policies as AccessPolicy[]) : [];
+      if (policies.length === 0 && raw.id)
+        policies = ((await api(`/access/apps/${raw.id}/policies`)).result as AccessPolicy[]) ?? [];
+      apps.push(toAccessApp(raw, policies));
+    }
+    if (rows.length === 0 || page >= (b.result_info?.total_pages ?? 1)) break;
+  }
+} catch (e) {
+  done(false, [...lines, `FAIL ${(e as Error).message}`]);
+}
+const v = accessVerdict(apps, { publicHost, dashboardHost: w.dashboardHost });
+done(ok && v.ok, [...lines, ...v.lines]);

@@ -1353,6 +1353,349 @@ Choices made while building:
   call `useFixedClock()`. The 29 test files that run gate code pass with the machine clock at
   2026-01-15 and 2028-03-01.
 
+## 2026-12-01 — Integrations Phase I0: plan written (no code)
+
+- **What:** plan for Exa, Apify, Smartlead, GitHub and the Coinbase x402 buyer, all behind the tool
+  registry: `brain/build-reports/integrations-plan.md`. **Stopped for Archie's approval.**
+- **MCP transport:** `@modelcontextprotocol/client` called directly from tool handlers, not the Agents
+  SDK `addMcpServer` (that needs a Durable Object per Agent and exposes every tool a server offers).
+- **Found in the audit (fixes proposed for I1, all CODEOWNERS files):** paid read tools aren't covered by
+  the kill switch (new `spends` flag); fixed price per call only (new `max_cost_gbp` with
+  reserve/settle); a replayed effect comes back marked trusted; rate limits are per isolate (money stays
+  capped by `BudgetObject`).
+- **Departures from the brief, for Archie to decide:** no Google Maps scrapers on Apify (Google's terms
+  and the place-ID-only rule); Smartlead built as v4 Phase 3's email adapter; `CdpX402Client` set to the
+  `exact` scheme only with a database-backed spend tracker (its defaults are no cap, an in-memory
+  tracker, and `upto` on).
+- **Docs:** exa.ai, apify.com, smartlead.ai and coinbase.com are blocked from the build session. GitHub
+  docs and the CDP SDK source (npm, 1.62.0) were read directly; Exa, Apify and Smartlead from search
+  summaries only, marked as such. Each phase re-reads its docs first.
+
+## 2026-12-01 — Integrations plan approved (Archie)
+
+- **All six I0 decisions approved as recommended:** Exa and Apify in `paid_own_use`, no Google Maps
+  scrapers, Actors approved by name; Smartlead with the engine owning every touch, built inside v4
+  Phase 3; Smartlead runs warm-up under our hard cap; GitHub read tools now, PR creation behind a flag
+  that's off; x402 buyer testnet only; order I1 → I2 (Exa first) → I3 in Phase 3 → I4, I5.
+- **Additions:**
+  1. I3: a suppression or opt-out landing after a lead is queued in Smartlead removes or pauses that
+     lead before it sends (gate test: queued, then suppressed, never sends).
+  2. I3: open and click tracking off on every campaign (PECR); a config check refuses either. Measure
+     on replies and demo-page visits only.
+  3. Sending domains, Smartlead inboxes and warm-up start now (cutover Stage 6). **Smartlead's warm-up
+     replaces the manual warm-up schedule in PLAN.md §9**; `guardrails.json` warm-up limits stay the
+     hard cap.
+  4. Docs hosts for Exa, Apify, Smartlead and Coinbase added to the build environment's allowlist; each
+     service's docs are re-read first-hand at the start of its phase.
+- **First-hand re-read changed the plan:** Exa's tools are now `web_search_exa` / `web_fetch_exa` (no
+  company-research tool), and Exa's `agent_run` is on by default with a key and can buy email/phone
+  enrichment, so it's never pinned (config test). Apify's `call-actor` takes `maxTotalChargeUsd` and
+  `maxItems`, so the run cap works over MCP; the Actor name always comes from our config.
+
+## 2026-12-01 — Integrations Phase I1 built: MCP port, config, keys, registry fixes (gate 12/12)
+
+- **What:** `McpToolClient` port (fake + real adapter on the official `@modelcontextprotocol/client`
+  2.3.1), `integrations.json` with cross-checked loading, schema pinning (`pnpm integrations:pin`), the
+  integration handlers (`packages/infra/src/integrations.ts`), new keys and the Exa source, and three
+  registry fixes. Gate: `docs/gates/integrations-I1.md`. **Stopped for Archie.**
+- **Registry fixes (CODEOWNERS files, for Archie's review):**
+  - `spends` on `ToolRegistration`: a tool that costs money runs dry under the kill switches and in the
+    sandbox, like an external one, but isn't limited to the operator role (rule 9).
+  - `max_cost_gbp`: the registry reserves the maximum on the hard budget before the call and settles the
+    real cost after. On an unknown failure the maximum stays counted as spent (never under-count money);
+    when nothing happened it's released. A variable-cost tool can't run live without a budget port.
+  - The `untrusted` mark is stored with each external effect (core migration `0035`) and handed back on a
+    rule-17 replay.
+  - A spending tool may report its real cost per call (£0 for a fetch-cache hit).
+- **The official MCP client runs in workerd** (tested: a Wrangler-bundled Worker calls a fake server in
+  Miniflare). The plan's choice (no Agents SDK, no Durable Object) holds.
+- **Exa's tools ship unpinned**, so they can only run dry. They go live in I2 after Archie runs the pinning
+  run with his key and merges the reviewed pins.
+- **`EMAIL_API_KEY` is now `SMARTLEAD_API_KEY`** with `EMAIL_API_KEY` as an alias (a value saved under
+  the old name still works). `send_email` and the v3 Phase 5 gate use the new name.
+- **Smaller choices:**
+  - the MCP transport never opens the server-to-client event stream (GET is answered locally with 405),
+    so no server-initiated message arrives and no stream outlives a call;
+  - an oversized response is refused, not cut short;
+  - a schema change opens a `schema_drift` decision (deadline 168 h, safe default "stay paused");
+  - the source registry gained `metered_by_caller` so a tool call isn't costed twice;
+  - the pin check runs only before a real network call (a cache hit needs no server).
+
+## 2026-12-01 — Integrations I1 approved; Archie's two fixes; I2 (Exa only) built (gate 13/13)
+
+- **Fix 1 (lanes):** `send_email` allows `paid_own_use` (its own outreach, never a customer deliverable),
+  so research done with Exa can lead to a send. The graph's send step follows, because it uses
+  `send_email`'s registration (the v4 Phase 3 `send` node will reuse it). Customer tools (`send_report`,
+  the claim tools) stay open-only; the x402 and human-check callers still refuse paid data.
+- **Fix 2 (no double charge):** any tool with `max_cost_gbp` is effect-recorded before it runs (rule 17).
+  New config field `max_charge_arg` makes the handler pass our cap as the provider's own per-run maximum:
+  GBP→USD at `models.json` `usd_to_gbp`, rounded down to the cent, never settable by the caller. A
+  variable-cost tool without it is refused by the config check.
+- **I2, Exa only:**
+  - per-tool `args` in config (anything undeclared is refused): at most 10 results and one https page
+    per call, so the price per call stays fixed; people searches (`category:people`, which searches
+    LinkedIn) and personal social profiles refused;
+  - a response parser per tool (`integration-parsers.ts`) that drops authors' names, and pauses the
+    source when Exa's format changes;
+  - fixtures built from Exa's own server source (no key in the build session).
+- **Three gaps found and fixed:**
+  - the key is scrubbed before a response is cached;
+  - parsed tools give the source registry a fixed fingerprint (one source, two shapes, and empty lists
+    would otherwise have tripped false drift on the first fetch after a search);
+  - a spending tool that fails after it may have reached the provider records its price, never £0.
+- **Still not live:** Exa's tools are unpinned (dry only), and the `exa` source isn't connected.
+
+## 2026-12-02 — v4 Phase 3 built: core nodes, Batch API, evals, Smartlead (gate 22/22)
+
+- **What:** the eleven core nodes in a new package `@ae/nodes`, the Batch API with prompt caching
+  (model-jobs queue), ten synthetic eval sets under `evals/`, Smartlead as the `EmailSender` and `Inbox`
+  adapters (integrations I3) and the decision-gated production backfill. Report:
+  `brain/build-reports/v4-phase3.md`; gate `docs/gates/v4-phase3.md`. **Stopped for Archie.**
+- **Archie's rules held:**
+  - Exa facts are `paid_own_use` (claims take their source's lane) and never reach x402;
+  - open work can't use Exa (opportunity #1 stays open);
+  - a lead queued at Smartlead and then suppressed is pulled before it sends;
+  - open and click tracking are off on every campaign (config and read-back).
+- **Choices:**
+  - nodes in their own package (`guardrails` already uses `infra` in its tests: a loop otherwise);
+  - Smartlead over REST, not its new hosted MCP server;
+  - a 5-minute suppression sweep as a safety net behind the immediate pull;
+  - Smartlead's account passwords dropped in the adapter;
+  - batch custom ids hashed to the API's character rule.
+- **Not built yet:** linking our inboxes to Smartlead account ids (needed before Phase 4's live step);
+  a Smartlead complaint feed (Smartlead has no such event).
+
+
+## 2026-12-03 — v4 Phase 4 built: opportunity compiler, lifecycle, opportunity #1 (gate in `docs/gates/v4-phase4.md`)
+
+- **What:**
+  - Archie's five additions: one `suppress()` from every surface, the sweep re-reading campaigns,
+    hostile replies counted as complaints plus the weekly Postmaster card, the real-model eval
+    precondition, and Controls → Inboxes;
+  - the opportunity config schema, compiler and lifecycle;
+  - opportunity #1 as a config, signed by one `opportunity_contract` card;
+  - a 50-touch dry-run smoke test through the compiled graph.
+
+  Report: `brain/build-reports/v4-phase4.md`. **Stopped for Archie.**
+- **Choices (why in the report):**
+  - The config's `daily_max_gbp` must be at or below the global daily cap. Stage caps must add up to
+    the budget or less.
+  - The compiled graph covers one company and ends at `send`. Replies stay on the shared inbound path;
+    the policy's depth limit of 10 is part of the safety layer and wasn't raised.
+  - Order: `comply` before the approval; only the suppression and cooldown checks between the approval
+    and `send` (the L1 rule).
+  - The graph compiler counts `write_message@*` and `brief@*` as writers and `verify@*` as their
+    checker (rule 8).
+  - A stage with no pass rule passes when its days run out.
+  - "Too little data" extends a stage once, and only when the stage ran out (a kill rule still kills).
+  - A rule naming an unknown metric fails closed.
+  - Diagnosis thresholds are in `lifecycle.json`. The cold-email reply benchmark (3%) is assumed.
+  - Asset kinds in the config are the `assets` table's kinds (the draft schema's `list` kind dropped).
+- **Findings:**
+  - The footer's opt-out wording ("reply 'no thanks'") fails the UK pack's opt-out check: Archie's call.
+  - Payments aren't linked to v4 opportunities yet: needed before `distribute`.
+- **Not done:** the compiled graph isn't hosted in the Workers runtime yet. That needs a draft card for
+  opportunity approvals and batch waits that sleep and resume. Archie chooses between building it next
+  and running the first 50 sends on the hand-built fallback.
+
+
+## 2026-12-03 — Phase 4 approved: footer wording, sales-linked precondition, Phase 4b next
+
+- **Footer (Archie):** `infra.json` → `sender.opt_out_text` and `smartlead.json` →
+  `unsubscribe_text` now say: If you'd rather not hear from me again, just reply "stop" or "no thanks"
+  and we won't contact you again.
+  - The UK pack is unchanged. A test proves both texts pass `uk.opt_out` with the real composed email.
+  - **One punctuation change from Archie's wording:** double quotes around "stop" instead of single.
+    The pack's pattern is `reply "stop"`, and the single-quoted `reply 'stop'` doesn't match it.
+- **Sales linked before `distribute` (Archie, hard precondition):**
+  - `salesLinkage()` in `packages/opportunity/src/sales-link.ts` answers "not linked" for every
+    opportunity until the linking is built (the phase after 4b).
+  - The compiler refuses `distribute` and `serve` (rule `sales_unlinked`). `decide` returns `blocked`
+    (or stays, for `serve → scale`).
+  - `applyTransition` checks storage itself and throws on any move into distribute, serve or scale, so
+    no caller can skip it. Added to CODEOWNERS and the read-only list, with `lifecycle.ts`.
+- **Next:** Phase 4b, the opportunity draft card plus Workers hosting for compiled graphs, so the first
+  50 real sends run through the compiled graph (Archie chose option a).
+
+
+## 2026-12-03 — v4 Phase 4b built: compiled opportunity graphs hosted on Workers, the draft card (gate in `docs/gates/v4-phase4b.md`)
+
+- **What:**
+  - the `graph_run` workflow (Cloudflare's GraphRunWorkflow) now runs compiled opportunity graphs;
+  - core nodes run through an injected host (`packages/nodes/src/opportunity-host.ts`);
+  - a node waiting on its model batch sleeps and resumes;
+  - the approval step opens one `opportunity_draft` card per draft;
+  - approved email leads become touches of the signed opportunity, behind `OPPORTUNITY_GRAPH_ENABLED`.
+
+  Report: `brain/build-reports/v4-phase4b.md`. **Stopped for Archie.**
+- **Choices:**
+  - A batch-waiting node sleeps 30 min between checks. After 48 checks (24 h) the run fails with nothing
+    sent (`graph-policy.json`).
+  - A draft card defaults after 6 days, before the run's 7-day approval timeout, so the default is
+    recorded explicitly as "defaulted".
+  - An edited draft is sent only if `comply` still allows it. It isn't re-fact-checked by the model
+    (known bias 18).
+  - Offer wording for the writer lives in `offer-copy.json` (assumed until Archie reads it).
+  - The price arm is drawn from a hash of the company: stable, no model.
+  - The hand-built path stays the default; holdout sends take the same route as ranked ones.
+- **Fixed on the way:**
+  1. On Workers, a dashboard decision for a graph-run task went to the old runner. It now reaches the
+     waiting graph run.
+  2. The graph's own cooldown check counted the touch's own task as "a draft in progress", so every
+     hosted touch stopped at the cooldown. It now excludes itself, as the hand-built path does.
+  3. A send refused by `send_email`'s per-minute limit failed its run: a draft Archie approved would
+     have been lost if he approved more than about 30 in a minute. It now records nothing, waits a
+     minute and retries (at most 60 times). The service's tool registry also runs on the service
+     clock.
+
+
+## 2026-12-04 — UK opt-out rule normalises quote marks; footer wording (Archie, Phase 4b approval)
+
+- **What:** `uk.opt_out` is now version 2 (an approved pack change). Before matching, it turns straight
+  and curly, single and double quote marks (and their low and reversed forms) into one mark, in both the
+  email and the patterns. The patterns themselves are unchanged. The footer and Smartlead's unsubscribe
+  text now read "If you'd rather not hear from me again, just reply 'stop' or 'no thanks' and I won't
+  contact you again."
+- **Why:** Archie's wording uses single quotes; the rule only knew `reply "stop"`.
+- **Choices:** the change is a rule parameter (`normalise_quotes: true`), so the US pack's opt-out rule
+  is untouched. The pack reference stays `uk@1`, so opportunity #1's config and its fingerprint don't
+  change; the rule's own version (2) and `effective_from` (2026-12-04) record the change.
+- **Tests:** `packages/nodes/src/__tests__/footer.test.ts`: the footer passes with "stop", 'stop',
+  “stop” and ‘stop’; the rule still refuses an email with no opt-out wording.
+
+## 2026-12-04 — v4 Phase 4c built: sales linked to opportunities (gate in `docs/gates/v4-phase4c.md`)
+
+- **What:** every payment (Stripe claim checkout, renewal, refund, cancellation, products checkout,
+  x402 call) is written through one function (`recordPayment` / `recordSale`) to the payments ledger and
+  a new append-only sales ledger (`opportunity_sales`, migration 0037), attributed to an opportunity,
+  version and email (touch), or kept as unlinked. Archie makes a **checkout link** per email on the CRM
+  company page; it charges that opportunity's price for the email's price arm and carries the email to
+  Stripe. The lifecycle's `paid`, `revenue_gbp` and `margin_per_gbp` now come only from linked sales.
+  Report: `brain/build-reports/v4-phase4c.md`. **Stopped for Archie.**
+- **Choices:**
+  - Attribution order: the checkout link's email → the paying task's email → the business's most recent
+    sent email within 90 days (`sales-link.json`) → unlinked (kept, alert). Refunds, renewals and
+    cancellations follow the payment they undo. A live payment never links to a dry-run or simulated
+    email; a Stripe test payment may (that's how the wire test runs on dry-run sends).
+  - "Linked" (the `distribute` precondition) = the route has a sales path in `sales-link.json` AND a
+    Stripe **test** payment has come through that opportunity version's own checkout link (the wire
+    test), so the lock opens only on proof from the real deployment, not on a code flag. Each config
+    version needs its own.
+  - Test-mode, simulated and holdout sales never count as the opportunity's money; `paid` counts
+    businesses whose payments, net of refunds, are above zero.
+  - Products checkouts and x402 calls name no buyer business (the company in a report or check isn't
+    the buyer), so they stay unlinked unless the checkout carried an email or `sales-link.json` lists
+    the x402 endpoint for an opportunity (none yet). They raise no alert.
+  - One new public page, `/claim/offer/<link>`, next to the existing `/claim/<slug>` (the checkout
+    needs a page the buyer can open). Making a link is behind Access.
+  - The checkout link's price is frozen when it's made and lasts 30 days; it is refused while either
+    price is unset or assumed.
+
+
+## 2026-12-04 — Archie's conditions for the public checkout page (4c approval), each tested
+
+- **What:** `/claim/offer/*` approved as a public page on four conditions, built and tested in
+  `apps/api/src/public-checkout.test.ts`:
+  1. **Public host, never behind Access.** The Worker answers claim pages only on `PUBLIC_BASE_URL`'s
+     host and never `/api` (or the dashboard) there; with no public host, claim pages answer nowhere.
+     `pnpm cf:deploy` now runs `scripts/check-access.ts` before deploying: it reads the account's Access
+     apps (Cloudflare API, read-only) and stops the deploy if any claim path on the public host would
+     sit behind Access, or if the dashboard's `/api` would be bypassed. After deploying it probes the
+     live host. Skipped while `PUBLIC_BASE_URL` is empty.
+  2. **Unguessable, single use per business.** Tokens are 32 random bytes (43 base64url characters).
+     A link is used once, atomically, when the buyer starts checkout (migration 0038, `used_at`); making
+     a new link for a business retires its earlier unused one (`revoked_at`), so a business has at most
+     one live link.
+  3. **Noindex and rate-limited.** Every claim response carries `X-Robots-Tag: noindex`, a robots meta
+     tag, `Cache-Control: no-store` and `Referrer-Policy: no-referrer` (the token is in the URL). Each
+     visitor IP gets 20 requests a minute (`sales-link.json`; the Workers Rate Limiting binding
+     `CLAIM_RATE_LIMIT`, a test keeps the two equal).
+  4. **Only the business name, the offer and the price.** Plus what a buyer has to see to buy: the
+     terms they agree to, the form and the legally required trading disclosure. No email, opportunity,
+     price arm, company number or fact. Without a registered name it says "your business".
+- **Choices:**
+  - Access picks the most specific app for a URL; between "exact host, short path" and "wildcard host,
+    longer path" the check doesn't guess: it ranks both ways and both must be a Bypass for Everyone.
+  - Used at checkout start, not at payment: a buyer who abandons Stripe's page needs a new link
+    (the cancel page says so). If starting the checkout fails before a session exists, the link stays
+    unused.
+  - The offer line is new config (`products.json` → `claim_site.offer_line`), not the cold-email offer
+    copy (that one is "assumed" and written for the model).
+
+## 2026-12-04 — An interested reply gets a reply with a checkout link (Archie's 4c approval, item 2)
+
+- **What:** when reply handling (`handle_reply@1`: rules first, then the model on the words as
+  untrusted data) classifies a reply to an opportunity's email as interested (`positive`), the runner
+  drafts a reply with a checkout link for **that email's price arm** and puts it on the same **Email
+  draft** card (`opportunity_draft`, titled "Reply with checkout link"). It works for the mailbox path
+  and for Smartlead replies (`packages/infra/src/offer-reply.ts`; tests
+  `apps/api/src/interested-reply.test.ts`).
+- **Choices:**
+  - **The link is made only when Archie approves** (or approves an edit). Before that the card shows
+    the price in place of the link. Reject makes nothing; a card that defaults makes nothing and is
+    recorded as defaulted, not as Archie's answer (rule 19). The card is answered once.
+  - **Nothing is sent by the engine.** The approved reply, with its link and the usual footer, goes to
+    the mailbox's **Drafts** (the Inbox page) for Archie to send, as the existing reply playbook does
+    (post_reply is L0: drafts only). Sending replies automatically would need the cold-email send rules
+    (cooldown, attempts) reworked for replies; not done.
+  - The reply's words are Archie's wording in `offer-copy.json` → `replies` (marked assumed until he
+    reviews it), not a model's, so there's nothing for the fact check to check. An edit that drops
+    `{checkout_link}` still gets the link, at the end.
+  - Falls back to the ordinary reply draft when the reply isn't interested, when the email wasn't an
+    opportunity's, or while prices are unset. An opt-out is suppressed by rules first and never reaches
+    this.
+  - Making links by hand on the CRM company page is unchanged.
+
+## 2026-12-04 — v4 Phase 5: costs per opportunity, price-arm learning, portfolio split, autonomy ladder
+
+- **What:** cost kinds (acquisition / serve / build / overhead, config rules in `allocator.json`) and the
+  opportunity id on every cost; a P&L per opportunity from the ledgers (`packages/opportunity/src/pnl.ts`,
+  Home panel "Opportunity P&L"); a Thompson-sampling bandit choosing each email's price/offer arm
+  (`allocate.ts`); an advisory weekly portfolio split (`portfolio.ts`, `infra/allocation.ts`); a
+  per-node autonomy ladder R0/D1/S2/V3 (`infra/ladder.ts`, `infra/ladder-job.ts`; kept out of the scoring package so the rule-12 static check still covers all of it). Migration 0039.
+- **Choices:**
+  - Bandit: Beta(1,1) prior; each arm keeps a 10% floor until 30 sends (floor mass capped at 100%);
+    success = positive reply until any arm has a sale, then checkout-link sales only (refunds net off).
+    Seeded by the touch id, so it's reproducible. Holdout, synthetic, dry-run and later rows never count;
+    holdout touches keep the hash so lift stays measurable.
+  - Portfolio: floors first (£5 each, assumed), then 70/20/10 exploit/adjacent/explore; empty buckets pass
+    on; 40% ceiling and stage caps; rank = margin per £ + reuse bonus capped at 0.5. Worked in pence.
+    The week's total = min(weekly_total, 7 × global daily cap, agent pool). **Advisory**: one
+    `budget_split` card a week (safe default: keep last week's), applied directly only after 3
+    opportunities each have a real sale. The split is recorded, not enforced on spend; caps still hold.
+  - Ladder: only `send` climbs, from D1. Demotion immediate on any breach; D1→S2 automatic; S2→V3 only by
+    Archie's `autonomy_promotion` card (rule 14); never above the ceiling; synthetic evidence counts only
+    inside a synthetic opportunity. **S2 doesn't skip review yet** (sample review not built).
+  - First-year value of a customer = setup + 12 × mean monthly price.
+- **Why:** PLAN.md Phase 5 (Archie's 4c approval, item 3). Advisory first because there's no real money
+  data; the gate proves the maths on hand-computed fixtures.
+
+## 2026-12-04 — Phase 5 approved: S2 lock, 20% post-send spot-check, prior, split rule, pause
+
+- **What (Archie):**
+  1. D1 → S2 stays locked until 50 real sends, edit rate ≤ 10% on his approvals, and zero comply, verify
+     and complaint breaches. Promotion evidence excludes synthetic, dry-run, sandbox (and probe) and
+     holdout sends (`packages/infra/src/ladder.ts`, `ladderEvidence({promotion: true})`; fails closed: a
+     send counts only if its task ran on a live graph run). At S2 a send skips the Email draft card and a
+     seeded 20% get a Sample review card after sending (`packages/infra/src/spot-check.ts`).
+  2. Ranking prior 1 sale in 300 sends (`allocator.json` → `ranking.prior` Beta(1, 299)). Weekly total is
+     his to set; floor and reuse values stay placeholders; the split is moot until a second opportunity.
+  3. The split is advice only until at least two real opportunities have real revenue
+     (`portfolio.applied_after_revenue_opportunities: 2`, was 3 with a sale).
+  4. Pause new phases. Next work: only what the live cutover needs (Stages 6/6b, offer-page hostname).
+- **Choices:**
+  - The lock's numbers are enforced by the config schema (`min_real_sends ≥ 50`, `edit_rate_max ≤ 0.1`,
+    breach maxima fixed at 0, `spot_check.share ≥ 0.2`), so a config edit can only tighten them.
+  - The existing "approved without edit ≥ 90%" rule is kept alongside, so a high reject rate also keeps it
+    locked.
+  - An auto-sent draft is never written to `approvals` (that's Archie's answers only); the task records
+    `opportunity_review.autonomy` (rung, spot_check) instead.
+  - Demotion counts every answered sample review (dry-run ones included; simulated ones only inside a
+    simulated opportunity): a flagged email always means "not ready". Promotion counts only real live sends'
+    reviews.
+  - Holdout touches, interested replies, sandbox/probe runs and drafts comply or the checker flagged always
+    go to the card, whatever the rung.
+
 ## 2026-11-30 — Agent Engine OS, missions plan M0 (Foundations), built; gate passed, waiting for Archie
 
 Plan: `brain/build-reports/os-missions-plan.md` (approved 2026-11-30, D1–D5). Gate: `docs/gates/os-m0.md`.
@@ -1501,3 +1844,479 @@ Plan: `brain/build-reports/os-country-aware-plan.md`. Gate: `docs/gates/os-m0b.m
   - Dated records (build reports, gate reports, older decisions) keep the old name as history.
 - **Backlog started** (`docs/backlog.md`): migrate test databases once per suite instead of before
   every test.
+
+## 2026-12-02 — prod:first-load built (first load only); ownership of v4 phases
+
+- **Ownership (Archie):**
+  - the integrations session owns v4 Phases 3–4;
+  - this session owns M1, M2 and `prod:first-load`;
+  - the two cross-branch fixes (core nodes on the live feed; sector and place left alone by the vault
+    backfill) go in the integrations session's rebase PR onto `main`.
+- **The Smartlead webhook is an approved exception** to "public routes stay as they are", on Archie's
+  conditions: it refuses unverified requests, is idempotent, and returns 404 until configured.
+  Archie adds it to CLAUDE.md.
+- **`pnpm prod:first-load` (plan | rehearse | load | cleanup):**
+  - loads a gated local import into an **empty** production companies database;
+  - the monthly refresh is a separate design.
+- **How a load runs:**
+  - Exports data-only, one-line INSERTs (newlines in values written as `char(10)`) under D1's 100 KB
+    statement limit, in ~250 MB chunks, in foreign-key and primary-key order. The same import gives
+    the same load id.
+  - Loads with `wrangler d1 execute --remote --file`; D1 applies a file all or nothing.
+  - **Resumable:** a chunk not marked done is checked against the target's counts. Not applied →
+    apply. Already applied → mark done (never twice). Anything else → stop for a person. A failed
+    chunk is retried up to 5 times.
+- **Refusals:**
+  - the local gate isn't MET;
+  - rows outside the companies database;
+  - migrations behind;
+  - the queue isn't paused;
+  - the target isn't empty.
+
+  `runs` is the one table allowed to have rows already (append-only, unique ids, written by the live
+  Worker), so counts are checked against the starting baseline.
+- **The rehearsal** creates a throwaway remote D1, migrates, loads, verifies, compares and deletes it,
+  even after a failure, except when stopped part-way (then the same command resumes it, or `cleanup`
+  deletes it). It writes `docs/gates/first-load-rehearsal.md`.
+- **Read-only connections:** `readOnlyDriver`, and `httpReadOnlyD1` / `wranglerD1().select`, accept one
+  SELECT only (tested).
+  - `backfill:sector-place --compare-m0 --target production` uses them.
+  - Run from this session against production on 2026-12-02: 0 companies, 0 changes (production is
+    still empty).
+  - This session's Cloudflare access stays read-only (Archie).
+- **Measured:** the export's SQL is ≈ 0.8× the database size, not the 1.3× first estimated. The plan's
+  estimates were updated.
+- **Website ingestion (cutover Stage 4b) comes after the first load.** It writes model costs to the
+  core database, which a first load doesn't carry, so the loader would refuse.
+
+## 2026-12-04 — First load refuses while Companies House keys are set in production
+
+- **What:** `pnpm prod:first-load load` refuses to start while `CH_API_KEY` or `CH_STREAM_KEY` is set
+  on the production Worker, and checks again before every chunk. A key appearing mid-load stops it
+  before the next chunk; the rerun resumes once the key is removed. If it can't check, it refuses.
+- **Why:** pausing the queue doesn't stop `poll_fallback`, the change feed, `company_events` or
+  `reverify`, and with those keys they write company data into the database being loaded. The
+  runbook now lists the real safety conditions: no Companies House keys in production, kill switch on,
+  four dashboard buttons left alone, plus the pause.
+- **How it checks:** the Worker's secret names (`wrangler secret list`: names only, never values), plus
+  any of the two names appearing in `apps/api/wrangler.jsonc`.
+- **Follow-up:** backlog #2. The queue pause must stop every job that writes company data, or be renamed.
+  It's a precondition for the first live send (v4 Phase 4 gate), owned by the integrations session.
+- **Who:** Archie, 2026-12-04.
+
+## 2026-12-05 — Outbound overhaul approved (PLAN-outbound.md, D1–D9)
+
+- **What:** Archie approved the outbound plan. The new-phase pause of 2026-12-04 is **lifted for the
+  outbound overhaul only** (phases 1→7 on fakes; stop before Phase 8 spends and before Phase 9 sends).
+- **D1:** the integrations and `prod-first-load` branches were merged as their own commit (tag
+  `outbound-phase-0`), passing the full protocol before new code.
+- **D2 — overrides integrations decision 1 ("no Google Maps scrapers") and the place-id-only rule, for
+  `treg_local_business` only.** Google Maps listings come in through treg/MapsData, lane
+  `paid_own_use`, tier 4. Never stored: review text, reviewer or owner names. Free-mail and (UK)
+  unmatched addresses are dropped (a flag is kept). Rows never approved into a campaign are purged after
+  365 days (`sources.retain_days`). Apify Maps Actors stay refused; `google_places_us` stays id-only.
+- **D3 — Gemini as a second model provider**, behind `ModelClient`, for `icp_research` and `list_build`
+  only (with Google grounding tools and a Batch adapter). Claude stays for brief, write, verify and
+  reply; the Claude adapter refuses a grounded request. CLAUDE.md §2 updated.
+- **D4:** Claude drafts the "how we got your details" page (Article 14) for Archie to edit and approve
+  before Phase 9.
+- **D5:** reply classification automatic; sending a reply is a node on the autonomy ladder from D1.
+- **D6:** only `web_build` is `fulfilment_ready`; offer-fit scores are computed for all offers.
+- **D7:** US pilot metro Tampa Bay (Hillsborough + Pinellas).
+- **D8:** `www2.census.gov` allowlisted once to fetch the county CBP file, committed as a versioned
+  fixture (URL + date), then the host is removed.
+- **D9:** `mapsdata.ai` allowlisted for docs and terms only.
+- **Change (Archie):** reports run Local Falcon Maps rank only for offers that use rank (`marketing`,
+  `reputation`); `web_build` reports skip it.
+- **Who:** Archie, 2026-12-05.
+
+## 2026-12-05 — Every paid integration tool is effect-recorded
+
+- **What:** a tool that spends declares `max_cost_gbp` (the config loader refuses one without it) and
+  every such call is recorded before it runs (rule 17), Exa included. A same-task repeat replays the
+  stored result; another task's repeat can still be a £0 cache hit. treg calls carry
+  `X-Treg-Route-Max-Cost` (the cap in USD) and an `Idempotency-Key` derived from the effect key.
+- **Why:** the outbound plan's rule "every paid call has `max_cost_gbp` and is effect-recorded".
+  Changed old tests: the Exa "repeat is a £0 cache hit" tests now expect an effect replay within the
+  same task.
+- **NeverBounce's key** can only travel in the URL query. It is passed separately (`secret_query`),
+  added to the URL inside the adapter only, and scrubbed from every error; a planted-key test scans
+  every table.
+- **Who:** Claude (implementing the approved plan), 2026-12-05.
+
+## 2026-12-05 — Outbound Phase 2 (Market Map): how it was built
+
+- **Maps attributes live in `cell_members` (facts), not as claims.** A claim's `entity_id` is a Companies
+  House number, and most Maps rows have none; members are keyed on `business_id` instead. Only
+  re-map deltas become rows elsewhere (`signals`, `untrusted`, lane `paid_own_use`).
+- **No place id:** a Maps row's `bz:` id is a hash of its Google Maps `cid` (from the listing URL), else
+  market + name + postcode. No review text, reviewer or owner name is ever read (the parser never looks
+  at unknown columns).
+- **UK placement** uses the postcodes of companies we hold (known bias 25), never a model. **US** uses the
+  committed ZCTA → county file.
+- **Mapping spend:** the £1.50 cap goes to treg as its hold (`X-Treg-Route-Max-Cost`); the hold is put on
+  the cost ledger when the job starts and settled to rows-with-email × £0.0015 with a negative
+  `adjustment` event when it finishes. treg's real billing is to be confirmed in Phase 8. The £50 mapping
+  budget counts settled spend plus the cap of every job in flight; the cell that would pass it is refused
+  before any call.
+- **`maps_scrape_validate` is now parsed** (`treg_scrape_plan`) like its sibling tools: they share one
+  source, and the source registry's drift check keeps one fingerprint per source, so a raw-JSON validate
+  followed by a parsed start was flagged as drift (a Phase 1 bug found here).
+- **The mapper job** (`map_cells`, on the cron) always defines the cells and refreshes registry counts
+  (free), and spends only when the `market_map` playbook may act and the Maps source is connected
+  (Archie, Phase 8). `market_map` tasks fall under the default £5/day playbook cap, so the £50 mapping
+  run needs Archie's recorded spend-tier raise before Phase 8.
+- **Who:** Claude (implementing the approved plan), 2026-12-05.
+
+## 2026-12-05 — Outbound Phase 3 (plan generator + hard gate): how it was built
+
+- **The gate checks the plan approval, not a campaign id.** An allocation opens an action only when its
+  `approval_id` is Archie's recorded "approve" on an `outbound_plan` decision, its opportunity version is
+  approved/running/scaled with an owner approval of its own, and its state allows the action. A forged row
+  (any other approval) is refused. Tests that need a sendable business go through the same plan decision
+  (`allocateForTest`), never a direct insert.
+- **The gate sits at every entry point:** the tool registry (tools tagged `requires_allocation`:
+  `people_email_find`, `verify_email`, `send_email`, `prepare_letter`), the playbook runner (sme_outreach →
+  write, sme_letter → letter), the opportunity touch's start (refused before a task, run or cost exists),
+  the first node of every compiled outreach graph (`allocation_gate`, required by the compiler on every path
+  to a send) and send@1 again at send time. A refusal at the graph's entry means no brief or draft is paid
+  for an unallocated business.
+- **`graph-policy.max_depth` 10 → 11**, because opportunity graphs gained the `allocation` node.
+- **Opportunity #1's touches are refused until Phase 4**, when its signed config gains `origin = signal` and
+  an allocation (a new version Archie signs), as PLAN-outbound.md §1 says. Before that nothing of it is
+  sent. This is the principle "no lead is touched outside an approved campaign" taking effect.
+- **The synthetic world** (gates, simulator) allocates its universe through one approved synthetic plan, so
+  the older gates keep sending to simulated businesses.
+- **`plan_generate@1`** is catalogued (deterministic, £0) with its own eval set (`evals/plan_generate/`),
+  runs on the cron as `plan_outbound`, and proposes one card. A new plan isn't made while one is open.
+- **Plan card money is labelled assumed:** per-lead rates, P(paid) and inbox prices are placeholders
+  (rule 23), so both the plan and the capacity card carry `money_kind = assumed`.
+- **Edits only narrow:** an edit may drop places or lower the number (at least 1; to send none, leave the
+  campaign out). Anything wider is refused and nothing is allocated.
+- **Who:** Claude (implementing the approved plan), 2026-12-05.
+
+## 2026-12-05 — Outbound Phase 4 (three origins): how it was built
+
+- **ICP research costs real money, so it is a decision.** Archie asks for an offer URL on the Research page
+  (`#/map/research`). That opens an `icp_research` card (safe default: cancel; money at stake = the ceiling,
+  5 calls + 10 lists ≈ £1.31). Only the recorded "research" answer queues it (`offer_research` row,
+  status `queued`). The scheduled `origins` job runs it, then builds one list per ICP.
+- **The page is data.** `icp_research@1` and `list_build@1` hold only the Gemini port (grounding tools)
+  and a page fetcher, never the tool registry (`grounded` env; `implProblems` refuses any other node on
+  it). Answers are parsed against typed schemas that drop unknown fields. We fetch the page ourselves, and
+  any part whose quotes aren't all on it is dropped, as for `llm_extract` claims.
+- **Call cap counted before reading.** Each call is added to `offer_research.calls` (with its cost from
+  token counts and grounding queries) before its answer is parsed. A sixth call on a URL within 30 days is
+  refused.
+- **One shared dedupe order** (registry id → domain → places id → name + postcode) for all three origins.
+  `map_cell` now uses it too, recording domain and `cid:` place ids only where no other business holds
+  them, and quarantining close registry calls. Gemini's place ids are stored as `gpid:` and never compared
+  with MapsData's `cid:` ids (known bias #30).
+- **Cross-feeding:** engine signals give a `signal` origin row (Maps re-map deltas don't count). A
+  queued business with a Maps id gets its mapped listing as an untrusted `maps_listing` scout signal, built
+  from the row we hold, with no new paid fetch. A positive reply from a local business that fits no ICP
+  becomes a candidate ICP, passed to the next research as structured hints. The touch input carries
+  `message_version` (signal for 30 days after an engine signal, then generic).
+- **Scrape list:** standing list, then local ICPs' cells, then hot sectors. A new incorporation makes a
+  cell due only if it appeared after the cell's last mapping (one re-map, not one per tick).
+- **Deferred to Phase 5:** Opportunity #1's new signed version with `origin = signal` and an allocation.
+  It fits Phase 5's origin split and origin-aware arms, so it is built there. Until then its touches stay
+  refused (no lead outside an approved campaign).
+- **Gemini isn't wired into the Worker yet.** The `origins` job takes a Gemini client from its runtime.
+  With none, approved research waits (said on the job's status). Wiring it from the key ring is a Phase 8
+  step, with `GEMINI_API_KEY`.
+- **Who:** Claude (implementing the approved plan), 2026-12-05.
+
+## 2026-12-05 — Outbound Phase 5: send rules, contacts, reports, next best offer, the pull queue
+
+- **Market packs uk@2 and us@2** (v1 kept, the newest applies to every send, rule 16). Six new rules:
+  UK free mail never emailed; a named UK address only at a Ltd/LLP on its own domain, verified valid, with
+  provenance (source, tool, fetched_at) and an LIA reference; US named addresses need the same proof;
+  only `valid` is sendable (catch-all, unknown, invalid, disposable never). `complyPrecheck` runs the
+  recipient rules alone, before any report is built.
+- **Routing is code, not comply** (`packages/guardrails/src/route.ts`): email, `sme_letter` or `held`. A
+  sole trader, unknown type, unmatched UK business or free-mail-only business is never emailed.
+- **`contacts_find@1`, `verify_email@1`, `report@1`** run on a new `tools` env (registry only, no model).
+  Each checks the allocation first. contacts_find searches at most 2 directors / LLP members and keeps a
+  hit only on the business's own non-free domain. verify_email reuses a result for 30 days; a dry-run check
+  records nothing and proves nothing. report runs only after verify = valid and a passed pre-check (read
+  from storage, not the caller), for a fulfilment-ready offer.
+- **`next_best_offer@1`** (deterministic, £0): weights in `offers.json` v2 (assumed), only ready offers,
+  one offer per 60-day contact window.
+- **Pull-based queue** (`send-rules.json`): the `enrich_queue` job sizes 7 days of inbox capacity,
+  splits it 40/30/30 (icp/signal/local), rolls unused share over, and moves only that many approved
+  allocations to `queued`. Only queued businesses are enriched; anything unsendable is `held` with its
+  reason, counted on the new Send queue page (`#/map/queue`). `queue.ts` is added to the short list of
+  files that may move allocation state (architecture test).
+- **Arms cap 6** is enforced when Archie's plan answer would make allocations.
+- **Opportunity #1, signal version** (`opportunity-1-signal.json`, v2, `origin: signal`, `uk@2`) is a
+  new contract Archie signs on the existing contract card. v1 is unchanged. No signal campaign is
+  planned until v2 is live with an approval.
+- **Cost events carry `business_id`** (migration core 0045), so spend on businesses never contacted is
+  reported. `outbound_reports` stores one report per business × campaign × offer.
+- **Deferred:** rank-based reports (Local Falcon isn't a registered tool; refused as `not_available`
+  until Phase 8); ads/social report calls; the bandit after 200 sends per origin (configured, built when
+  sends exist, Phase 6); letters for `sme_letter` routes (held for now).
+- **Who:** Claude (implementing the approved plan), 2026-12-05.
+
+
+## 2026-12-05 — Outbound Phase 6: send and reply
+
+- **Every send carries its outbound fields** (`origin`, `contact_id` + `contact_kind`, `offer_id`, signal
+  and source ids, `lia_ref` for a named person). `prepareOutboundTouch` builds the touch from an
+  `enriched` allocation, re-reading verify = valid and the comply pre-check at send time. A named person
+  without an LIA is refused there AND in `send@1` (`named_without_lia`), before the gate or any call.
+- **Capacity comes from the inboxes by the sender's own rule** (`inboxLimits`: warm-up limit capped by the
+  provider's, 0 when a breaker paused it, minus today's queued leads). One rule, so the inbox a touch names
+  is the one Smartlead would use. No second capacity rule was written.
+- **Reply agent:** classification runs on every 5-minute tick (rules first, model only when no rule
+  matched); late replies are counted. Opt-outs the model finds are suppressed through the one suppression
+  function, which now also **holds the business's waiting lead** (`holdSuppressed`, reason
+  `suppressed:<source>`).
+- **`answer_reply@1`** (realtime, writer role) answers a question from verified facts only. All or
+  nothing: one sentence that cites no fact, a fact we don't hold, or a number no fact has sends the whole
+  answer to Archie. Pricing questions go to Archie before any model call (word list in `send-rules.json`).
+- **Positive replies** get the booking link if one is set (`reply.booking_url`, null today), otherwise the
+  checkout link of the send's priced, fulfilment-ready offer, otherwise Archie.
+- **Reply sending follows the ladder (D5):** R0 draft only, D1 approve each, S2 send with sampled review,
+  V3 send. Built as a pure mapping; every reply stays a draft while dry-run is on.
+- **Customers:** lifetime value from the sales ledger (live-mode, non-synthetic). One cross-sell per 60
+  days, of the next ready offer they haven't bought; day 59 refused, day 60 allowed; written only through
+  `recordCrossSell`.
+- **Origin bandit (deferred from Phase 5):** the split stays 40/30/30 until every origin has 200 real
+  sends, then each origin keeps a 10% floor and the rest follows margin per £ from the ledger (rule 12).
+  Spend is credited to the origin of a business's first send.
+- **No migration:** the touch columns came with 0043/0044.
+- **Who:** Claude (implementing the approved plan), 2026-12-05.
+
+## 2026-12-06 — Outbound Phase 7: the cockpit (stopped on a rule conflict)
+
+- **Missions, Tracks, the CRM row and Command** are read-only views over the ledger. The routes are
+  `GET /api/outbound/missions[/:id]`, `/tracks`, `/crm/:business_id` and `/command`; every figure is
+  counted in code (`packages/nodes/src/cockpit.ts`). Holdout touches never appear (rule 22). Synthetic
+  campaigns appear only on request (rule 10). Real and simulated spend are kept apart.
+- **Cost per step** is the cumulative real spend up to that step ÷ the businesses at it. Each cost event's
+  node is mapped to a step (contacts_find → contact found, verify_email → valid, report/brief/write/send →
+  sent, reply nodes → replied); mapping cost goes to "mapped".
+- **Held leads are batched:** one `outbound_held` decision per campaign per day (72 h deadline). "Keep"
+  is the safe default (rule 19). Only a recorded "release" moves the listed, still-held allocations, via
+  `applyHeldAnswer` in the plan module.
+- **Expected value on the CRM row** = the plan's P(paid) × offer price, labelled assumed (rule 23); real
+  value comes only from live sales.
+- **Not passed:** the E2E send is refused by `send_email`'s existing contact-policy and own-domain checks
+  for Maps-found, no-website businesses. A policy was tried and reverted; loosening it waits for Archie
+  (options A/B/C in `docs/gates/outbound-phase-7.md`).
+- **Who:** Claude (implementing the approved plan), 2026-12-06.
+
+
+## 2026-12-07 — D10: "business-controlled domain" and the UK/US market split (Archie, Phase 7 option A, extended)
+
+- **What:** "on the business's own website domain" becomes **"on a business-controlled domain"**. A domain
+  counts when it is the business's website domain, or the domain of an email/website the business publishes on
+  its **own** Maps (or, later, Facebook) listing (`send-rules.json` `listing_sources`). Each one records its
+  provenance (source, field, fetched_at), stored on the touch (`touches.address_basis`, `domain_provenance`,
+  migration 0046). A free-mail provider's domain is never business-controlled.
+- **Contact policy:** `treg_local_business` gets the same limits as `company_website` (1 recipient, 3 attempts
+  without a reply, 4 days apart). `treg_people` gets no policy of its own; named people go only through D11.
+- **UK:** free-mail stays blocked. A UK business with no business-controlled email goes to `sme_letter` when its
+  campaign allows letters (`letters_allowed`, from `send-rules.json` `letters`), otherwise it is held. Letters
+  stay **off** in config until Archie switches them on; in a dry run a letter is prepared (PDF + unpublished demo
+  page) and waits for Archie's print batch.
+- **US:** a free-mail address is allowed only when it is exactly the address the business publishes on its own
+  Maps/Facebook listing (never guessed, never from a people finder), NeverBounce says valid, and the CAN-SPAM pack
+  passes. The send records `basis = business_published_address`.
+- **Where:** packs `uk@3` / `us@3` (`uk.controlled_domain`, `us.controlled_domain`, `us.free_mail_published`),
+  routing in `packages/guardrails/src/route.ts`, `send_email`'s own check in `packages/infra/src/outreach.ts`
+  (re-read from storage, never taken from the caller), helpers in `packages/infra/src/controlled-domain.ts`.
+- **Why:** `web_build` targets have no website, so the old rule meant no map-found business could ever be emailed.
+  The listing is the business's own published contact point; provenance keeps it auditable. UK PECR treats
+  free-mail as a likely individual subscriber, so the UK stays strict; US CAN-SPAM allows a business's own
+  published address.
+- **Who:** Archie decided (2026-12-07); Claude implemented.
+
+## 2026-12-07 — D11: the named-person switch (Archie)
+
+- **What:** a named person may be emailed only when **all** hold, otherwise refused as before:
+  1. `lia_ref` is set in `send-rules.json`;
+  2. the Article 14 notice page URL (`send-rules.json` `named_person.notice_url`) is configured and returns 200
+     (checked live each run; anything else, or no answer, keeps it off);
+  3. the business is a corporate subscriber matched to Companies House (UK);
+  4. the contact is verified valid, with its provenance (source, tool, fetched_at).
+- **Where:** comply rule `*.named_switch` (`named_person_switch`) in `uk@3`/`us@3`; `send_email` re-checks every
+  condition itself (`packages/infra/src/outreach.ts`); the switch is read by `namedSwitch` in
+  `packages/nodes/src/named-switch.ts`. Both states are tested (refused while config is missing, allowed once
+  present).
+- **Why:** UK GDPR Article 14 needs the person told where their data came from, and the LIA must exist before a
+  named approach. A US business never has a CH match, so US named people stay off.
+- **Who:** Archie decided (2026-12-07); Claude implemented.
+
+## 2026-12-07 — us.opt_out v2: quote normalisation, as the UK rule (Archie)
+
+- **What:** `us.opt_out` (version 2) treats straight and curly, single and double quote marks as the same before
+  matching, exactly like `uk.opt_out` v2. The patterns are unchanged. The standard footer ("…just reply 'stop' or
+  'no thanks'…") now passes the US pack, so the end-to-end US email carries only the standard footer.
+- **Why:** the same footer goes to both markets; a quoted 'stop' is a clear opt-out in either.
+- **Tests:** `footer.test.ts` (4 quote styles pass, 3 non-opt-out lines refused); the E2E asserts the US email
+  carries the standard footer and no other opt-out wording.
+- **Who:** Archie decided; Claude implemented.
+
+## 2026-12-07 — D12: US contacts (Archie)
+
+- **What:**
+  1. In the US, an address the business publishes on its own Maps/Facebook listing is a **business address**,
+     named or not. It is stored as a role address, comply skips the named-person rules for it, and the send
+     records `basis = business_published_address` (D10 started this for free-mail; D12 covers every published
+     address).
+  2. A US **named** contact from a people finder (`treg_people`) is emailed only when all hold:
+     - NeverBounce says valid;
+     - the finder says it checked the mailbox (treg's `output.verified = true`; stored as
+       `contacts.provider_verified`, facts migration 0009);
+     - the finder's confidence (treg's `output.confidence`, 0–1) is at or above **0.9**
+       (`market-packs.json` → `us.named_contact` → `min_provider_confidence`);
+     - its provenance is recorded (source, tool, provider, fetched at).
+
+     Anything else is refused: a pattern-guessed result (`verified` false or missing), a lower confidence, an
+     unverified address, or a missing provider. No LIA is needed in the US.
+  3. UK D11 is unchanged.
+- **Where:** pack **us@4** = us@3 without `us.named_switch` and `us.named_person_verified`, plus
+  `us.named_contact` (`us_named_contact`). `send_email` re-checks the same rule from storage and reads the
+  threshold from the same pack rule (`packages/infra/src/outreach.ts`). The treg parser keeps `confidence` and
+  `verified` (treg's routing contract for `treg.people.email.find`, read 2026-12-07); `raw` is still dropped. The
+  LIA requirement in prepare and send@1 now applies to UK named people only.
+- **Why 0.9 (confirmed by Archie, 2026-12-07):** named people deserve a strict start, and two other checks
+  (NeverBounce and the finder's own mailbox check) also apply. 0.9 is a config value; it changes by a new rule
+  version, never in code. Known bias #52.
+- **Who:** Archie decided; Claude implemented and proposed the threshold.
+
+## 2026-12-07 — Letters on per campaign; browser tests capped (Archie)
+
+- **Letters** stay off (`letters.allowed: false`). Phase 9 checklist: (1) real legal details in `infra.json`;
+  (2) one printed test letter opted out through its short URL. Then letters are switched on **per campaign, on
+  its approval card**, never globally (a Phase 9 build item). Added to `PLAN-outbound.md` Phase 9 and
+  `docs/live-cutover.md` Stage 6.
+- **Browser tests** (Playwright) are their own Vitest project, run after every other test, **one file at a
+  time** (`vitest.config.ts`). Two at a time still timed out one `os-shell` test on a 4-CPU machine
+  reproducibly; one at a time passed in two full runs. No retries anywhere (an architecture test checks this, and
+  that every file importing Playwright is in the capped project). Cost: the full suite takes about 6 minutes
+  here.
+- **Who:** Archie decided; Claude implemented.
+
+## 2026-12-07 — Bias #50 fixed: US named lookup by title on the business's own domain (Archie)
+
+- **What:** for a US business with a business-controlled domain (its website, or the domain of the address it
+  publishes on its own listing; never free-mail or a social site), `contacts_find` now:
+  1. asks treg's people search (`people_search` → `treg.people.search`) who holds the campaign's **primary**
+     title at that domain;
+  2. only if nobody is listed, asks once more for the **backup** title;
+  3. looks up the first listed person's work address with the people finder (`people_email_find`).
+
+  The titles come from the campaign (`PlanCampaign.title_targets`, set on US campaigns from
+  `origins.json` → `campaign.title_targets`); a campaign without them uses the config default for the
+  business's size band. A listed person at another company is never looked up, and the address must be on the
+  same domain. The result is sendable **only under D12** (finder verified, confidence ≥ 0.9, NeverBounce
+  valid, provenance recorded).
+- **Cost:** each call carries the existing `contacts_find` cap, **£0.04**, sent to treg as
+  `X-Treg-Route-Max-Cost`. At most two searches and one finder call per business, so the worst case is
+  £0.12 per business (known bias #54). The search asks for at most 3 rows, in the US only, with treg's strict
+  filters (rows naming another company are removed) and no waterfall (one provider per call, so a billed miss
+  is billed once). A business already holding a finder contact is never searched again.
+- **Privacy:** the parser keeps only each row's name, title and employer domain. Listed emails, phones,
+  LinkedIn URLs, locations and the provider's raw answer are dropped (treg's own guidance: directory rows are
+  unconfirmed). The tool is unpinned like every treg tool, so it can only dry-run until Archie's pinning run.
+- **Threshold:** Archie confirmed `us.named_contact` → `min_provider_confidence` = **0.9**.
+- **Who:** Archie decided; Claude implemented. Remaining limits: known biases #53 and #54.
+
+## 2026-12-07 — Phase 8 step 0: real clients wired into the Worker, behind the kill switches (Archie)
+
+- **What:** the Worker (`apps/api/src/runtime-worker.ts`) now builds the real treg and NeverBounce clients
+  (one `RoutingRestClient`), a Gemini client factory and the real page fetcher
+  (`apps/api/src/outbound-clients.ts`). Nothing about the gates changed:
+  - treg and NeverBounce are only reached through the tool registry (pinned schema, connected source,
+    approved allocation, kill switches, caps, effect records); keys are injected there on live calls only;
+  - Gemini is only built by the `origins` job, **after** it checks the kill switches. This is new: until now
+    research had no kill-switch check of its own because there was no real client. It now checks the global
+    switch and the `icp_research` and `list_build` switches, like mapping and enrichment;
+  - the Gemini key is read only when the client is asked for, never at start-up.
+- **Test:** with every key saved and the kill switches on, a spy standing in for `fetch` sees **zero** calls
+  across contacts_find, verify_email and the map_cells, enrich_queue and origins jobs. A control with the
+  switch off shows the same lookup does reach the spy, key in its header.
+- **Not done (needs Archie):** nothing is pinned, connected or switched on. That is the Phase 8 preflight card.
+- **Who:** Archie decided; Claude implemented.
+
+## 2026-12-07 — Phase 8 preflight approved with changes (Archie)
+
+- **A. The mapping run:** the 33 cells on the card (UK: 7 trades × Manchester, Stockport, Bolton; US: 6 trades
+  × Hillsborough, Pinellas) as `origins.json`'s standing list, mapping budget **£49.50**.
+  - **Precondition:** a UK cell doesn't map until we hold at least one Companies House company for its
+    borough. Until then the Map page shows it as "waiting for CH data". US cells may run first.
+  - **Built:** `phase8Preflight()` (`packages/nodes/src/phase8.ts`). The `map_cells` job runs it before any
+    spend while Phase 8 runs, and maps only the 33 cells. Held UK cells are skipped before the job fills its
+    slots, and `map_cell` refuses them too.
+  - **Required checks:** the 33 cells and £49.50 as approved; `TREG_API_TOKEN` saved; `treg_local_business`
+    connected; the four Maps tools pinned; the global and `market_map` switches off; `sme_outreach`,
+    `lead_letter` and `claim_site` switches on.
+  - **Shown only:** `lead_enrich`, `icp_research` and `list_build`, because each is a separate approval.
+- **B. Temporary tier:** `market_map` goes to S2 (£25/day) for Phase 8 only. The £20 global daily cap is
+  unchanged.
+  - The job opens one Needs-you card (safe default: keep S0). Archie's recorded "raise" sets S2 with an
+    expiry (rule 14 unchanged).
+  - `spendTier()` reverts it to S0 on its next read once Phase 8's end is recorded, or after a 30-day
+    backstop, and raises an alert. Every reservation reads the tier, so the lower cap applies at once.
+  - Phase 8's end is recorded through `POST /api/map/phase8/end` (exact confirmation phrase); since 2026-12-08 also the Map page's "End Phase 8" button. It
+    approves no spend or send, but it does lift the Phase 8 preflight (see 2026-12-08).
+  - Changing the tier any other way clears the expiry.
+- **C. US titles:** Owner (primary), President (backup); Managing Director is dropped for the US
+  (`campaign.title_targets_by_market.US`). UK size-band pairs are unchanged.
+- **Cap:** £0.04 per call, at most 3 calls / £0.12 per US business (already enforced). Gate A reports the
+  actual average per US business from the cost ledger (`usContactCost()`).
+- **Not done (Archie's setup list):** load the GM universe, deploy, save the key, pin, connect, set the
+  switches. Mapping starts only when the preflight passes on production.
+- **Who:** Archie decided; Claude implemented. New known bias #55 (US cells map first while CH data is
+  missing).
+
+## 2026-12-08 — Phase 8 preflight: all six switches required; End Phase 8 button (Archie)
+
+- **What:** during Phase 8 mapping, the own kill switches of all six other spending playbooks must be ON:
+  `sme_outreach`, `lead_letter`, `claim_site`, `lead_enrich`, `icp_research`, `list_build`. All six are
+  required, and the preflight fails if any is off. Only `market_map` may run. (`lead_enrich`, `icp_research`
+  and `list_build` were "recommended" before.)
+- **What:** an "End Phase 8" button on the Map page's Phase 8 panel. It asks for the phrase `end phase 8`
+  typed out, then calls the existing route. It approves no spend or send: the temporary S2 tier reverts to
+  S0. But it also lifts the Phase 8 preflight. After it, mapping is held only by the kill switches, the source
+  connection and the £49.50 mapping budget, and is no longer limited to the 33 cells. So press it only when
+  Phase 8 is really over. It's listed with the kill switch as a non-approval write (rule 18 test).
+- **Who:** Archie decided; Claude implemented.
+
+## 2026-12-09 — End Phase 8 also stops mapping (Archie)
+
+- **What:** "End Phase 8" now does two things in one unit of work: it records Phase 8's end, and it turns
+  `market_map`'s own kill switch ON. Both are rows in the core database, so they're written as one batch.
+  Mapping then stays stopped, even with budget left, until Archie switches `market_map` back on after a new
+  plan is approved. Pressing it again re-applies the switch. The confirmation box says so.
+- **Found while testing:** with `market_map`'s switch on, the tool registry still allowed the free
+  `maps_scrape_validate` call, because free, non-external tools aren't turned into dry runs. The job already
+  stopped earlier, but `map_cell` now also checks the global and `market_map` switches before any Maps call.
+  It makes no call at all, not even validate or a status poll. A started job stays in flight and resumes
+  when the switch is turned back off. The registry itself is unchanged.
+- **Test:** after End Phase 8, the scheduled job (3 ticks) and the mapper make zero Maps calls and spend
+  nothing, with the £49.50 budget untouched. A control run before ending does reach the fake provider.
+- **Who:** Archie decided; Claude implemented.
+
+## 2026-12-09 — End Phase 8 cancels in-flight mapping; nothing resumes (Archie)
+
+- **What:** End Phase 8 now also cancels every mapping run still in flight, in the same batch as the kill
+  switch and the phase end. The run is recorded as `cancelled` (migration core 0047 adds the status), and its
+  task is cancelled too. What the run recorded is kept: provider job id, rows, cost and any members.
+- **Money:** a cancelled run that had started a provider job counts against the mapping budget at its full
+  cap (or its recorded cost if higher). We stop watching the job, so we can't see what it finally charged;
+  never under-count. No cancel request goes to the provider, because that would be a map call.
+- **Never resumed:** a cancelled run is not "in flight", so the mapper doesn't pick it up, and `map_cell`
+  refuses a cancelled run outright.
+- **New mapping only from a newly approved plan:** once Phase 8's end is recorded, `runMarketMap` and
+  `map_cell` refuse all mapping under the current config (its `phase8` block), even with `market_map`
+  switched back on. A new plan Archie approves replaces that block. There is no mapping-plan approval flow
+  yet; it gets built with the next plan.
+- **Migration 0047:** rebuilds `market_cell_runs` through a copy table, because SQLite can't change a CHECK.
+  Every row is kept (tested). The down file maps `cancelled` to `failed`.
+- **Who:** Archie decided; Claude implemented.
+

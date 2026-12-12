@@ -647,6 +647,7 @@ describe("panel caching (KV, 60 s)", () => {
       "live_runs",
       "money_by_day",
       "pipeline",
+      "portfolio_pnl",
       "vault_learned",
     ]);
     const s = await openSqliteStorage(":memory:");

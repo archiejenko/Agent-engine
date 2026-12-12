@@ -66,6 +66,17 @@ export function fixtureLibrary(policy: GraphPolicy): NodeLibrary {
         stats: { runs: 0, success_rate: null, avg_cost_gbp: null },
       },
     ],
+    nodes: [
+      {
+        ref: "map_cell@1",
+        uses_llm: false,
+        urgency: "none",
+        external: false,
+        expected_cost_gbp: 0.3,
+        eval_set: "map_cell",
+        tools: ["verified_facts"],
+      },
+    ],
     approvals: [{ ref: "archie" }],
     waits: ["sleep", "event:reply", "event:payment", "event:details"],
     limits: policy.limits,
@@ -90,7 +101,7 @@ const fn = (id: string, ref: string) => ({
   budget: { maxCostGbp: 0, maxDurationS: 60 },
 });
 
-/** A valid outreach graph: research → draft ⇄ check → approve → suppression → cooldown → send. */
+/** A valid outreach graph: research → draft ⇄ check → approve → allocation → suppression → cooldown → send. */
 export function baseSpec(): GraphSpec {
   return {
     graphId: "fixture-outreach",
@@ -124,6 +135,7 @@ export function baseSpec(): GraphSpec {
         writes: ["approved", "draft"],
         budget: { maxCostGbp: 0, maxDurationS: 604800 },
       },
+      fn("allocation", "allocation_gate"),
       fn("suppression", "suppression_check"),
       fn("cooldown", "contact_cooldown"),
       role("send", "operator", ["draft", "approved"], ["delivery"]),
@@ -138,7 +150,8 @@ export function baseSpec(): GraphSpec {
         loop: { maxIterations: 1 },
       },
       { from: "check", to: "approve", when: { key: "verdict", op: "eq", value: "pass" } },
-      { from: "approve", to: "suppression" },
+      { from: "approve", to: "allocation" },
+      { from: "allocation", to: "suppression", when: { key: "allowed", op: "eq", value: true } },
       { from: "suppression", to: "cooldown", when: { key: "allowed", op: "eq", value: true } },
       { from: "cooldown", to: "send", when: { key: "allowed", op: "eq", value: true } },
     ],
@@ -206,6 +219,20 @@ export const RULE_FIXTURES: RuleFixture[] = [
     rule: "loops",
     name: "a loop allowing more iterations than policy",
     mutate: (s) => ((s.edges[2] as { loop: { maxIterations: number } }).loop.maxIterations = 5),
+  },
+  {
+    rule: "mapping",
+    name: "a mapping graph that also runs a researcher (people finders, reports, model work)",
+    mutate: (s) => {
+      s.nodes.unshift({
+        id: "map",
+        kind: "subgraph",
+        ref: "map_cell@1",
+        reads: ["entity_ref"],
+        writes: ["allowed"],
+        budget: { maxCostGbp: 1.5, maxDurationS: 3600 },
+      });
+    },
   },
   {
     rule: "guardrail_state",
@@ -297,7 +324,7 @@ export const RULE_FIXTURES: RuleFixture[] = [
       s.edges = s.edges.filter((e) => e.from !== "approve" && e.to !== "approve");
       s.edges.push({
         from: "check",
-        to: "suppression",
+        to: "allocation",
         when: { key: "verdict", op: "eq", value: "pass" },
       });
       node(s, "send").reads = ["draft"];
@@ -315,7 +342,20 @@ export const RULE_FIXTURES: RuleFixture[] = [
     mutate: (s) => {
       s.nodes = s.nodes.filter((n) => n.id !== "suppression");
       s.edges = s.edges.filter((e) => e.from !== "suppression" && e.to !== "suppression");
-      s.edges.push({ from: "approve", to: "cooldown" });
+      s.edges.push({
+        from: "allocation",
+        to: "cooldown",
+        when: { key: "allowed", op: "eq", value: true },
+      });
+    },
+  },
+  {
+    rule: "outreach",
+    name: "a send without the allocation gate (PLAN-outbound.md §7)",
+    mutate: (s) => {
+      s.nodes = s.nodes.filter((n) => n.id !== "allocation");
+      s.edges = s.edges.filter((e) => e.from !== "allocation" && e.to !== "allocation");
+      s.edges.push({ from: "approve", to: "suppression" });
     },
   },
   {

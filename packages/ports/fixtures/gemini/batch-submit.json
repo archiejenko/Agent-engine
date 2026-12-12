@@ -1,0 +1,10 @@
+{
+  "_note": "Shaped from the provider's documented examples (read 2026-12-05), NOT recorded from a live call: no live call is made before Phase 8. Values are made up. batchGenerateContent answers the batch name.",
+  "status": 200,
+  "body": {
+    "name": "batches/fixture123",
+    "metadata": {
+      "state": "BATCH_STATE_PENDING"
+    }
+  }
+}

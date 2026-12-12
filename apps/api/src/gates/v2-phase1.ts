@@ -16,9 +16,9 @@ import {
   estimatePaid,
   holdoutSize,
   K,
-  letterSuppressionKey,
   setKillSwitch,
 } from "@ae/infra";
+import { makeSuppressor } from "@ae/nodes";
 import { parseFramework, runModule } from "@ae/opportunity";
 import { FakeInbox } from "@ae/ports";
 import type { Storage } from "@ae/storage";
@@ -84,10 +84,12 @@ export async function runV2Phase1Gate(
   );
   const blocked = members.filter((id) => !pickedIds.has(id)).filter((_, i) => i % 3 === 0);
   for (const id of blocked)
-    await storage.suppressions.add(
-      letterSuppressionKey(id),
-      "simulator: asked for no more letters",
-    );
+    await makeSuppressor({ storage, api: () => null, dryRun: async () => true, synthetic: true })({
+      entity_id: id,
+      source: "opt_out",
+      reason: "simulator: asked for no more letters",
+      market: "UK",
+    });
 
   // 2. The holdout draw is reproducible: same seed → same companies; another seed → others.
   const drawA = await drawHoldout(storage, world.ctx, infra, {

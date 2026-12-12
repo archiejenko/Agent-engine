@@ -1,0 +1,50 @@
+{
+  "_note": "Outbound Phase 5 (PLAN-outbound.md §6, §8): the pull-based enrichment steps and the origin split. lia_ref names Archie's legitimate interests assessment for named-person emails (basis corporate_b2b); it is null until Archie writes it (setup list), and while it is null no named-person address is ever sendable (uk.named_person_verified blocks it), so only role addresses go. Shares are of approved send capacity; unused share rolls to the other origins. Costs and capacity are ASSUMED until Gate A measures them. Phase 6: replies are classified within classify_within_minutes; a positive reply goes to booking_url if set, else to the checkout link of a priced ready offer; pricing-exception words always go to Archie; a customer gets at most one cross-sell per cross_sell_window_days. Decision D10 (Archie, 2026-12-07): an address must be on a business-controlled domain: the business's website, or the domain of an email/website published on its own listing (listing_sources), provenance recorded; never free-mail, except a US business's own published address. UK businesses with no business-controlled email get a letter (when letters.allowed and the campaign allows it), otherwise they're held. Decision D11 (Archie, 2026-12-07): named people are emailed only when lia_ref is set, named_person.notice_url (the Article 14 notice page) is set and answers 200, the business is a UK Companies House-matched corporate subscriber, and the contact is verified valid with provenance. Otherwise refused, as before.",
+  "version": 2,
+  "lia_ref": null,
+  "contacts_find": {
+    "max_directors": 2,
+    "director_roles": ["director", "llp-designated-member", "llp-member"]
+  },
+  "verify_email": {
+    "reuse_days": 30
+  },
+  "report": {
+    "page_max_chars": 200000,
+    "copyright_stale_years": 3
+  },
+  "queue": {
+    "horizon_days": 7,
+    "origin_split": {
+      "icp": 0.4,
+      "signal": 0.3,
+      "local": 0.3
+    },
+    "bandit_after_sends_per_origin": 200
+  },
+  "reply": {
+    "classify_within_minutes": 5,
+    "booking_url": null,
+    "pricing_exception_words": [
+      "discount",
+      "cheaper",
+      "price match",
+      "negotiat",
+      "too expensive",
+      "best price",
+      "knock",
+      "lower price"
+    ]
+  },
+  "customers": {
+    "cross_sell_window_days": 60
+  },
+  "listing_sources": ["treg_local_business"],
+  "named_person": {
+    "notice_url": null
+  },
+  "letters": {
+    "allowed": false,
+    "offers": ["web_build"]
+  }
+}

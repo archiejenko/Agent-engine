@@ -236,9 +236,483 @@ describe("CODEOWNERS covers the safety layer (rule 14)", () => {
       "/evals/",
       "/tests/architecture.test.ts",
       "/.github/",
+      // Integrations I1: which outside tools exist, what they may do, and the transport's limits.
+      "/packages/config/src/integrations.json",
+      "/packages/infra/src/integrations.ts",
+      "/packages/infra/src/integration-parsers.ts",
+      "/packages/ports/src/mcp.ts",
+      "/packages/ports/src/mcp-real.ts",
+      // v4 Phase 3: the send path, the email provider and the node env guard
+      "/packages/config/src/smartlead.json",
+      "/packages/ports/src/smartlead.ts",
+      "/packages/nodes/src/email-provider.ts",
+      "/packages/nodes/src/send.ts",
+      // v4 Phase 4: signing, the graph → send bindings, the opportunity compiler and grammar
+      "/packages/infra/src/opportunity-contract.ts",
+      "/packages/nodes/src/graph-bindings.ts",
+      "/packages/opportunity/src/compile-config.ts",
+      "/packages/opportunity/src/expr.ts",
+      "/packages/opportunity/src/sales-link.ts",
+      "/packages/opportunity/src/lifecycle.ts",
+      // v4 Phase 4b: hosting compiled opportunity graphs and the opportunity draft card
+      "/packages/infra/src/graph-runtime.ts",
+      "/packages/infra/src/opportunity-draft.ts",
+      "/packages/nodes/src/opportunity-host.ts",
+      "/packages/config/src/lifecycle.json",
+      // v4 Phase 4c: sales linked to opportunities
+      "/packages/config/src/sales-link.json",
+      "/packages/storage/src/v4sales.ts",
+      // Archie's 4c conditions: the public host gate, rate limit and the pre-deploy Access check
+      "/apps/api/src/public-host.ts",
+      "/apps/api/src/access-check.ts",
+      "/scripts/check-access.ts",
+      "/packages/config/src/allocator.json",
+      "/packages/opportunity/src/allocate.ts",
+      "/packages/opportunity/src/portfolio.ts",
+      "/packages/infra/src/ladder.ts",
+      "/packages/infra/src/allocation.ts",
+      "/packages/infra/src/ladder-job.ts",
+      "/packages/infra/src/spot-check.ts",
+      "/packages/storage/src/v4p5.ts",
+      "/packages/nodes/src/types.ts",
+      "/packages/nodes/src/registry.ts",
+      // v4 Phase 4: the one suppression function, the hostile-reply rules and the Postmaster card
+      "/packages/nodes/src/suppress.ts",
+      "/packages/nodes/src/handle-reply.ts",
+      "/packages/infra/src/suppress-port.ts",
+      "/packages/infra/src/postmaster.ts",
+      "/packages/nodes/src/real-evals.ts",
+      "/packages/nodes/src/eval-record.generated.ts",
+      "/scripts/eval-record.ts",
     ])
       expect(co, p).toMatch(
         new RegExp(`^${p.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")}\\s+@\\S+`, "m"),
       );
+  });
+});
+
+describe("integrations: no tool is ever taken from a server's own list (I1)", () => {
+  it("only the MCP adapter reads a server's tool list, and only to read one pinned schema", () => {
+    const readers = files.filter(
+      (f) =>
+        !/\.test\.ts$|__tests__|^tests\//.test(f) &&
+        /\.listTools\(/.test(readFileSync(join(ROOT, f), "utf8")),
+    );
+    expect(readers).toEqual(["packages/ports/src/mcp-real.ts"]);
+  });
+  it("integration tools are registered in one place, from integrations.json", () => {
+    const callers = files.filter(
+      (f) =>
+        !/\.test\.ts$|__tests__|^tests\//.test(f) &&
+        /registerIntegrationTools\(/.test(readFileSync(join(ROOT, f), "utf8")) &&
+        f !== "packages/infra/src/integrations.ts",
+    );
+    expect(callers).toEqual(["apps/agent-runner/src/service.ts"]);
+  });
+});
+
+describe("v4 Phase 4: one suppression function (Archie, 2026-12-02)", () => {
+  /** The only file that may write either suppression list. Storage defines them; tests may seed them. */
+  const ALLOWED = [
+    /^packages\/nodes\/src\/suppress\.ts$/,
+    /^packages\/storage\//,
+    /__tests__\//,
+    /\.test\.tsx?$/,
+  ];
+  it("no code outside suppress() writes the suppression list directly", () => {
+    const offenders = files
+      .filter((f) => !ALLOWED.some((a) => a.test(f)))
+      .filter((f) =>
+        /\.suppressions?\.add\(|INSERT[^"'`]*INTO\s+(guardrail_)?suppression/i.test(
+          readFileSync(join(ROOT, f), "utf8"),
+        ),
+      );
+    expect(offenders).toEqual([]);
+  });
+  it("every surface that suppresses gets the one function (reply handling, letters, webhooks, dashboard)", () => {
+    const read = (f: string) => readFileSync(join(ROOT, f), "utf8");
+    expect(read("packages/infra/src/outreach.ts")).toMatch(/suppress: SuppressFn/);
+    expect(read("packages/infra/src/playbooks/sme_letter.ts")).toMatch(/suppress: SuppressFn/);
+    expect(read("packages/nodes/src/email-provider.ts")).toMatch(/suppress: SuppressFn/);
+    expect(read("apps/api/src/app.ts")).toMatch(/makeSuppressor\(/);
+    expect(read("apps/api/src/app.ts")).toMatch(/app\.post\("\/api\/suppressions"/);
+  });
+});
+
+describe("v4 sales linked to opportunities (Archie's precondition for distribute)", () => {
+  /** Only the sales-link code writes a payment; storage defines the ledgers; tests may seed them. */
+  const ALLOWED = [
+    /^packages\/opportunity\/src\/sales-link\.ts$/,
+    /^packages\/storage\//,
+    /__tests__\//,
+    /\.test\.tsx?$/,
+  ];
+  const read = (f: string) => readFileSync(join(ROOT, f), "utf8");
+  it("no code writes a payment except through recordPayment / recordSale", () => {
+    const offenders = files
+      .filter((f) => !ALLOWED.some((a) => a.test(f)))
+      .filter((f) =>
+        /\.ledger\.record\(|\.sales\.add\(|INSERT[^"'`]*INTO\s+(payments_ledger|opportunity_sales)/i.test(
+          read(f),
+        ),
+      );
+    expect(offenders).toEqual([]);
+  });
+  it("every payment entry point records through it (claim checkout, renewal, refund, products, x402)", () => {
+    const claim = read("packages/infra/src/claim.ts");
+    expect(claim.match(/recordPayment\(/g)?.length).toBe(2);
+    expect(claim).toMatch(/recordSale\(/);
+    expect(read("packages/products/src/stripe-events.ts")).toMatch(/recordPayment\(/);
+    expect(read("apps/api/src/x402-route.ts")).toMatch(/recordPayment\(/);
+  });
+  it("the lifecycle's money comes from linked sales, never the opportunity row", () => {
+    const lc = read("packages/opportunity/src/lifecycle.ts");
+    expect(lc).toMatch(/paid: linked\.paid/);
+    expect(lc).toMatch(/revenue_gbp: linked\.revenue_gbp/);
+    expect(lc).not.toMatch(/revenue_gbp: row\.revenue_gbp/);
+  });
+});
+
+describe("outbound Phase 3: no lead is touched outside an approved campaign (PLAN-outbound.md §7)", () => {
+  const read = (f: string) => readFileSync(join(ROOT, f), "utf8");
+  const TESTS = [
+    /__tests__\//,
+    /\.test\.tsx?$/,
+    /^apps\/api\/src\/gates\//,
+    /^apps\/agent-runner\/src\/gates\//,
+  ];
+  const outside = (allowed: RegExp[], pattern: RegExp) =>
+    files.filter((f) => !allowed.some((a) => a.test(f))).filter((f) => pattern.test(read(f)));
+
+  it("allocations are created only from Archie's approved plan (infra/outbound-plan.ts)", () => {
+    expect(
+      outside(
+        [/^packages\/storage\//, /^packages\/infra\/src\/outbound-plan\.ts$/, ...TESTS],
+        /campaignAllocations\.createApproved\(/,
+      ),
+    ).toEqual([]);
+  });
+
+  it("allocation state moves only in send@1, the plan path, the pull queue and the test helper", () => {
+    expect(
+      outside(
+        [
+          /^packages\/storage\//,
+          /^packages\/nodes\/src\/send\.ts$/,
+          // Outbound Phase 5: the pull queue moves approved → queued → enriched | held, after the gate.
+          /^packages\/nodes\/src\/queue\.ts$/,
+          /^packages\/infra\/src\/outbound-plan\.ts$/,
+          /^packages\/infra\/src\/testing-allocations\.ts$/,
+          ...TESTS,
+        ],
+        /campaignAllocations\.setState\(/,
+      ),
+    ).toEqual([]);
+  });
+
+  it("the test allocation and plan-seeding helpers are used only by tests, gates and evals", () => {
+    expect(
+      outside(
+        [
+          /^packages\/infra\/src\/testing-allocations\.ts$/,
+          /^packages\/infra\/src\/index\.ts$/,
+          /^packages\/nodes\/src\/testing\.ts$/,
+          /^packages\/nodes\/src\/evals\.ts$/,
+          ...TESTS,
+        ],
+        /\ballocateForTest\b|\ballocateTestBusinesses\b|\bseedPlanCells\b/,
+      ),
+    ).toEqual([]);
+  });
+
+  it("no SQL outside the storage package writes campaign_allocations", () => {
+    expect(
+      outside(
+        [/^packages\/storage\//, ...TESTS],
+        /(INSERT[^"'`]*INTO|UPDATE)\s+campaign_allocations/i,
+      ),
+    ).toEqual([]);
+  });
+
+  it("every entry point checks the gate (registry, runner, graph entry, send@1, touch start)", () => {
+    expect(read("packages/infra/src/tools.ts")).toMatch(/checkAllocation\(/);
+    expect(read("packages/infra/src/runner.ts")).toMatch(/assertAllocated\(/);
+    expect(read("packages/nodes/src/send.ts")).toMatch(/checkAllocation\(/);
+    expect(read("packages/nodes/src/graph-bindings.ts")).toMatch(/allocation_gate/);
+    expect(read("apps/agent-runner/src/service.ts")).toMatch(/checkAllocation\(/);
+    expect(read("packages/opportunity/src/compile-config.ts")).toMatch(
+      /entry: "allocation"|"allocation"/,
+    );
+  });
+});
+
+describe("outbound Phase 4: the three origins (PLAN-outbound.md §4)", () => {
+  const read = (f: string) => readFileSync(join(ROOT, f), "utf8");
+  const TESTS = [
+    /__tests__\//,
+    /\.test\.tsx?$/,
+    /^apps\/api\/src\/gates\//,
+    /^apps\/agent-runner\/src\/gates\//,
+  ];
+  const outside = (allowed: RegExp[], pattern: RegExp) =>
+    files.filter((f) => !allowed.some((a) => a.test(f))).filter((f) => pattern.test(read(f)));
+
+  it("only icp_research and list_build call the Gemini port (decision D3)", () => {
+    expect(
+      outside(
+        [/^packages\/nodes\/src\/(icp-research|list-build)\.ts$/, ...TESTS],
+        /\.gemini\.complete\(/,
+      ),
+    ).toEqual([]);
+  });
+
+  it("the grounded nodes hold no registry tool: they can read, never act", () => {
+    for (const f of ["packages/nodes/src/icp-research.ts", "packages/nodes/src/list-build.ts"])
+      expect(read(f)).not.toMatch(/\btools\.call\(|ToolRegistry/);
+    expect(read("packages/nodes/src/types.ts")).toMatch(
+      /interface GroundedEnv extends NodeEnv \{\s*gemini: ModelClient;\s*web\?: WebFetcher;\s*meter\?: CostMeter;\s*\}/,
+    );
+  });
+
+  it("research is queued only by Archie's recorded answer (infra/decisions.ts) or run by the node itself", () => {
+    expect(
+      outside(
+        [
+          /^packages\/storage\//,
+          /^packages\/infra\/src\/decisions\.ts$/,
+          /^packages\/nodes\/src\/icp-research\.ts$/,
+          ...TESTS,
+        ],
+        /offerResearch\.create\(/,
+      ),
+    ).toEqual([]);
+  });
+
+  it("origin rows are written only by the shared resolver, the mapper and the signal cross-feed", () => {
+    expect(
+      outside(
+        [
+          /^packages\/storage\//,
+          /^packages\/nodes\/src\/(origins|map-cell)\.ts$/,
+          /^packages\/nodes\/src\/testing\.ts$/,
+          ...TESTS,
+        ],
+        /origins\.addMany\(/,
+      ),
+    ).toEqual([]);
+  });
+});
+
+describe("outbound Phase 5: send rules, contacts and reports (PLAN-outbound.md §8–§10)", () => {
+  const read = (f: string) => readFileSync(join(ROOT, f), "utf8");
+  const PHASE5 = ["contacts", "report", "next-best-offer", "queue"].map(
+    (n) => `packages/nodes/src/${n}.ts`,
+  );
+
+  it("the send-rule nodes never call a model (deterministic, rule 4)", () => {
+    for (const f of PHASE5)
+      expect(read(f)).not.toMatch(/\.model\.|\.gemini\.|ModelClient|\bcomplete\(|batch\.submit/);
+  });
+
+  it("only contacts_find, verify_email and report get the tools env; the registry says so", () => {
+    const reg = read("packages/nodes/src/registry.ts");
+    const toolsNodes = [...reg.matchAll(/"([a-z_]+)@\d+":\s*\{[^}]*env:\s*"tools"/g)].map(
+      (m) => m[1],
+    );
+    expect(toolsNodes.sort()).toEqual(["contacts_find", "report", "verify_email"]);
+  });
+
+  it("report checks the gate, then verify, then the comply pre-check, before it reads a page", () => {
+    const r = read("packages/nodes/src/report.ts");
+    const at = (p: string) => r.indexOf(p);
+    expect(at("checkAllocation(")).toBeGreaterThan(-1);
+    expect(at("checkAllocation(")).toBeLessThan(at('verify_result !== "valid"'));
+    expect(at('verify_result !== "valid"')).toBeLessThan(at("precheckContact("));
+    expect(at("precheckContact(")).toBeLessThan(at("web.fetch("));
+  });
+
+  it("every per-business paid tool is capped and needs an allocation", () => {
+    const cfg = JSON.parse(read("packages/config/src/integrations.json")) as {
+      servers: {
+        tools: {
+          name: string;
+          spends?: boolean;
+          max_cost_gbp?: number;
+          requires_allocation?: string;
+        }[];
+      }[];
+    };
+    const tools = cfg.servers.flatMap((s) => s.tools);
+    for (const name of ["people_email_find", "verify_email"]) {
+      const t = tools.find((x) => x.name === name);
+      expect(t?.max_cost_gbp, name).toBeGreaterThan(0);
+      expect(t?.requires_allocation, name).toBeTruthy();
+    }
+  });
+
+  it("a catch-all or unknown address is never sendable (code, not config)", () => {
+    const sets = [...read("packages/nodes/src/contacts.ts").matchAll(/\bsendable:\s*([^,\n]+)/g)]
+      .map((m) => (m[1] as string).trim())
+      .filter((v) => v !== "boolean;");
+    expect(sets.length).toBeGreaterThan(0);
+    for (const v of sets) expect(v).toMatch(/^false$|=== "valid"$/);
+  });
+});
+
+describe("outbound Phase 6: send and reply (PLAN-outbound.md §9)", () => {
+  const read = (f: string) => readFileSync(join(ROOT, f), "utf8");
+
+  it("send@1 refuses a named-person touch without an LIA before the gate or any call", () => {
+    const s = read("packages/nodes/src/send.ts");
+    const lia = s.indexOf('"named_without_lia"');
+    expect(lia).toBeGreaterThan(-1);
+    expect(lia).toBeLessThan(s.indexOf("checkAllocation("));
+    expect(lia).toBeLessThan(s.indexOf('tools.call(\n      "send_email"'));
+  });
+
+  it("the reply agent and customer code never send or spend: no registry call, no send tool", () => {
+    for (const f of [
+      "packages/nodes/src/reply-agent.ts",
+      "packages/nodes/src/customers.ts",
+      "packages/nodes/src/outbound-send.ts",
+    ])
+      expect(read(f)).not.toMatch(/\btools\.call\(|send_email|ToolRegistry/);
+  });
+
+  it("a pricing question is checked before the answer model is called", () => {
+    const r = read("packages/nodes/src/reply-agent.ts");
+    const fn = r.slice(r.indexOf("export async function answerReplyNode"));
+    expect(fn.indexOf("isPricingException(")).toBeGreaterThan(-1);
+    expect(fn.indexOf("isPricingException(")).toBeLessThan(fn.indexOf("model.complete("));
+  });
+
+  it("an answer is all-or-nothing: every sentence goes through checkSentence", () => {
+    expect(read("packages/nodes/src/reply-agent.ts")).toMatch(
+      /for \(const s of parsed\.sentences\) \{\s*const why = checkSentence\(s, brief\);\s*if \(why\) return done\(\{ action: "to_archie"/,
+    );
+  });
+
+  it("send capacity uses the sender's own inbox rule (one rule, not two)", () => {
+    expect(read("packages/nodes/src/outbound-send.ts")).toMatch(/inboxLimits\(/);
+  });
+
+  it("every suppression holds the waiting lead (the one suppression function calls holdSuppressed)", () => {
+    expect(read("packages/nodes/src/suppress.ts")).toMatch(/holdSuppressed\(/);
+  });
+
+  it("cross-sells are logged only through recordCrossSell (which checks the 60-day window)", () => {
+    const offenders = files
+      .filter(
+        (f) =>
+          !/^packages\/storage\//.test(f) &&
+          f !== "packages/nodes/src/customers.ts" &&
+          !/__tests__\/|\.test\.tsx?$/.test(f),
+      )
+      .filter((f) => /\.addCrossSell\(|INSERT[^"'`]*INTO\s+cross_sell_log/i.test(read(f)));
+    expect(offenders).toEqual([]);
+  });
+});
+
+describe("outbound Phase 7: the cockpit (PLAN-outbound.md §11 Phase 7)", () => {
+  const read = (f: string) => readFileSync(join(ROOT, f), "utf8");
+
+  it("the cockpit routes only read: no POST, PUT, PATCH or DELETE (cards resolve only via /decide)", () => {
+    const r = read("apps/api/src/cockpit-routes.ts");
+    expect(r).not.toMatch(/app\.(post|put|patch|delete)\(/);
+    expect(r).not.toMatch(/\bdecide\(|setState\(/);
+  });
+
+  it("the cockpit figures never call a model, a tool or move an allocation", () => {
+    const c = read("packages/nodes/src/cockpit.ts");
+    expect(c).not.toMatch(/\.complete\(|tools\.call\(|ToolRegistry|setState\(|send_email/);
+  });
+
+  it("the dashboard's new screens answer nothing: no decide call, they link to Needs you", () => {
+    for (const f of ["apps/dashboard/src/Missions.tsx"]) {
+      const s = read(f);
+      // No request that writes, and no decide helper: comments may name the /decide path.
+      expect(s).not.toMatch(/method:\s*"POST"|from "\.\/decide\.ts"|postJson\(/);
+    }
+    expect(read("apps/dashboard/src/Missions.tsx")).toMatch(/#\/more\/home\?tab=queue/);
+  });
+
+  it("a held card's answer moves allocations only in the plan module (the allocation allowlist)", () => {
+    const d = read("packages/infra/src/decisions.ts");
+    expect(d).toMatch(/case "outbound_held":[\s\S]*?applyHeldAnswer\(/);
+    expect(read("packages/infra/src/outbound-plan.ts")).toMatch(
+      /export async function applyHeldAnswer[\s\S]*?if \(o\.defaulted \|\| option !== "release" \|\| !o\.approvalId\) return/,
+    );
+  });
+
+  it("the holdout never reaches a cockpit view: every cockpit touch query excludes it", () => {
+    const s = read("packages/storage/src/outbound.ts");
+    const block = s.slice(s.indexOf("outboundCockpit: {"), s.indexOf("touchHistory: {"));
+    const touchQueries = block.match(/FROM touches t[^`]*/g) ?? [];
+    expect(touchQueries.length).toBeGreaterThan(0);
+    for (const q of touchQueries) expect(q).toMatch(/holdout = 0/);
+    const replyQueries = block.match(/FROM replies r[^`]*/g) ?? [];
+    for (const q of replyQueries) expect(q).toMatch(/holdout = 0/);
+  });
+});
+
+describe("outbound D10/D11: business-controlled domains, letters and the named switch (2026-12-07)", () => {
+  const read = (f: string) => readFileSync(join(ROOT, f), "utf8");
+
+  it("the domain rule, the named switch and the letter node never call a model", () => {
+    for (const f of [
+      "packages/infra/src/controlled-domain.ts",
+      "packages/nodes/src/named-switch.ts",
+      "packages/nodes/src/outbound-letter.ts",
+    ])
+      expect(read(f)).not.toMatch(/\.complete\(|ModelClient|batchComplete/);
+  });
+
+  it("a letter goes out only through prepare_letter, behind the allocation gate", () => {
+    const l = read("packages/nodes/src/outbound-letter.ts");
+    const calls = [...l.matchAll(/tools\.call\(\s*"([a-z_]+)"/g)].map((m) => m[1]);
+    expect(calls).toEqual(["prepare_letter"]);
+    expect(read("packages/infra/src/playbooks/sme_letter.ts")).toMatch(
+      /requires_allocation: "letter"/,
+    );
+  });
+
+  it("send_email re-reads the business-controlled domains and the named switch itself (never trusts the caller)", () => {
+    const o = read("packages/infra/src/outreach.ts");
+    expect(o).toMatch(/await controlledDomains\(storage, businessId/);
+    expect(o).toMatch(/if \(!rules\.lia_ref\) return "no LIA reference"/);
+    expect(o).toMatch(/if \(o\.noticeStatus !== 200\)/);
+  });
+});
+
+describe("browser tests are capped, never retried (Archie, 2026-12-07)", () => {
+  const config = readFileSync(join(ROOT, "vitest.config.ts"), "utf8");
+  const listed = [
+    ...(config.match(/BROWSER_TESTS = \[([\s\S]*?)\]/)?.[1] ?? "").matchAll(/"([^"]+)"/g),
+  ].map((m) => m[1]);
+
+  it("every test file that starts a browser is in the capped browser project", () => {
+    const usesBrowser = [
+      ...walk(join(ROOT, "tests")),
+      ...walk(join(ROOT, "apps")),
+      ...walk(join(ROOT, "packages")),
+    ]
+      .map((p) => relative(ROOT, p))
+      .filter((p) => p.endsWith(".test.ts") && p !== "tests/architecture.test.ts")
+      .filter((p) =>
+        /from "playwright"|require\("playwright"\)|@playwright\//.test(
+          readFileSync(join(ROOT, p), "utf8"),
+        ),
+      );
+    expect(usesBrowser.length).toBeGreaterThan(0);
+    expect(usesBrowser.filter((p) => !listed.includes(p))).toEqual([]);
+  });
+
+  it("the browser project runs one file at a time, after the rest, and nothing is retried", () => {
+    expect(config).toMatch(/BROWSER_MAX_WORKERS = 1;/);
+    expect(config).toMatch(/maxWorkers: BROWSER_MAX_WORKERS/);
+    expect(config).toMatch(/name: "browser"[\s\S]*groupOrder: 1/);
+    expect(config).not.toMatch(/\bretry\s*:/);
+    const pkg = readFileSync(join(ROOT, "package.json"), "utf8");
+    expect(pkg).not.toMatch(/--retry/);
   });
 });

@@ -47,6 +47,9 @@ const FACTS = [
   "sources",
   "source_fetches",
   "briefs",
+  // outbound overhaul: which origins found each business (PLAN-outbound.md §4.1)
+  "business_origins",
+  "cell_members",
 ] as const;
 
 const TELEMETRY = [
@@ -107,8 +110,30 @@ const CORE = [
   "replies",
   // v4 Phase 2: circuit-breaker trips
   "breaker_trips",
+  // v4 Phase 3: batched model calls, leads handed to the email provider, provider webhook ids
+  "model_jobs",
+  "provider_leads",
+  "webhook_events",
   "outreach_cohorts",
   "cohort_members",
+  // v4 sales linked to opportunities: the sales ledger and per-touch checkout links
+  "opportunity_sales",
+  "offer_links",
+  "allocation_runs",
+  "node_autonomy",
+  "node_autonomy_events",
+  // outbound overhaul (PLAN-outbound.md §3, §7, §8, §9)
+  "offers",
+  "offer_research",
+  "market_cells",
+  "market_cell_runs",
+  "plan_proposals",
+  "cell_rejections",
+  "campaign_allocations",
+  "allocation_events",
+  "cross_sell_log",
+  "candidate_icps",
+  "outbound_reports",
   // customers and outreach
   "customers",
   "watches",

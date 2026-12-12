@@ -111,10 +111,14 @@ describe("placement (data layer plan, step 2)", () => {
       ).map((r) => r.name);
     expect(await triggers(s.facts)).toEqual(["claims_no_delete", "claims_no_update"]);
     expect(await triggers(s.core)).toEqual(
-      ["cost_events", "idea_thread", "pool_events", "revenue_events"].flatMap((t) => [
-        `${t}_no_delete`,
-        `${t}_no_update`,
-      ]),
+      [
+        "allocation_events",
+        "cost_events",
+        "idea_thread",
+        "opportunity_sales",
+        "pool_events",
+        "revenue_events",
+      ].flatMap((t) => [`${t}_no_delete`, `${t}_no_update`]),
     );
     // Word for word the triggers the single database had (their behaviour is tested in the storage
     // suite on SQLite and D1, now running on the split stores).
@@ -128,9 +132,14 @@ describe("placement (data layer plan, step 2)", () => {
         "SELECT name, sql FROM sqlite_master WHERE type = 'trigger' ORDER BY name",
       );
     expect(
-      [...(await sqlOf(s.core)), ...(await sqlOf(s.facts))].sort((a, b) =>
-        a.name.localeCompare(b.name),
-      ),
+      [...(await sqlOf(s.core)), ...(await sqlOf(s.facts))]
+        // Added after the split (0037): the sales ledger's own append-only triggers.
+        // Added by the outbound overhaul (0042): the lead-burn ledger's event log.
+        .filter(
+          (t) =>
+            !t.name.startsWith("opportunity_sales_") && !t.name.startsWith("allocation_events_"),
+        )
+        .sort((a, b) => a.name.localeCompare(b.name)),
     ).toEqual(await sqlOf(single));
   });
 
@@ -167,6 +176,11 @@ describe("data layer migrations run up, down and up again", () => {
     ["core", "0028_daily_rollups.sql"],
     ["core", "0029_indexes.sql"],
     ["core", "0030_effect_args.sql"],
+    ["core", "0035_effect_untrusted.sql"],
+    ["core", "0036_v4_phase3.sql"],
+    ["core", "0037_v4_sales.sql"],
+    ["core", "0038_offer_link_use.sql"],
+    ["core", "0039_v4_phase5.sql"],
     ["facts", "0003_page_cuts.sql"],
     ["facts", "0002_indexes.sql"],
     ["telemetry", "0003_indexes.sql"],
@@ -177,6 +191,22 @@ describe("data layer migrations run up, down and up again", () => {
     ["facts", "0005_v4_lanes.sql"],
     ["core", "0033_v4_lanes.sql"],
     ["core", "0034_v4_breakers.sql"],
+    // outbound overhaul Phase 1
+    ["core", "0040_outbound_offers.sql"],
+    ["core", "0041_outbound_cells.sql"],
+    ["core", "0042_outbound_allocations.sql"],
+    ["core", "0043_outbound_touches.sql"],
+    ["core", "0044_outbound_customers.sql"],
+    ["facts", "0007_outbound_facts.sql"],
+    ["facts", "0008_outbound_cell_members.sql"],
+    ["telemetry", "0006_outbound_audit.sql"],
+    // outbound overhaul Phase 5
+    ["core", "0045_outbound_send_rules.sql"],
+    // decision D10 (2026-12-07): the touch's address basis and domain provenance
+    ["core", "0046_outbound_address_basis.sql"],
+    // Archie, 2026-12-09: End Phase 8 cancels in-flight mapping runs (status 'cancelled')
+    ["core", "0047_outbound_run_cancelled.sql"],
+    ["facts", "0009_outbound_us_contacts.sql"],
   ] as const)("%s %s", async (store, n) => {
     const all = loadMigrations(migrationsDirFor(store)).filter((m) => m.name <= n);
     const before = sqliteDriver(":memory:");
@@ -297,5 +327,57 @@ describe("splitting an existing local database", () => {
     const again = await openSqliteStorage(path);
     expect(await again.runLog.forTask("11111111-1111-4111-8111-111111111111")).toHaveLength(1);
     await again.close();
+  });
+});
+
+describe("migration 0047 (Archie, 2026-12-09: End Phase 8 cancels in-flight mapping runs)", () => {
+  const seed = async (d: SqlDriver) => {
+    await d.run(
+      "INSERT INTO market_cells (cell_id, market, region_code, region_name, maps_category, updated_at) VALUES ('US:12057:plumber', 'US', '12057', 'Hillsborough', 'Plumber', '2026-12-09')",
+    );
+    await d.run(
+      "INSERT INTO market_cell_runs (run_id, cell_id, provider_job_id, status, rows, with_email, max_cost_gbp, cost_gbp, started_at) VALUES ('r1', 'US:12057:plumber', 'job-1', 'polling', 40, 12, 1.5, 0.3, '2026-12-09T10:00:00Z')",
+    );
+  };
+  const runs = (d: SqlDriver) =>
+    d.all(
+      "SELECT run_id, provider_job_id, status, rows, with_email, cost_gbp FROM market_cell_runs",
+    );
+
+  it("passes: the rebuild keeps every row as it was, and 'cancelled' is allowed afterwards", async () => {
+    const all = loadMigrations(migrationsDirFor("core"));
+    const db = sqliteDriver(":memory:");
+    await migrate(
+      db,
+      all.filter((m) => m.name < "0047"),
+    );
+    await seed(db);
+    const before = await runs(db);
+    await migrate(db, all);
+    expect(await runs(db)).toEqual(before);
+    await db.run("UPDATE market_cell_runs SET status = 'cancelled' WHERE run_id = 'r1'");
+    expect((await runs(db))[0]).toMatchObject({ status: "cancelled", rows: 40, cost_gbp: 0.3 });
+  });
+
+  it("fails: before 0047 the table refuses 'cancelled'; the down file turns cancelled runs into failed ones", async () => {
+    const all = loadMigrations(migrationsDirFor("core"));
+    const db = sqliteDriver(":memory:");
+    await migrate(
+      db,
+      all.filter((m) => m.name < "0047"),
+    );
+    await seed(db);
+    await expect(
+      db.run("UPDATE market_cell_runs SET status = 'cancelled' WHERE run_id = 'r1'"),
+    ).rejects.toThrow(/CHECK/);
+    await migrate(db, all);
+    await db.run("UPDATE market_cell_runs SET status = 'cancelled' WHERE run_id = 'r1'");
+    const n = "0047_outbound_run_cancelled.sql";
+    await rollback(
+      db,
+      all.find((m) => m.name === n) as never,
+      loadDownMigrations(migrationsDownDirFor("core")).get(n) as string,
+    );
+    expect((await runs(db))[0]).toMatchObject({ status: "failed", rows: 40, cost_gbp: 0.3 });
   });
 });

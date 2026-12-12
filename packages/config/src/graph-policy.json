@@ -2,7 +2,7 @@
   "_note": "Task graph policy (graph plan). Every bound the compiler, sandbox, runtime and promotion use lives here, not in code. Changing a value needs no code change; the compiler records the policy hash it compiled against.",
   "limits": {
     "max_nodes": 25,
-    "max_depth": 10,
+    "max_depth": 11,
     "max_loop_iterations": 3,
     "max_fanout_width": 10,
     "max_fanout_items": 50,
@@ -22,7 +22,10 @@
     "role_node_timeout_margin_s": 120,
     "role_node_timeout_max_s": 1800,
     "state_value_max_bytes": 524288,
-    "budget_alert_thresholds": [0.5, 0.8, 1.0]
+    "budget_alert_thresholds": [0.5, 0.8, 1.0],
+    "batch_wait_s": 1800,
+    "batch_wait_max_rounds": 48,
+    "rate_limit_wait_max_rounds": 60
   },
   "budget": {
     "ev_share": 0.2

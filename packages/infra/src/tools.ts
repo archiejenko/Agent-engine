@@ -1,8 +1,10 @@
 import type { InfraConfig } from "@ae/config";
-import { loadModelsConfig } from "@ae/config";
+import { loadModelsConfig, tagCost } from "@ae/config";
 import { type Role, ToolRegistration } from "@ae/contracts";
+import { canonicalBusinessId, checkAllocation } from "@ae/guardrails";
 import type { CostMeter } from "@ae/ports";
 import type { Storage, StoredTask } from "@ae/storage";
+import { type BudgetPort, releaseStep, reserveForStep, settleStep } from "./budget.ts";
 import { externalActionsAllowed } from "./controls.ts";
 import { KeyError, KeyFailedError, type KeyRing, scrub } from "./keys.ts";
 import { taskMeter } from "./metered-model.ts";
@@ -12,7 +14,13 @@ import { taskMeter } from "./metered-model.ts";
  * - the tool is listed for this playbook step;
  * - the role is allowed (only the operator may call external tools — guardrail 4);
  * - the task's lane is allowed (a licensed task can't call external/customer-serving tools — guardrail 1);
- * - kill switches: when external actions are off, external tools run in DRY-RUN (guardrail 7);
+ * - kill switches: when external actions are off, external tools AND tools that spend money run in
+ *   DRY-RUN (guardrail 7, rule 9);
+ * - a tool whose price varies reserves its maximum on the budget before it runs and settles the real cost
+ *   after (integrations I1);
+ * - the outbound hard gate: a tool tagged `requires_allocation` acts on one business only when that
+ *   business holds a campaign allocation Archie approved whose state allows the action. Checked before
+ *   the dry-run decision, so an unallocated business is refused even while sends are simulated;
  * - per-tool rate limit; cost per call is added to the task;
  * - keys (v3 rule 20): a tool's declared keys are injected here on LIVE calls only, and every injected
  *   value is scrubbed from the result, the error and the call log before anyone else sees them.
@@ -24,6 +32,11 @@ export interface ToolContext {
   step_tools: string[];
   /** Cost labels (step, graph run…); the registry writes one cost event per completed call. */
   meter?: CostMeter;
+  /**
+   * The business (and campaign) a per-business tool acts on. Tools tagged `requires_allocation` are
+   * refused without an approved campaign allocation for it (PLAN-outbound.md §7).
+   */
+  allocation?: { business_id: string; opportunity_id?: string | null };
 }
 
 export interface ToolResult {
@@ -46,7 +59,15 @@ export type ToolHandler = (
      */
     record: (fn: (s: Storage) => Promise<void>) => void;
   },
-) => Promise<{ result: unknown; untrusted?: boolean }>;
+) => Promise<{
+  result: unknown;
+  untrusted?: boolean;
+  /**
+   * What this call really cost, for a tool that `spends` (an Actor run, a payment, or £0 when served
+   * from the fetch cache). Ignored for other tools. The registry alerts if it's above the reserved max.
+   */
+  cost_gbp?: number;
+}>;
 
 export class ToolBlockedError extends Error {
   constructor(
@@ -78,6 +99,11 @@ export class ToolRegistry {
    * ever injected. Set once, at construction of a sandbox service.
    */
   sandbox = false;
+  /**
+   * The hard budget (BudgetObject in production). A tool with `max_cost_gbp` can't run live without it:
+   * its maximum is reserved here before the call (integrations I1).
+   */
+  budget: BudgetPort | null = null;
 
   constructor(
     private readonly storage: Storage,
@@ -128,14 +154,45 @@ export class ToolRegistry {
       await refuse("licensed tasks can't act externally or serve customers", true);
     if (ctx.task.lane === "paid_own_use" && reg.serves_customer)
       await refuse("paid_own_use tasks can't serve customers (own outreach only)", true);
+    if (reg.requires_allocation) {
+      const fromArgs =
+        reg.business_arg && args && typeof args === "object"
+          ? (args as Record<string, unknown>)[reg.business_arg]
+          : undefined;
+      const named = typeof fromArgs === "string" && fromArgs.trim() ? fromArgs : null;
+      const business = ctx.allocation?.business_id ?? named;
+      if (!business) await refuse("names no business, so the allocation gate can't clear it", true);
+      if (
+        named &&
+        ctx.allocation &&
+        canonicalBusinessId(named) !== canonicalBusinessId(ctx.allocation.business_id)
+      )
+        await refuse("its arguments name a different business from the allocation", true);
+      const gate = await checkAllocation(this.storage, {
+        business_id: business as string,
+        opportunity_id: ctx.allocation?.opportunity_id ?? null,
+        action: reg.requires_allocation,
+      });
+      if (!gate.allowed)
+        await refuse(
+          `allocation gate: ${reg.requires_allocation} ${business}: ${gate.reason}`,
+          true,
+        );
+    }
     const window = (this.recent.get(name) ?? []).filter((x) => this.now() - x < 60_000);
     if (window.length >= reg.rate_limit_per_min) await refuse("rate limit", false);
     window.push(this.now());
     this.recent.set(name, window);
 
-    const dryRun = reg.external
-      ? this.sandbox || !(await externalActionsAllowed(this.storage, this.cfg, ctx.task.playbook))
-      : false;
+    // Rule 9: acting outside AND spending money are both external actions, so both run dry while the
+    // kill switches are on, and always in the sandbox.
+    const dryRun =
+      reg.external || reg.spends
+        ? this.sandbox || !(await externalActionsAllowed(this.storage, this.cfg, ctx.task.playbook))
+        : false;
+    // A variable-cost tool can't run live without the hard budget to reserve its maximum against.
+    if (reg.max_cost_gbp !== undefined && !dryRun && !this.budget)
+      await refuse("no budget to reserve this call's maximum cost against", false);
     // Keys: injected for live calls only (a dry run touches no provider). A failing or missing key is
     // refused here, before anything is recorded or attempted.
     let injected: { keys: Record<string, string>; secrets: string[] } | null = null;
@@ -152,13 +209,16 @@ export class ToolRegistry {
     // or resumed step with the same task, tool and arguments gets the first result back, or is refused
     // while the first attempt's outcome is unknown (until a person checks, or the tool confirms it didn't
     // happen). A dry run and a live run of the same call are different effects.
+    // A variable-cost call (an Actor run, a payment) is recorded the same way: a crash after the provider
+    // ran it and before its result was saved must never run (and pay for) it again (integrations I2 fix).
     let effectKey: string | null = null;
-    if (reg.external) {
+    if (reg.external || reg.max_cost_gbp !== undefined) {
       effectKey = await effectKeyFor(ctx.task.task_id, name, args, dryRun);
       const prior = await this.storage.effects.get(effectKey);
       if (prior?.status === "done") {
         this.calls.push({ tool: name, args, result: prior.result, blocked: false, error: null });
-        return { result: prior.result, untrusted: false, dry_run: prior.dry_run };
+        // Handed back marked exactly as the first call was (an outside response stays untrusted).
+        return { result: prior.result, untrusted: prior.untrusted, dry_run: prior.dry_run };
       }
       if (prior && prior.status !== "not_happened")
         await refuse(
@@ -177,8 +237,29 @@ export class ToolRegistry {
           args: scrub(args, secrets),
         });
     }
+    // Variable cost: reserve the most this call can cost before it runs (all-or-nothing across the task,
+    // playbook, day and explore scopes). A refusal pauses the queue and alerts, like any cap.
+    let reservation: string | null = null;
+    if (reg.max_cost_gbp !== undefined && !dryRun && this.budget) {
+      try {
+        reservation = await reserveForStep(
+          this.storage,
+          this.cfg,
+          this.budget,
+          ctx.task,
+          reg.max_cost_gbp,
+          new Date(this.now()),
+        );
+      } catch (e) {
+        if (effectKey)
+          await this.storage.effects.finish(effectKey, "not_happened", null, (e as Error).message);
+        throw e;
+      }
+    }
     // What the tool reported (provider message id…), kept if recording it afterwards fails.
     let reported: unknown = null;
+    // What this call cost, once the tool said so (kept for the failure path below).
+    let knownPrice: number | null = null;
     try {
       const recorded: ((s: Storage) => Promise<void>)[] = [];
       const raw = await t.handler(args, {
@@ -191,49 +272,84 @@ export class ToolRegistry {
       });
       const out = { ...raw, result: scrub(raw.result, secrets) };
       reported = out.result;
+      const untrusted = out.untrusted ?? false;
+      // The price of this call. A spending tool may report what it really cost (a variable-cost run, or
+      // £0 when served from the fetch cache); without a report, the listed price (or the maximum).
+      const reportedCost = Number.isFinite(raw.cost_gbp)
+        ? Math.max(0, raw.cost_gbp as number)
+        : null;
+      const price = reg.spends
+        ? (reportedCost ?? reg.max_cost_gbp ?? reg.cost_gbp_per_call)
+        : reg.cost_gbp_per_call;
+      if (reservation && this.budget) {
+        await settleStep(
+          this.storage,
+          this.budget,
+          reservation,
+          ctx.task,
+          reg.max_cost_gbp ?? price,
+          price,
+        );
+        reservation = null;
+      }
       if (injected && this.keys) for (const k of reg.keys ?? []) await this.keys.used(k, true);
       // After the call: the effect's result, the task cost and the call's cost event in ONE batch
       // (data layer plan, step 5), so none can be written without the others. The effect's start was
       // recorded on its own before the call ran (rule 17).
       // One cost event per completed call, written now (data layer plan, commit 0). A dry-run call
       // didn't incur its price: recorded as dry_run at £0, so it never counts as live spend.
-      const m = { ...taskMeter(ctx.task, null), ...(ctx.meter ?? {}) };
+      knownPrice = price;
       await this.storage.unit(async (s) => {
         for (const fn of recorded) await fn(s);
-        if (effectKey) await s.effects.finish(effectKey, "done", out.result);
-        if (reg.cost_gbp_per_call > 0)
-          await s.tasks.addCost(ctx.task.task_id, reg.cost_gbp_per_call);
-        await s.costEvents.add({
-          event_id: crypto.randomUUID(),
-          at: new Date(this.now()).toISOString(),
-          run_id: m.run_id ?? null,
-          graph_id: m.graph_id ?? null,
-          graph_version: m.graph_version ?? null,
-          node_id: m.node_id ?? null,
-          task_id: ctx.task.task_id,
-          opportunity_id: m.opportunity_id ?? null,
-          revenue_path: m.revenue_path ?? null,
-          shape_fingerprint: m.shape ?? null,
-          mode: m.mode ?? (this.sandbox ? "sandbox" : "live"),
-          category: "tool",
-          unit: `call:${name}`,
-          quantity: 1,
-          unit_price_gbp: reg.cost_gbp_per_call,
-          amount_gbp: dryRun ? 0 : reg.cost_gbp_per_call,
-          price_table_version: this.priceTableVersion,
-          synthetic: m.synthetic === true,
-          dry_run: dryRun,
-          playbook: m.playbook ?? null,
-          step_id: m.step_id ?? null,
-        });
+        if (effectKey) await s.effects.finish(effectKey, "done", out.result, null, untrusted);
+        if (price > 0) await s.tasks.addCost(ctx.task.task_id, price);
+        await s.costEvents.add(tagCost(this.costEvent(ctx, name, price, dryRun)));
       });
       this.calls.push({ tool: name, args, result: out.result, blocked: false, error: null });
-      return { result: out.result, untrusted: out.untrusted ?? false, dry_run: dryRun };
+      return { result: out.result, untrusted, dry_run: dryRun };
     } catch (e) {
       // A tool that refuses BEFORE acting throws ToolBlockedError: nothing happened, a retry may run.
       // A provider that refused the key (KeyFailedError) did nothing either; the key is marked failing.
       // Any other error: we can't tell whether the action happened, so a person must check.
       const message = scrub((e as Error).message, secrets);
+      // The reservation: released when nothing happened; otherwise kept as spent at the maximum, because
+      // we can't tell what the provider charged (never under-count money).
+      if (reservation && this.budget) {
+        if (e instanceof ToolBlockedError || e instanceof KeyFailedError)
+          await releaseStep(
+            this.storage,
+            this.budget,
+            reservation,
+            ctx.task,
+            reg.max_cost_gbp ?? 0,
+          );
+        else
+          await settleStep(
+            this.storage,
+            this.budget,
+            reservation,
+            ctx.task,
+            reg.max_cost_gbp ?? 0,
+            reg.max_cost_gbp ?? 0,
+          );
+      }
+      // A spending tool that failed after it may have reached the provider (a timeout, a lost response,
+      // a crash while saving): its price is recorded as spent, at what it reported or else its maximum
+      // (or listed price), because we can't tell what was charged. Never under-count money.
+      if (
+        reg.spends &&
+        !dryRun &&
+        !(e instanceof ToolBlockedError || e instanceof KeyFailedError)
+      ) {
+        const spent = knownPrice ?? reg.max_cost_gbp ?? reg.cost_gbp_per_call;
+        if (spent > 0)
+          await this.storage
+            .unit(async (s) => {
+              await s.tasks.addCost(ctx.task.task_id, spent);
+              await s.costEvents.add(tagCost(this.costEvent(ctx, name, spent, false)));
+            })
+            .catch(() => undefined); // the original error matters more; budgets already hold it
+      }
       if (e instanceof KeyFailedError && this.keys)
         await this.keys.used(e.key, false, message, secrets);
       if (effectKey)
@@ -250,6 +366,39 @@ export class ToolRegistry {
         throw new ToolBlockedError(e.tool, scrub(e.reason, secrets));
       throw new Error(message);
     }
+  }
+
+  /**
+   * One cost event per completed call (data layer plan, commit 0). A dry-run call didn't incur its
+   * price: recorded as dry_run at £0, so it never counts as live spend.
+   */
+  private costEvent(ctx: ToolContext, name: string, price: number, dryRun: boolean) {
+    const m = { ...taskMeter(ctx.task, null), ...(ctx.meter ?? {}) };
+    return {
+      event_id: crypto.randomUUID(),
+      at: new Date(this.now()).toISOString(),
+      run_id: m.run_id ?? null,
+      graph_id: m.graph_id ?? null,
+      graph_version: m.graph_version ?? null,
+      node_id: m.node_id ?? null,
+      task_id: ctx.task.task_id,
+      opportunity_id: m.opportunity_id ?? null,
+      revenue_path: m.revenue_path ?? null,
+      shape_fingerprint: m.shape ?? null,
+      mode: m.mode ?? (this.sandbox ? ("sandbox" as const) : ("live" as const)),
+      category: "tool" as const,
+      unit: `call:${name}`,
+      quantity: 1,
+      unit_price_gbp: price,
+      amount_gbp: dryRun ? 0 : price,
+      price_table_version: this.priceTableVersion,
+      synthetic: m.synthetic === true,
+      dry_run: dryRun,
+      playbook: m.playbook ?? null,
+      step_id: m.step_id ?? null,
+      // Outbound Phase 5: per-business spend (the "never contacted" panel).
+      business_id: ctx.allocation ? canonicalBusinessId(ctx.allocation.business_id) : null,
+    };
   }
 
   drainCalls(): ToolCallRecord[] {

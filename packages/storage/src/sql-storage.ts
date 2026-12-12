@@ -8,6 +8,7 @@ import { ideaMatrixStorage } from "./idea-matrix.ts";
 import { ideasStorage } from "./ideas.ts";
 import { lettersStorage } from "./letters.ts";
 import { osStorage } from "./os.ts";
+import { outboundStorage } from "./outbound.ts";
 import { phase2 } from "./phase2.ts";
 import { phase3 } from "./phase3.ts";
 import { phase4 } from "./phase4.ts";
@@ -29,6 +30,9 @@ import type {
 import { v2Storage } from "./v2.ts";
 import { v3Storage } from "./v3.ts";
 import { v4Storage } from "./v4.ts";
+import { v4p3Storage } from "./v4p3.ts";
+import { v4P5Storage } from "./v4p5.ts";
+import { v4SalesStorage } from "./v4sales.ts";
 
 type Row = Record<string, unknown>;
 
@@ -176,7 +180,11 @@ export class SqlStorage implements Storage {
       ideasStorage(db),
       ideaMatrixStorage(db),
       v4Storage(db, bodies),
+      v4p3Storage(db),
+      v4SalesStorage(db),
+      v4P5Storage(db),
       osStorage(db),
+      outboundStorage(db),
     );
   }
   declare signals: Storage["signals"];
@@ -230,12 +238,41 @@ export class SqlStorage implements Storage {
   declare hypotheses: Storage["hypotheses"];
   declare ideaMatrix: Storage["ideaMatrix"];
   declare vault: Storage["vault"];
+  declare cells: Storage["cells"];
+  declare cellRuns: Storage["cellRuns"];
+  declare cellMembers: Storage["cellMembers"];
+  declare burn: Storage["burn"];
+  declare campaignAllocations: Storage["campaignAllocations"];
+  declare plans: Storage["plans"];
+  declare offerResearch: Storage["offerResearch"];
+  declare businessSpend: Storage["businessSpend"];
+  declare outboundReports: Storage["outboundReports"];
+  declare outboundAccounts: Storage["outboundAccounts"];
+  declare outboundCockpit: Storage["outboundCockpit"];
+  declare touchHistory: Storage["touchHistory"];
+  declare icps: Storage["icps"];
+  declare candidateIcps: Storage["candidateIcps"];
+  declare originSignals: Storage["originSignals"];
+  declare rejections: Storage["rejections"];
+  declare contacts: Storage["contacts"];
   declare portfolio: Storage["portfolio"];
   declare auditLog: Storage["auditLog"];
   declare sectorPlace: Storage["sectorPlace"];
   declare missionReads: Storage["missionReads"];
   declare agentActions: Storage["agentActions"];
   declare guardrails: Storage["guardrails"];
+  declare touches: Storage["touches"];
+  declare modelJobs: Storage["modelJobs"];
+  declare providerLeads: Storage["providerLeads"];
+  declare webhookEvents: Storage["webhookEvents"];
+  declare sales: Storage["sales"];
+  declare offerLinks: Storage["offerLinks"];
+  declare allocations: Storage["allocations"];
+  declare nodeRungs: Storage["nodeRungs"];
+  declare assetByRef: Storage["assetByRef"];
+  declare touchesForBusiness: Storage["touchesForBusiness"];
+  declare replies: Storage["replies"];
+  declare inboxProviders: Storage["inboxProviders"];
   declare scoutSignals: Storage["scoutSignals"];
   declare ideaCards: Storage["ideaCards"];
   declare ideaThread: Storage["ideaThread"];

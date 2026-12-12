@@ -1,6 +1,7 @@
 import type { GraphPolicy, ModelsConfig } from "@ae/config";
-import type { Autonomy, Role, ToolRegistration } from "@ae/contracts";
+import type { Autonomy, NodeContract, Role, ToolRegistration } from "@ae/contracts";
 import { FUNCTION_CATALOGUE, type FunctionDef } from "./functions.ts";
+import { NODE_CATALOGUE } from "./nodes.ts";
 
 /**
  * The node library: everything a graph may reference, exported from the live registries (graph plan,
@@ -35,9 +36,27 @@ export interface NodeLibrary {
     rate_limit_per_min: number;
     cost_gbp_per_call: number;
     keys: string[];
+    /** Present only when true: the tool costs money to run (integrations I1). */
+    spends?: true;
+    /** Present only for variable-cost tools: the most one call can cost. */
+    max_cost_gbp?: number;
   }[];
   functions: FunctionDef[];
   subgraphs: PlaybookCatalogueEntry[];
+  /**
+   * v4 core nodes (Phase 3): `node_id@version` refs a subgraph node may name. A node without an eval set
+   * is refused by the compiler. Optional so older fixture libraries stay valid.
+   */
+  nodes?: {
+    ref: string;
+    uses_llm: boolean;
+    urgency: NodeContract["urgency"];
+    external: boolean;
+    expected_cost_gbp: number;
+    eval_set: string | null;
+    /** Present only when the node declares them: the only tools it may call. */
+    tools?: string[];
+  }[];
   approvals: { ref: "archie" }[];
   waits: string[];
   limits: GraphPolicy["limits"];
@@ -68,6 +87,7 @@ export async function exportNodeLibrary(o: {
   models: ModelsConfig;
   playbooks: PlaybookCatalogueEntry[];
   policy: GraphPolicy;
+  nodes?: NodeContract[];
 }): Promise<NodeLibrary> {
   const body: Omit<NodeLibrary, "registryVersion"> = {
     kinds: [
@@ -104,11 +124,25 @@ export async function exportNodeLibrary(o: {
         rate_limit_per_min: t.rate_limit_per_min,
         cost_gbp_per_call: t.cost_gbp_per_call,
         keys: [...(t.keys ?? [])],
+        // Added only when set, so the library hash of every existing tool stays the same.
+        ...(t.spends ? { spends: true as const } : {}),
+        ...(t.max_cost_gbp !== undefined ? { max_cost_gbp: t.max_cost_gbp } : {}),
       })),
     functions: [...FUNCTION_CATALOGUE].sort((a, b) => a.id.localeCompare(b.id)),
     subgraphs: [...o.playbooks].sort((a, b) =>
       `${a.name}@${a.version}`.localeCompare(`${b.name}@${b.version}`),
     ),
+    nodes: [...(o.nodes ?? NODE_CATALOGUE)]
+      .map((c) => ({
+        ref: `${c.node_id}@${c.version}`,
+        uses_llm: c.uses_llm,
+        urgency: c.urgency,
+        external: c.external,
+        expected_cost_gbp: c.expected_cost_gbp,
+        eval_set: c.eval_set,
+        ...(c.tools ? { tools: c.tools } : {}),
+      }))
+      .sort((a, b) => a.ref.localeCompare(b.ref)),
     approvals: [{ ref: "archie" }],
     waits: WAITS,
     limits: o.policy.limits,

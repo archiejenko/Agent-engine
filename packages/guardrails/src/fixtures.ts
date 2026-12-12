@@ -22,6 +22,8 @@ export function good(market: Market): ComplyInput {
       recipient_type: "corporate",
       company_type: "ltd",
       ch_matched: true,
+      // D10: the address is on the business's website domain (business-controlled).
+      business_domain: "sample.example",
     },
     contact_source: { source_id: "company_website", registered: true, harvested: false },
     message: {
@@ -83,6 +85,47 @@ export const BREAK: Record<CheckFn, (i: ComplyInput) => ComplyInput> = {
     ...i,
     message: { ...i.message, subject: "Re: your website" },
   }),
+  free_mail_blocked: (i) => ({
+    ...i,
+    recipient: { ...i.recipient, email: "sample.ltd@gmail.com" },
+  }),
+  // Breaks are applied to a named send (goodNamed) for these two; a role address never trips them.
+  named_email_corporate: (i) => ({
+    ...goodNamed(i.market),
+    recipient: { ...goodNamed(i.market).recipient, business_domain: "another.example" },
+  }),
+  named_person_verified: (i) => ({
+    ...goodNamed(i.market),
+    named: { ...(goodNamed(i.market).named as NonNullable<ComplyInput["named"]>), lia_ref: "" },
+  }),
+  // D10 / D11 (uk@3, us@3)
+  business_controlled_domain: (i) => ({
+    ...i,
+    recipient: { ...i.recipient, email: "info@elsewhere.example" },
+  }),
+  free_mail_published_only: (i) => ({
+    ...i,
+    recipient: { ...i.recipient, email: "sample.ltd@gmail.com", published_by_business: false },
+  }),
+  named_person_switch: (i) => ({
+    ...goodNamed(i.market),
+    named: {
+      ...(goodNamed(i.market).named as NonNullable<ComplyInput["named"]>),
+      notice_status: null,
+    },
+  }),
+  // D12 (us@4): a pattern-guessed finder result (the provider didn't check the mailbox).
+  us_named_contact: (i) => ({
+    ...goodNamed(i.market),
+    named: {
+      ...(goodNamed(i.market).named as NonNullable<ComplyInput["named"]>),
+      provider_verified: false,
+    },
+  }),
+  email_verification_ok: (i) => ({
+    ...i,
+    recipient: { ...i.recipient, email_verified: "catchall" },
+  }),
   us_ad_identified: (i) => ({
     ...i,
     message: {
@@ -95,8 +138,44 @@ export const BREAK: Record<CheckFn, (i: ComplyInput) => ComplyInput> = {
   }),
 };
 
+/** A named person's address that passes every named-person rule (outbound Phase 5). */
+export function goodNamed(market: Market): ComplyInput {
+  const g = good(market);
+  return {
+    ...g,
+    recipient: {
+      ...g.recipient,
+      email: "jane.smith@sample.example",
+      kind: "named_person",
+      email_verified: "valid",
+      business_domain: "sample.example",
+    },
+    named: {
+      source_id: "treg_people",
+      tool_id: "people_email_find",
+      fetched_at: NOW,
+      lia_ref: "LIA-2026-01",
+      // D11: the Article 14 notice page answered 200.
+      notice_status: 200,
+      // D12: the finder that served it, its confidence and that it checked the mailbox.
+      provider: "tomba",
+      confidence: 0.95,
+      provider_verified: true,
+    },
+  };
+}
+
+/**
+ * Rules that fail together by design: an unknown recipient type isn't a corporate subscriber; a
+ * free-mail or off-domain address isn't on a business-controlled domain (D10); and an off-domain or
+ * LIA-less named address also trips the UK named-person switch (D11). (us@4 has neither named rule: D12.)
+ */
 export const ALSO_FAILS: Partial<Record<CheckFn, string[]>> = {
   uk_recipient_type_known: [".corporate_only"],
+  free_mail_blocked: [".controlled_domain"],
+  free_mail_published_only: [".controlled_domain"],
+  named_email_corporate: [".controlled_domain", ".named_switch"],
+  named_person_verified: [".named_switch"],
 };
 
 const OPP = "opp_test@1";

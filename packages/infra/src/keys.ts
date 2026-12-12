@@ -209,8 +209,14 @@ export async function playbooksPausedByKeys(
  * Wraps the model client: an authentication refusal marks the model key failing. The key itself is in
  * the client's header only; requests and errors passing through here are scrubbed of it anyway.
  */
-export function keyedModel(model: ModelClient, ring: KeyRing, key: string | null): ModelClient {
-  const name = ring.catalogue.keys.find((k) => k.model)?.name ?? "ANTHROPIC_API_KEY";
+export function keyedModel(
+  model: ModelClient,
+  ring: KeyRing,
+  key: string | null,
+  /** The key's name in the catalogue (default: the model key). Gemini passes GEMINI_API_KEY. */
+  keyName?: string,
+): ModelClient {
+  const name = keyName ?? ring.catalogue.keys.find((k) => k.model)?.name ?? "ANTHROPIC_API_KEY";
   const secrets = key ? [key] : [];
   return {
     name: model.name,

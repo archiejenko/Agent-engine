@@ -36,7 +36,7 @@
     "company": "EJTECH Ltd",
     "address": "Manchester, UK",
     "from_email": "archie@example.invalid",
-    "opt_out_text": "If you'd rather not hear from me again, just reply 'no thanks' and I won't contact you again.",
+    "opt_out_text": "If you'd rather not hear from me again, just reply 'stop' or 'no thanks' and I won't contact you again.",
     "letter_opt_out_text": "Don't want letters from me? Email {email} quoting {code}, or visit {url}",
     "legal": {
       "registered_name": "EJTECH Ltd",
@@ -77,6 +77,12 @@
     ],
     "contact_policy": {
       "company_website": {
+        "max_recipients_per_send": 1,
+        "max_attempts_without_reply": 3,
+        "min_days_between": 4
+      },
+      "treg_local_business": {
+        "_note": "Decision D10 (Archie, 2026-12-07): the address the business publishes on its own Maps listing; same limits as company_website. treg_people (the people finder) has no policy: named people only via guardrail rule 4 (D11).",
         "max_recipients_per_send": 1,
         "max_attempts_without_reply": 3,
         "min_days_between": 4

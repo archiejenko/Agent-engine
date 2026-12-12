@@ -27,6 +27,15 @@
       "version": "2020 Gazetteer, counties",
       "sha256": "02ef546e4c4f9c032c19616eabb9526caa016f778f41ede3b8c9755dacce20ef",
       "compressed": false
+    },
+    {
+      "id": "cbp_county_2023",
+      "stored_as": "cbp23co.zip",
+      "url": "https://www2.census.gov/programs-surveys/cbp/datasets/2023/cbp23co.zip",
+      "retrieved": "2026-12-05",
+      "version": "County Business Patterns 2023 (county file, released 2025-06)",
+      "sha256": "e9539e96ceb91608ad44ab1cfc651d7c1ff9b88bddfe7a8ff64134ccde6e9603",
+      "compressed": false
     }
   ]
 }

@@ -1,5 +1,5 @@
 {
-  "_note": "v4 Phase 2 (PLAN.md \u00a76.2): market compliance packs. Each rule is a deterministic, registered check (packages/guardrails/src/comply.ts) with a pass and a fail test. Wording follows PLAN.md \u00a76.2 as Archie approved it; checked_against_source stays false until each rule is checked against its source page (the build session couldn't reach ftc.gov or ico.org.uk on 2026-11-28). The legal check is cutover Stage 0, before any real send. Sending domains are empty until bought (PLAN.md \u00a79). Agents read this file; they never write it (rule 14).",
+  "_note": "v4 Phase 2 (PLAN.md §6.2): market compliance packs. Each rule is a deterministic, registered check (packages/guardrails/src/comply.ts) with a pass and a fail test. Wording follows PLAN.md §6.2 as Archie approved it; checked_against_source stays false until each rule is checked against its source page (the build session couldn't reach ftc.gov or ico.org.uk on 2026-11-28). The legal check is cutover Stage 0, before any real send. Sending domains are empty until bought (PLAN.md §9). Agents read this file; they never write it (rule 14).",
   "version": 1,
   "rules": [
     {
@@ -86,7 +86,7 @@
     },
     {
       "rule_id": "uk.opt_out",
-      "version": 1,
+      "version": 2,
       "market": "UK",
       "region": null,
       "channel_id": "cold_email",
@@ -99,13 +99,14 @@
           "no more emails",
           "reply stop",
           "reply \"stop\""
-        ]
+        ],
+        "normalise_quotes": true
       },
-      "summary": "Every email gives a clear, working way to opt out.",
+      "summary": "Every email gives a clear, working way to opt out. Quote marks are normalised before matching (straight and curly, single and double are the same), approved by Archie 2026-12-04.",
       "source_url": "https://ico.org.uk/for-organisations/direct-marketing-and-privacy-and-electronic-communications/guide-to-pecr/electronic-and-telephone-marketing/electronic-mail-marketing/",
       "checked_against_source": false,
       "checked_at": null,
-      "effective_from": "2026-11-28"
+      "effective_from": "2026-12-04"
     },
     {
       "rule_id": "us.suppression",
@@ -191,7 +192,7 @@
     },
     {
       "rule_id": "us.opt_out",
-      "version": 1,
+      "version": 2,
       "market": "US",
       "region": null,
       "channel_id": "cold_email",
@@ -204,13 +205,14 @@
           "no more emails",
           "reply stop",
           "reply \"stop\""
-        ]
+        ],
+        "normalise_quotes": true
       },
-      "summary": "Every email gives a clear, working way to opt out.",
+      "summary": "Every email gives a clear, working way to opt out. Quote marks are normalised before matching (straight and curly, single and double are the same), as for uk.opt_out v2; approved by Archie 2026-12-07.",
       "source_url": "https://www.ftc.gov/business-guidance/resources/can-spam-act-compliance-guide-business",
       "checked_against_source": false,
       "checked_at": null,
-      "effective_from": "2026-11-28"
+      "effective_from": "2026-12-07"
     },
     {
       "rule_id": "uk.recipient_type_known",
@@ -355,6 +357,245 @@
       "checked_against_source": false,
       "checked_at": null,
       "effective_from": "2026-11-28"
+    },
+    {
+      "rule_id": "uk.free_mail",
+      "version": 1,
+      "market": "UK",
+      "region": null,
+      "channel_id": "cold_email",
+      "check_fn": "free_mail_blocked",
+      "params": {
+        "domains": [
+          "gmail.com",
+          "googlemail.com",
+          "hotmail.com",
+          "hotmail.co.uk",
+          "outlook.com",
+          "live.com",
+          "live.co.uk",
+          "msn.com",
+          "yahoo.com",
+          "yahoo.co.uk",
+          "ymail.com",
+          "aol.com",
+          "icloud.com",
+          "me.com",
+          "mac.com",
+          "btinternet.com",
+          "sky.com",
+          "virginmedia.com",
+          "talktalk.net",
+          "protonmail.com",
+          "proton.me",
+          "gmx.com",
+          "mail.com",
+          "zoho.com",
+          "comcast.net",
+          "att.net",
+          "verizon.net",
+          "bellsouth.net"
+        ]
+      },
+      "summary": "Personal mail services (gmail, hotmail, btinternet…) are never emailed: the address belongs to an individual, who needs prior consent.",
+      "source_url": "https://ico.org.uk/for-organisations/direct-marketing-and-privacy-and-electronic-communications/business-to-business-marketing/",
+      "checked_against_source": false,
+      "checked_at": null,
+      "effective_from": "2026-12-05"
+    },
+    {
+      "rule_id": "uk.named_email_corporate",
+      "version": 1,
+      "market": "UK",
+      "region": null,
+      "channel_id": "cold_email",
+      "check_fn": "named_email_corporate",
+      "params": {
+        "company_types": ["ltd", "plc", "llp", "private-limited-guarant-nsc", "private-unlimited"]
+      },
+      "summary": "A named person's work email only at a Companies House-matched corporate body (Ltd, PLC, LLP…), and only on the business's own domain.",
+      "source_url": "https://ico.org.uk/for-organisations/direct-marketing-and-privacy-and-electronic-communications/business-to-business-marketing/",
+      "checked_against_source": false,
+      "checked_at": null,
+      "effective_from": "2026-12-05"
+    },
+    {
+      "rule_id": "uk.named_person_verified",
+      "version": 1,
+      "market": "UK",
+      "region": null,
+      "channel_id": "cold_email",
+      "check_fn": "named_person_verified",
+      "params": {},
+      "summary": "Every named-person send has a verified-valid address, its provenance (source, tool, fetched at) and an LIA reference (basis corporate_b2b).",
+      "source_url": "https://ico.org.uk/for-organisations/direct-marketing-and-privacy-and-electronic-communications/business-to-business-marketing/",
+      "checked_against_source": false,
+      "checked_at": null,
+      "effective_from": "2026-12-05"
+    },
+    {
+      "rule_id": "uk.email_verified",
+      "version": 1,
+      "market": "UK",
+      "region": null,
+      "channel_id": "cold_email",
+      "check_fn": "email_verification_ok",
+      "params": {},
+      "summary": "An address verified as invalid, catch-all or unknown is never sent to (held and counted).",
+      "source_url": "https://ico.org.uk/for-organisations/direct-marketing-and-privacy-and-electronic-communications/business-to-business-marketing/",
+      "checked_against_source": false,
+      "checked_at": null,
+      "effective_from": "2026-12-05"
+    },
+    {
+      "rule_id": "us.named_person_verified",
+      "version": 1,
+      "market": "US",
+      "region": null,
+      "channel_id": "cold_email",
+      "check_fn": "named_person_verified",
+      "params": {},
+      "summary": "Every named-person send has a verified-valid address, its provenance (source, tool, fetched at) and an LIA reference; no harvested addresses.",
+      "source_url": "https://www.ftc.gov/business-guidance/resources/can-spam-act-compliance-guide-business",
+      "checked_against_source": false,
+      "checked_at": null,
+      "effective_from": "2026-12-05"
+    },
+    {
+      "rule_id": "us.email_verified",
+      "version": 1,
+      "market": "US",
+      "region": null,
+      "channel_id": "cold_email",
+      "check_fn": "email_verification_ok",
+      "params": {},
+      "summary": "An address verified as invalid, catch-all or unknown is never sent to (held and counted).",
+      "source_url": "https://www.ftc.gov/business-guidance/resources/can-spam-act-compliance-guide-business",
+      "checked_against_source": false,
+      "checked_at": null,
+      "effective_from": "2026-12-05"
+    },
+    {
+      "rule_id": "uk.controlled_domain",
+      "version": 1,
+      "market": "UK",
+      "region": null,
+      "channel_id": "cold_email",
+      "check_fn": "business_controlled_domain",
+      "params": {
+        "published_free_mail": false
+      },
+      "summary": "Decision D10: the address is on a business-controlled domain (the business's website, or the domain of an email/website published on its own Maps or Facebook listing), with that provenance recorded. Never a free-mail domain.",
+      "source_url": "https://ico.org.uk/for-organisations/direct-marketing-and-privacy-and-electronic-communications/business-to-business-marketing/",
+      "checked_against_source": false,
+      "checked_at": null,
+      "effective_from": "2026-12-07"
+    },
+    {
+      "rule_id": "uk.named_switch",
+      "version": 1,
+      "market": "UK",
+      "region": null,
+      "channel_id": "cold_email",
+      "check_fn": "named_person_switch",
+      "params": {},
+      "summary": "Decision D11: a named person is emailed only when the LIA reference is set, the Article 14 notice page is configured and answers 200, the business is a Companies House-matched corporate subscriber, and the address is verified valid with provenance.",
+      "source_url": "https://ico.org.uk/for-organisations/direct-marketing-and-privacy-and-electronic-communications/business-to-business-marketing/",
+      "checked_against_source": false,
+      "checked_at": null,
+      "effective_from": "2026-12-07"
+    },
+    {
+      "rule_id": "us.controlled_domain",
+      "version": 1,
+      "market": "US",
+      "region": null,
+      "channel_id": "cold_email",
+      "check_fn": "business_controlled_domain",
+      "params": {
+        "published_free_mail": true
+      },
+      "summary": "Decision D10: the address is on a business-controlled domain (website or own listing), or is the free-mail address the business itself publishes on its own Maps or Facebook listing.",
+      "source_url": "https://www.ftc.gov/business-guidance/resources/can-spam-act-compliance-guide-business",
+      "checked_against_source": false,
+      "checked_at": null,
+      "effective_from": "2026-12-07"
+    },
+    {
+      "rule_id": "us.free_mail_published",
+      "version": 1,
+      "market": "US",
+      "region": null,
+      "channel_id": "cold_email",
+      "check_fn": "free_mail_published_only",
+      "params": {
+        "domains": [
+          "gmail.com",
+          "googlemail.com",
+          "hotmail.com",
+          "hotmail.co.uk",
+          "outlook.com",
+          "live.com",
+          "live.co.uk",
+          "msn.com",
+          "yahoo.com",
+          "yahoo.co.uk",
+          "ymail.com",
+          "aol.com",
+          "icloud.com",
+          "me.com",
+          "mac.com",
+          "btinternet.com",
+          "sky.com",
+          "virginmedia.com",
+          "talktalk.net",
+          "protonmail.com",
+          "proton.me",
+          "gmx.com",
+          "mail.com",
+          "zoho.com",
+          "comcast.net",
+          "att.net",
+          "verizon.net",
+          "bellsouth.net"
+        ]
+      },
+      "summary": "Decision D10: a free-mail address is written to only when it is the address the business publishes on its own Maps or Facebook listing (never guessed or found by a people finder) and is verified valid. Basis: business_published_address.",
+      "source_url": "https://www.ftc.gov/business-guidance/resources/can-spam-act-compliance-guide-business",
+      "checked_against_source": false,
+      "checked_at": null,
+      "effective_from": "2026-12-07"
+    },
+    {
+      "rule_id": "us.named_switch",
+      "version": 1,
+      "market": "US",
+      "region": null,
+      "channel_id": "cold_email",
+      "check_fn": "named_person_switch",
+      "params": {},
+      "summary": "Decision D11: named people need a UK Companies House-matched corporate subscriber, so no US named-person email is sent.",
+      "source_url": "https://www.ftc.gov/business-guidance/resources/can-spam-act-compliance-guide-business",
+      "checked_against_source": false,
+      "checked_at": null,
+      "effective_from": "2026-12-07"
+    },
+    {
+      "rule_id": "us.named_contact",
+      "version": 1,
+      "market": "US",
+      "region": null,
+      "channel_id": "cold_email",
+      "check_fn": "us_named_contact",
+      "params": {
+        "min_provider_confidence": 0.9,
+        "people_finder_sources": ["treg_people"]
+      },
+      "summary": "Decision D12 (Archie, 2026-12-07): an address the business publishes on its own listing is a business address, named or not. A named contact from a people finder is emailed only when the finder says it checked the mailbox (never pattern-guessed), its confidence is at or above min_provider_confidence, NeverBounce says valid, and its provenance (source, tool, provider, fetched at) is recorded. No LIA is needed in the US; UK D11 is unchanged.",
+      "source_url": "https://www.ftc.gov/business-guidance/resources/can-spam-act-compliance-guide-business",
+      "checked_against_source": false,
+      "checked_at": null,
+      "effective_from": "2026-12-07"
     }
   ],
   "packs": [
@@ -416,6 +657,196 @@
         "us.header_accurate",
         "us.subject_honest",
         "us.ad_identified"
+      ],
+      "send_windows": {
+        "timezone": "America/New_York",
+        "days": [1, 2, 3, 4, 5],
+        "start": "09:00",
+        "end": "17:00"
+      },
+      "sending_domains": [],
+      "locale": "en-US",
+      "currency": "USD",
+      "status": "draft"
+    },
+    {
+      "pack_id": "uk",
+      "version": 2,
+      "market": "UK",
+      "region": null,
+      "sources": [
+        "companies_house",
+        "companies_house_bulk",
+        "companies_house_accounts",
+        "ons_postcode_directory",
+        "company_website",
+        "the_gazette",
+        "find_a_tender",
+        "contracts_finder",
+        "planning_data"
+      ],
+      "compliance_rule_ids": [
+        "uk.suppression",
+        "uk.lane",
+        "uk.channel",
+        "uk.contact_source",
+        "uk.truthful",
+        "uk.opt_out",
+        "uk.recipient_type_known",
+        "uk.corporate_only",
+        "uk.corporate_evidence",
+        "uk.sender_identified",
+        "uk.trading_disclosures",
+        "uk.cooldown",
+        "uk.free_mail",
+        "uk.named_email_corporate",
+        "uk.named_person_verified",
+        "uk.email_verified"
+      ],
+      "send_windows": {
+        "timezone": "Europe/London",
+        "days": [1, 2, 3, 4, 5],
+        "start": "09:00",
+        "end": "17:00"
+      },
+      "sending_domains": [],
+      "locale": "en-GB",
+      "currency": "GBP",
+      "status": "draft"
+    },
+    {
+      "pack_id": "us",
+      "version": 2,
+      "market": "US",
+      "region": null,
+      "sources": ["google_places_us"],
+      "compliance_rule_ids": [
+        "us.suppression",
+        "us.lane",
+        "us.channel",
+        "us.contact_source",
+        "us.truthful",
+        "us.opt_out",
+        "us.postal_address",
+        "us.header_accurate",
+        "us.subject_honest",
+        "us.ad_identified",
+        "us.named_person_verified",
+        "us.email_verified"
+      ],
+      "send_windows": {
+        "timezone": "America/New_York",
+        "days": [1, 2, 3, 4, 5],
+        "start": "09:00",
+        "end": "17:00"
+      },
+      "sending_domains": [],
+      "locale": "en-US",
+      "currency": "USD",
+      "status": "draft"
+    },
+    {
+      "pack_id": "uk",
+      "version": 3,
+      "market": "UK",
+      "region": null,
+      "sources": [
+        "companies_house",
+        "companies_house_bulk",
+        "companies_house_accounts",
+        "ons_postcode_directory",
+        "company_website",
+        "the_gazette",
+        "find_a_tender",
+        "contracts_finder",
+        "planning_data"
+      ],
+      "compliance_rule_ids": [
+        "uk.suppression",
+        "uk.lane",
+        "uk.channel",
+        "uk.contact_source",
+        "uk.truthful",
+        "uk.opt_out",
+        "uk.recipient_type_known",
+        "uk.corporate_only",
+        "uk.corporate_evidence",
+        "uk.sender_identified",
+        "uk.trading_disclosures",
+        "uk.cooldown",
+        "uk.free_mail",
+        "uk.named_email_corporate",
+        "uk.named_person_verified",
+        "uk.email_verified",
+        "uk.controlled_domain",
+        "uk.named_switch"
+      ],
+      "send_windows": {
+        "timezone": "Europe/London",
+        "days": [1, 2, 3, 4, 5],
+        "start": "09:00",
+        "end": "17:00"
+      },
+      "sending_domains": [],
+      "locale": "en-GB",
+      "currency": "GBP",
+      "status": "draft"
+    },
+    {
+      "pack_id": "us",
+      "version": 3,
+      "market": "US",
+      "region": null,
+      "sources": ["google_places_us"],
+      "compliance_rule_ids": [
+        "us.suppression",
+        "us.lane",
+        "us.channel",
+        "us.contact_source",
+        "us.truthful",
+        "us.opt_out",
+        "us.postal_address",
+        "us.header_accurate",
+        "us.subject_honest",
+        "us.ad_identified",
+        "us.named_person_verified",
+        "us.email_verified",
+        "us.controlled_domain",
+        "us.free_mail_published",
+        "us.named_switch"
+      ],
+      "send_windows": {
+        "timezone": "America/New_York",
+        "days": [1, 2, 3, 4, 5],
+        "start": "09:00",
+        "end": "17:00"
+      },
+      "sending_domains": [],
+      "locale": "en-US",
+      "currency": "USD",
+      "status": "draft"
+    },
+    {
+      "pack_id": "us",
+      "version": 4,
+      "market": "US",
+      "region": null,
+      "sources": ["google_places_us"],
+      "compliance_rule_ids": [
+        "us.suppression",
+        "us.lane",
+        "us.channel",
+        "us.contact_source",
+        "us.truthful",
+        "us.opt_out",
+        "us.postal_address",
+        "us.header_accurate",
+        "us.subject_honest",
+        "us.ad_identified",
+        "us.email_verified",
+        "us.controlled_domain",
+        "us.free_mail_published",
+        "us.named_contact"
       ],
       "send_windows": {
         "timezone": "America/New_York",

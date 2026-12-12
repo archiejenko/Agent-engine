@@ -86,7 +86,8 @@ export function storageSuite(adapter: string, makeHarness: () => Promise<Harness
         migrations: n("core"),
         databases: { core: n("core"), facts: n("facts"), telemetry: n("telemetry") },
       });
-    }, 60_000);
+      // The first test pays for setting up the databases; under a full parallel run it can pass 30s.
+    }, 120_000);
 
     it("records runs with config versions", async () => {
       const run = await s.runs.get(runId);

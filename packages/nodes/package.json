@@ -1,0 +1,26 @@
+{
+  "name": "@ae/nodes",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./evals": "./src/evals.ts",
+    "./eval-record": "./src/eval-record.generated.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@ae/config": "workspace:*",
+    "@ae/contracts": "workspace:*",
+    "@ae/graph": "workspace:*",
+    "@ae/guardrails": "workspace:*",
+    "@ae/infra": "workspace:*",
+    "@ae/opportunity": "workspace:*",
+    "@ae/ports": "workspace:*",
+    "@ae/storage": "workspace:*",
+    "@ae/verification": "workspace:*",
+    "zod": "4.6.7"
+  }
+}

@@ -10,8 +10,21 @@ import { type LedgerRow, toLedger } from "./v2.ts";
 type Row = Record<string, unknown>;
 
 export interface CompanyActivity {
-  entity_id: string;
+  /**
+   * The canonical business id (v4: gb-ch:<number>, us-<state>:<id>, bz:<id>). The CRM is keyed on it
+   * (outbound overhaul Phase 1); a UK company's old 8-character number still works as an alias.
+   */
+  business_id: string;
+  /** The Companies House number for a gb-ch business, else null. */
+  entity_id: string | null;
+  market: "UK" | "US";
   name: string | null;
+  /** Which origins found it (icp | signal | local), from business_origins. */
+  origins: string[];
+  /** Known only from a Market Map scrape, never approved into a campaign: CRM stage `mapped`. */
+  mapped: boolean;
+  /** Its latest campaign allocation (the lead-burn ledger), if any. */
+  allocation: { opportunity_id: string; state: string; updated_at: string } | null;
   /** Latest time of each ledger event for this company (sent, reply, paid, churned, …). */
   events: Record<string, string>;
   letters: Record<string, number>;
@@ -650,15 +663,27 @@ export function v3Storage(db: SqlDriver, bodies: Bodies, blobs: BlobStore) {
        * Every company with any outreach activity (or a live opportunity), with what the CRM needs to
        * derive its stage. `includeSynthetic` adds simulator rows (labelled by the caller).
        */
-      activity: async (o: { includeSynthetic: boolean }): Promise<CompanyActivity[]> => {
+      activity: async (o: {
+        includeSynthetic: boolean;
+        /** Most mapped-only businesses to include, newest first (default 5,000). */
+        mappedLimit?: number;
+      }): Promise<CompanyActivity[]> => {
         const syn = o.includeSynthetic ? "" : " AND synthetic = 0";
         const map = new Map<string, CompanyActivity>();
-        const get = (id: string) => {
+        /** Every key is a business_id; a bare Companies House number becomes gb-ch:<number>. */
+        const bid = (id: string) => (/^[A-Z0-9]{8}$/i.test(id) ? `gb-ch:${id.toUpperCase()}` : id);
+        const get = (raw: string) => {
+          const id = bid(raw);
           let a = map.get(id);
           if (!a) {
             a = {
-              entity_id: id,
+              business_id: id,
+              entity_id: id.startsWith("gb-ch:") ? id.slice(6) : null,
+              market: id.startsWith("us-") ? "US" : "UK",
               name: null,
+              origins: [],
+              mapped: false,
+              allocation: null,
               events: {},
               letters: {},
               claim: null,
@@ -671,13 +696,47 @@ export function v3Storage(db: SqlDriver, bodies: Bodies, blobs: BlobStore) {
           }
           return a;
         };
+        const later = (a: string | undefined, b: string) => (a && a > b ? a : b);
         for (const r of await all(
           `SELECT entity_id, event, MAX(observed_at) AS at, MAX(synthetic) AS syn FROM outcomes
-           WHERE dedupe_key IS NOT NULL${syn} GROUP BY entity_id, event`,
+           WHERE dedupe_key IS NOT NULL AND entity_id IS NOT NULL${syn} GROUP BY entity_id, event`,
         )) {
           const a = get(r.entity_id as string);
           a.events[r.event as string] = r.at as string;
           if (Number(r.syn) === 1) a.synthetic = true;
+        }
+        // v4 sends and replies (touches are keyed on business_id).
+        for (const r of await all(
+          `SELECT business_id, MAX(sent_at) AS at, MAX(synthetic) AS syn FROM touches
+           WHERE status = 'sent' AND sent_at IS NOT NULL${syn} GROUP BY business_id`,
+        )) {
+          const a = get(r.business_id as string);
+          a.events.sent = later(a.events.sent, r.at as string);
+          if (Number(r.syn) === 1) a.synthetic = true;
+        }
+        for (const r of await all(
+          `SELECT t.business_id AS business_id, r.class AS class, MAX(r.received_at) AS at FROM replies r
+           JOIN touches t ON t.touch_id = r.touch_id
+           WHERE r.class IN ('positive', 'question', 'not_now')${o.includeSynthetic ? "" : " AND r.synthetic = 0"}
+           GROUP BY t.business_id, r.class`,
+        )) {
+          const a = get(r.business_id as string);
+          a.events.reply = later(a.events.reply, r.at as string);
+          if (r.class === "positive")
+            a.events.reply_positive = later(a.events.reply_positive, r.at as string);
+        }
+        // The lead-burn ledger: approved into a campaign (latest allocation per business).
+        for (const r of await all(
+          `SELECT business_id, opportunity_id, state, updated_at, synthetic FROM campaign_allocations
+           WHERE 1 = 1${syn} ORDER BY updated_at`,
+        )) {
+          const a = get(r.business_id as string);
+          a.allocation = {
+            opportunity_id: r.opportunity_id as string,
+            state: r.state as string,
+            updated_at: r.updated_at as string,
+          };
+          if (Number(r.synthetic) === 1) a.synthetic = true;
         }
         for (const r of await all(
           `SELECT entity_id, status, COUNT(*) AS n FROM letters WHERE 1 = 1${syn} GROUP BY entity_id, status`,
@@ -707,7 +766,12 @@ export function v3Storage(db: SqlDriver, bodies: Bodies, blobs: BlobStore) {
           `SELECT task_id, playbook, status, updated_at, source_ref FROM tasks
            WHERE status IN ('queued', 'running', 'awaiting_approval')${syn} ORDER BY updated_at DESC`,
         )) {
-          const id = (r.source_ref as string).match(/:entity:([A-Z0-9]{8})$/)?.[1];
+          const ref = r.source_ref as string;
+          const id =
+            ref.match(/:entity:([A-Z0-9]{8})$/)?.[1] ??
+            ref.match(
+              /:business:((?:gb-ch:[A-Z0-9]{8})|(?:us-[a-z]{2}:[A-Za-z0-9-]{1,40})|(?:bz:[0-9a-z]{10,40}))$/,
+            )?.[1];
           if (id)
             get(id).open_tasks.push({
               task_id: r.task_id as string,
@@ -716,25 +780,65 @@ export function v3Storage(db: SqlDriver, bodies: Bodies, blobs: BlobStore) {
               updated_at: r.updated_at as string,
             });
         }
-        // Opted out: the company itself ("entity:<number>") or an address we wrote to.
+        // Mapped-only businesses: found by the Market Map (origin local) and nothing else yet. Added
+        // after every activity source, so `mapped` is true only when there's no activity at all.
+        const active = new Set(map.keys());
+        for (const r of await all(
+          `SELECT business_id, MIN(first_seen_at) AS at, MAX(synthetic) AS syn FROM business_origins
+           WHERE origin = 'local'${syn} GROUP BY business_id ORDER BY at DESC LIMIT ?`,
+          [o.mappedLimit ?? 5000],
+        )) {
+          const id = r.business_id as string;
+          const a = get(id);
+          if (!active.has(id)) a.mapped = true;
+          if (Number(r.syn) === 1) a.synthetic = true;
+        }
+        // Opted out: the company itself ("entity:<number>" or "business:<id>") or an address we wrote to.
         for (const r of await all(
           "SELECT substr(address, 8) AS id FROM suppressions WHERE address LIKE 'entity:%'",
+        )) {
+          const id = bid((r.id as string).toUpperCase());
+          if (map.has(id)) get(id).opted_out = true;
+        }
+        for (const r of await all(
+          "SELECT substr(address, 10) AS id FROM suppressions WHERE address LIKE 'business:%'",
         ))
-          if (map.has((r.id as string).toUpperCase()))
-            get((r.id as string).toUpperCase()).opted_out = true;
+          for (const a of map.values())
+            if (a.business_id.toLowerCase() === (r.id as string).toLowerCase()) a.opted_out = true;
         for (const r of await all(
           `SELECT DISTINCT o.entity_id AS id FROM outbox o JOIN suppressions s ON s.address = lower(o.recipient)
            WHERE o.entity_id IS NOT NULL`,
-        ))
-          if (map.has(r.id as string)) get(r.id as string).opted_out = true;
+        )) {
+          const id = bid(r.id as string);
+          if (map.has(id)) get(id).opted_out = true;
+        }
+        // Names and origins (facts store): Companies House first, then the v4 businesses table.
         const ids = [...map.keys()];
         for (let i = 0; i < ids.length; i += 200) {
           const chunk = ids.slice(i, i + 200);
+          const qs = chunk.map(() => "?").join(",");
+          const numbers = chunk.filter((x) => x.startsWith("gb-ch:")).map((x) => x.slice(6));
+          if (numbers.length)
+            for (const r of await all(
+              `SELECT entity_id, name FROM entities WHERE entity_id IN (${numbers.map(() => "?").join(",")})`,
+              numbers,
+            ))
+              get(r.entity_id as string).name = r.name as string;
           for (const r of await all(
-            `SELECT entity_id, name FROM entities WHERE entity_id IN (${chunk.map(() => "?").join(",")})`,
+            `SELECT business_id, name, market FROM businesses WHERE business_id IN (${qs})`,
             chunk,
-          ))
-            get(r.entity_id as string).name = r.name as string;
+          )) {
+            const a = get(r.business_id as string);
+            a.name = a.name ?? (r.name as string);
+            a.market = r.market === "US" ? "US" : "UK";
+          }
+          for (const r of await all(
+            `SELECT business_id, origin FROM business_origins WHERE business_id IN (${qs}) ORDER BY origin`,
+            chunk,
+          )) {
+            const a = get(r.business_id as string);
+            if (!a.origins.includes(r.origin as string)) a.origins.push(r.origin as string);
+          }
         }
         return [...map.values()];
       },

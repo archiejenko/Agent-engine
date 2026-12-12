@@ -1,0 +1,19 @@
+{
+  "_note": "Smartlead as the email provider (v4 Phase 3, integrations I3; docs read first-hand 2026-12-01, brain/build-reports/v4-phase3-plan.md §1). CODEOWNERS-protected. The engine owns every touch: each inbox has ONE standing one-step campaign; follow-ups are thread replies, each a separate checked send. Open and click tracking are OFF on every campaign (PECR covers tracking pixels; Archie, 2026-12-01): a template without both DONT_TRACK flags, or with more than one step, fails to load, and a campaign whose settings read back differently is never used.",
+  "base_url": "https://server.smartlead.ai/api/v1",
+  "timeout_ms": 20000,
+  "campaign_template": {
+    "sequence_steps": 1,
+    "subject_field": "subject",
+    "body_field": "body",
+    "track_settings": ["DONT_TRACK_EMAIL_OPEN", "DONT_TRACK_LINK_CLICK"],
+    "stop_lead_settings": "REPLY_TO_AN_EMAIL",
+    "send_as_plain_text": true,
+    "unsubscribe_text": "If you'd rather not hear from me again, just reply 'stop' or 'no thanks' and I won't contact you again."
+  },
+  "webhook": {
+    "events": ["EMAIL_SENT", "EMAIL_REPLY", "EMAIL_BOUNCE", "LEAD_UNSUBSCRIBED"],
+    "tolerance_seconds": 300
+  },
+  "bounce_breaker_window_hours": 24
+}

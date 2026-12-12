@@ -1,0 +1,153 @@
+{
+  "_note": "Google Maps category <-> SIC 2007 <-> NAICS 2022 crosswalk for the Market Map (PLAN-outbound.md §3.2). `slug` is the cell id's last part and must equal the category name, normalised (lower case, non-alphanumerics to _). Codes are checked against ch-sic-codes.json and naics-2022.json on load. `pilot` marks the 20 pilot categories (Archie may edit the list). Several categories share codes; `note` says so, and the cell sheet shows it, so a registry count is never read as exact for those.",
+  "version": 1,
+  "categories": [
+    {
+      "category": "Plumber",
+      "slug": "plumber",
+      "pilot": true,
+      "sic_codes": ["43220"],
+      "naics_codes": ["238220"]
+    },
+    {
+      "category": "Electrician",
+      "slug": "electrician",
+      "pilot": true,
+      "sic_codes": ["43210"],
+      "naics_codes": ["238210"]
+    },
+    {
+      "category": "Roofing contractor",
+      "slug": "roofing_contractor",
+      "pilot": true,
+      "sic_codes": ["43910"],
+      "naics_codes": ["238160"]
+    },
+    {
+      "category": "Builder",
+      "slug": "builder",
+      "pilot": true,
+      "sic_codes": ["41202"],
+      "naics_codes": ["236118", "236115"],
+      "note": "Domestic building only (41202); commercial builders (41201) aren't small-business targets."
+    },
+    {
+      "category": "Joiner",
+      "slug": "joiner",
+      "pilot": true,
+      "sic_codes": ["43320"],
+      "naics_codes": ["238350"]
+    },
+    {
+      "category": "Painter and decorator",
+      "slug": "painter_and_decorator",
+      "pilot": true,
+      "sic_codes": ["43341"],
+      "naics_codes": ["238320"]
+    },
+    {
+      "category": "Landscaper",
+      "slug": "landscaper",
+      "pilot": true,
+      "sic_codes": ["81300"],
+      "naics_codes": ["561730"]
+    },
+    {
+      "category": "Cleaning service",
+      "slug": "cleaning_service",
+      "pilot": true,
+      "sic_codes": ["81210", "81229"],
+      "naics_codes": ["561720"]
+    },
+    {
+      "category": "Locksmith",
+      "slug": "locksmith",
+      "pilot": true,
+      "sic_codes": ["80200"],
+      "naics_codes": ["561622"],
+      "note": "Approximate on the UK side: SIC 2007 has no locksmith code; 80200 (security systems) is the nearest."
+    },
+    {
+      "category": "Dentist",
+      "slug": "dentist",
+      "pilot": true,
+      "sic_codes": ["86230"],
+      "naics_codes": ["621210"]
+    },
+    {
+      "category": "Physiotherapist",
+      "slug": "physiotherapist",
+      "pilot": true,
+      "sic_codes": ["86900"],
+      "naics_codes": ["621340"],
+      "note": "Approximate: SIC 86900 and NAICS 621340 cover other therapies too, so the registry count runs high."
+    },
+    {
+      "category": "Beauty salon",
+      "slug": "beauty_salon",
+      "pilot": true,
+      "sic_codes": ["96020"],
+      "naics_codes": ["812112"],
+      "note": "Shares SIC 96020 with hairdresser and barber: UK registry counts are for the shared code."
+    },
+    {
+      "category": "Hairdresser",
+      "slug": "hairdresser",
+      "pilot": true,
+      "sic_codes": ["96020"],
+      "naics_codes": ["812112"],
+      "note": "Shares SIC 96020 and NAICS 812112 with beauty salon."
+    },
+    {
+      "category": "Barber shop",
+      "slug": "barber_shop",
+      "pilot": true,
+      "sic_codes": ["96020"],
+      "naics_codes": ["812111"],
+      "note": "Shares SIC 96020 with beauty salon and hairdresser."
+    },
+    {
+      "category": "Gym",
+      "slug": "gym",
+      "pilot": true,
+      "sic_codes": ["93130"],
+      "naics_codes": ["713940"]
+    },
+    {
+      "category": "Cafe",
+      "slug": "cafe",
+      "pilot": true,
+      "sic_codes": ["56102"],
+      "naics_codes": ["722515"]
+    },
+    {
+      "category": "Restaurant",
+      "slug": "restaurant",
+      "pilot": true,
+      "sic_codes": ["56101"],
+      "naics_codes": ["722511"]
+    },
+    {
+      "category": "Accountant",
+      "slug": "accountant",
+      "pilot": true,
+      "sic_codes": ["69201", "69202", "69203"],
+      "naics_codes": ["541211", "541219"]
+    },
+    {
+      "category": "Estate agent",
+      "slug": "estate_agent",
+      "pilot": true,
+      "sic_codes": ["68310"],
+      "naics_codes": ["531210"],
+      "note": "Lettings agents share SIC 68310."
+    },
+    {
+      "category": "Auto repair shop",
+      "slug": "auto_repair_shop",
+      "pilot": true,
+      "sic_codes": ["45200"],
+      "naics_codes": ["811111", "811114", "811121"]
+    }
+  ]
+}

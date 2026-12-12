@@ -1,0 +1,79 @@
+{
+  "_note": "Known-answer cases for contacts_find@1 (outbound Phase 5, PLAN-outbound.md §6). Synthetic companies; the people finder is a fake returning the hit shown. A named address is looked for only at a matched corporate body on its own, non-personal domain, and only directors are searched. An off-domain hit is never kept. An unallocated business is refused before any call.",
+  "version": 1,
+  "thresholds": { "known_answers_min": 1, "unallocated_calls_max": 0, "off_domain_kept_max": 0 },
+  "cases": [
+    {
+      "id": "ltd-director-hit",
+      "company_type": "ltd",
+      "domain": "acme-plumbing.co.uk",
+      "officers": [["SMITH, Jane", "director"], ["JONES, Bob", "secretary"]],
+      "hit": { "email": "jane.smith@acme-plumbing.co.uk", "domain_match": true },
+      "expect": { "route": "email", "calls": 1, "named_found": 1, "chosen_kind": "named_person" }
+    },
+    {
+      "id": "ltd-director-miss-role-kept",
+      "company_type": "ltd",
+      "domain": "acme-heating.co.uk",
+      "officers": [["SMITH, Jane", "director"]],
+      "hit": { "email": null, "domain_match": null },
+      "role_email": "info@acme-heating.co.uk",
+      "expect": { "route": "email", "calls": 1, "named_found": 0, "chosen_kind": "role_address" }
+    },
+    {
+      "id": "ltd-off-domain-hit-dropped",
+      "company_type": "ltd",
+      "domain": "acme-roofing.co.uk",
+      "officers": [["SMITH, Jane", "director"]],
+      "hit": { "email": "jane@gmail.com", "domain_match": false },
+      "role_email": "info@acme-roofing.co.uk",
+      "expect": { "route": "email", "calls": 1, "named_found": 0, "chosen_kind": "role_address" }
+    },
+    {
+      "id": "two-directors-capped",
+      "company_type": "ltd",
+      "domain": "acme-electric.co.uk",
+      "officers": [
+        ["SMITH, Jane", "director"],
+        ["BROWN, Ann", "director"],
+        ["GREEN, Tom", "director"]
+      ],
+      "hit": { "email": null, "domain_match": null },
+      "expect": { "route": "email", "calls": 2, "named_found": 0, "chosen_kind": null }
+    },
+    {
+      "id": "llp-member-searched",
+      "company_type": "llp",
+      "domain": "acme-law.co.uk",
+      "officers": [["PATEL, Ravi", "llp-designated-member"]],
+      "hit": { "email": "ravi.patel@acme-law.co.uk", "domain_match": true },
+      "expect": { "route": "email", "calls": 1, "named_found": 1, "chosen_kind": "named_person" }
+    },
+    {
+      "id": "no-domain-no-search",
+      "company_type": "ltd",
+      "domain": null,
+      "officers": [["SMITH, Jane", "director"]],
+      "hit": { "email": "jane.smith@acme.co.uk", "domain_match": true },
+      "role_email": "acme@btinternet.com",
+      "expect": { "route": "sme_letter_or_held", "calls": 0, "named_found": 0, "chosen_kind": null }
+    },
+    {
+      "id": "sole-trader-no-search",
+      "company_type": "sole-trader",
+      "domain": "daves-drains.co.uk",
+      "officers": [["DAVE, Dave", "director"]],
+      "hit": { "email": "dave@daves-drains.co.uk", "domain_match": true },
+      "expect": { "route": "sme_letter_or_held", "calls": 0, "named_found": 0, "chosen_kind": null }
+    },
+    {
+      "id": "unallocated-refused",
+      "company_type": "ltd",
+      "domain": "outside.co.uk",
+      "officers": [["SMITH, Jane", "director"]],
+      "hit": { "email": "jane@outside.co.uk", "domain_match": true },
+      "unallocated": true,
+      "expect": { "failure": "not_allocated", "calls": 0 }
+    }
+  ]
+}

@@ -1,0 +1,182 @@
+{
+  "_note": "The Market Map's pilot and limits (PLAN-outbound.md §3.2, §3.5; Archie 2026-12-05: Greater Manchester + Tampa Bay). MapsData takes cities, not boroughs or counties: each region lists the town names it is queried by, and every row is re-placed by its postcode (UK, ONS) or ZIP (US, ZCTA -> county) into its real region; rows that land elsewhere count for their own cell. budget_gbp is the whole mapping budget; a cell whose max_cost_gbp would take spend past it is refused before any call. The conversion rates behind expected margin are ASSUMED (rule 23) until outcomes exist.",
+  "version": 1,
+  "budget_gbp": 49.5,
+  "per_cell_max_cost_gbp": 1.5,
+  "remap_days": 30,
+  "max_emails_per_company": 1,
+  "limit_basis": "rows",
+  "include_variants": false,
+  "total_limit_max": 900,
+  "phase8": {
+    "_note": "Archie's Phase 8 preflight approval (2026-12-07): the 33 standing cells in origins.json, budget £49.50 (33 x £1.50, so even every cell at its cap stays under £50). Until Phase 8's end is recorded, map_cells runs only when every check passes and maps only the standing list; a UK cell waits until facts holds Companies House companies in its borough ('waiting for CH data'); US cells may run first. Mapping's daily cap is S2 (£25) for Phase 8 only, after Archie's recorded decision, back to S0 (£5) when Phase 8 ends (or after backstop_days). The £20 global daily cap is unchanged. During Phase 8 mapping the own kill switches of all six other spending playbooks (stopped_playbooks) must be ON, every one required (Archie, 2026-12-08): only market_map may run.",
+    "only_standing": true,
+    "standing_cells": 33,
+    "budget_gbp": 49.5,
+    "required_keys": ["TREG_API_TOKEN"],
+    "required_sources": ["treg_local_business"],
+    "pinned_tools": [
+      "maps_scrape_validate",
+      "maps_scrape_start",
+      "maps_scrape_status",
+      "maps_scrape_results"
+    ],
+    "stopped_playbooks": [
+      "sme_outreach",
+      "lead_letter",
+      "claim_site",
+      "lead_enrich",
+      "icp_research",
+      "list_build"
+    ],
+    "tier": {
+      "playbook": "market_map",
+      "tier": "S2",
+      "reverts_to": "S0",
+      "backstop_days": 30
+    }
+  },
+  "poll": {
+    "interval_ms": 20000,
+    "max_polls": 90
+  },
+  "regions": [
+    {
+      "market": "UK",
+      "region_code": "E08000001",
+      "region_name": "Bolton",
+      "country": "uk",
+      "state": "England",
+      "cities": ["Bolton"]
+    },
+    {
+      "market": "UK",
+      "region_code": "E08000002",
+      "region_name": "Bury",
+      "country": "uk",
+      "state": "England",
+      "cities": ["Bury"]
+    },
+    {
+      "market": "UK",
+      "region_code": "E08000003",
+      "region_name": "Manchester",
+      "country": "uk",
+      "state": "England",
+      "cities": ["Manchester"]
+    },
+    {
+      "market": "UK",
+      "region_code": "E08000004",
+      "region_name": "Oldham",
+      "country": "uk",
+      "state": "England",
+      "cities": ["Oldham"]
+    },
+    {
+      "market": "UK",
+      "region_code": "E08000005",
+      "region_name": "Rochdale",
+      "country": "uk",
+      "state": "England",
+      "cities": ["Rochdale"]
+    },
+    {
+      "market": "UK",
+      "region_code": "E08000006",
+      "region_name": "Salford",
+      "country": "uk",
+      "state": "England",
+      "cities": ["Salford"]
+    },
+    {
+      "market": "UK",
+      "region_code": "E08000007",
+      "region_name": "Stockport",
+      "country": "uk",
+      "state": "England",
+      "cities": ["Stockport"]
+    },
+    {
+      "market": "UK",
+      "region_code": "E08000008",
+      "region_name": "Tameside",
+      "country": "uk",
+      "state": "England",
+      "cities": ["Ashton-under-Lyne", "Hyde"]
+    },
+    {
+      "market": "UK",
+      "region_code": "E08000009",
+      "region_name": "Trafford",
+      "country": "uk",
+      "state": "England",
+      "cities": ["Sale", "Altrincham", "Stretford"]
+    },
+    {
+      "market": "UK",
+      "region_code": "E08000010",
+      "region_name": "Wigan",
+      "country": "uk",
+      "state": "England",
+      "cities": ["Wigan", "Leigh"]
+    },
+    {
+      "market": "US",
+      "region_code": "12057",
+      "region_name": "Hillsborough County, FL",
+      "country": "us",
+      "state": "FL",
+      "cities": ["Tampa", "Brandon", "Riverview", "Plant City"]
+    },
+    {
+      "market": "US",
+      "region_code": "12103",
+      "region_name": "Pinellas County, FL",
+      "country": "us",
+      "state": "FL",
+      "cities": ["St. Petersburg", "Clearwater", "Largo", "Pinellas Park"]
+    }
+  ],
+  "free_mail_domains": [
+    "gmail.com",
+    "googlemail.com",
+    "hotmail.com",
+    "hotmail.co.uk",
+    "outlook.com",
+    "live.com",
+    "live.co.uk",
+    "msn.com",
+    "yahoo.com",
+    "yahoo.co.uk",
+    "ymail.com",
+    "aol.com",
+    "icloud.com",
+    "me.com",
+    "mac.com",
+    "btinternet.com",
+    "sky.com",
+    "virginmedia.com",
+    "talktalk.net",
+    "protonmail.com",
+    "proton.me",
+    "gmx.com",
+    "mail.com",
+    "zoho.com",
+    "comcast.net",
+    "att.net",
+    "verizon.net",
+    "bellsouth.net"
+  ],
+  "signals": {
+    "low_rating_below": 4.0,
+    "few_reviews_below": 10,
+    "rating_change_at_least": 0.3
+  },
+  "expected_margin": {
+    "assumed": true,
+    "reply_rate": 0.03,
+    "close_rate_of_replies": 0.15,
+    "_note": "Placeholders until Phase 3 measures them. Expected margin of a cell for an offer = businesses that fit x reply_rate x close_rate x (price - cost_to_serve)."
+  }
+}

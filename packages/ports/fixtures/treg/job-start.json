@@ -1,0 +1,13 @@
+{
+  "_note": "Shaped from the provider's documented examples (read 2026-12-05), NOT recorded from a live call: no live call is made before Phase 8. Values are made up. mapsdata.ai/api: 202 Accepted with a queued job.",
+  "status": 202,
+  "headers": {
+    "X-Treg-Cost-Micro": "1710000",
+    "X-Treg-Call-Id": "call_fixture_start_1"
+  },
+  "body": {
+    "id": "8f2c0000-0000-4000-8000-000000000001",
+    "status": "queued",
+    "progress": 0
+  }
+}

@@ -1,7 +1,7 @@
 ---
 type: build-report
 date: 2026-12-02
-status: approved 2026-12-02 with additions (estimates, throwaway remote D1 rehearsal, first-load only); not built yet
+status: approved 2026-12-02 with additions; built (gate docs/gates/first-load.md, fixtures 11/11); remote rehearsal and production load are Archie's (docs/runbooks/first-load.md)
 ---
 
 # First load of the Companies House import into production (`pnpm prod:first-load`)
@@ -58,7 +58,7 @@ step. "Writes" counts index writes: Cloudflare bills each index update as one ex
 |---|---:|---:|---:|
 | Rows written incl. index writes | ≈ 5.3 M | ≈ 8.8 M | ≈ 11.5 M |
 | Database size | ≈ 0.6 GB | ≈ 1.0 GB | ≈ 1.3 GB |
-| SQL to load (text ≈ 1.3× the database) | ≈ 0.8 GB | ≈ 1.3 GB | ≈ 1.7 GB |
+| SQL to load (measured: ≈ 0.8× the database) | ≈ 0.5 GB | ≈ 0.8 GB | ≈ 1.0 GB |
 
 **Fit against our plan:** Workers Paid (`packages/config/src/infra-prices.json`). Cloudflare's docs,
 checked 2026-12-02:
@@ -88,8 +88,14 @@ and estimated cost from `infra-prices.json`. It then asks for a typed confirmati
    - the local gate passed;
    - production's migrations match this checkout;
    - every production table it fills is **empty** (first load only: entities, businesses, universe,
-     claims and observations, facts and fact history, ingest progress, rejections);
-   - **the queue is paused** (engine sheet → Pause queue), so no scheduled job reads half-loaded data.
+     claims and observations, facts and fact history, ingest progress, rejections). The one exception
+     is `runs`: it's append-only with unique ids, and the live Worker may have written rows before the
+     load, so counts are checked against the baseline taken when the load starts;
+   - **the queue is paused** (engine sheet → Pause queue), so no scheduled job reads half-loaded data;
+   - **`CH_API_KEY` and `CH_STREAM_KEY` are unset in production** (Archie, 2026-12-04). The pause
+     doesn't stop the polling fallback, the change feed or re-fetches, and those write company data.
+     Checked from the Worker's secret names (never values) at the start and again before every
+     chunk; a key appearing mid-load stops it before the next chunk, resumably.
 
    It also lists any core or telemetry rows the import touched, and stops if there are any (none
    expected).
@@ -109,7 +115,9 @@ and estimated cost from `infra-prices.json`. It then asks for a typed confirmati
   write production).
 - **Me:** step 6 from here, read-only, then I stop.
 
-## The gate (`pnpm gate:v4 --phase 3a`, built and run before production)
+## The gate (`pnpm gate:first-load`, built and run before production)
+
+Named outside `gate:v4`: v4 phases belong to the integrations session (Archie, 2026-12-02).
 
 1. **On fixtures:**
    - export → load → count round trip into a local D1 (Miniflare);

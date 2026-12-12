@@ -1,14 +1,20 @@
 import {
   type InfraConfig,
+  loadDecisionsConfig,
   loadGraphPolicy,
   loadInfraConfig,
+  loadMarketPacksConfig,
   loadModelsConfig,
   loadProductsConfig,
+  loadSendRulesConfig,
   loadUniverseConfig,
   type ModelsConfig,
+  rawOpportunity1,
+  rawOpportunity1Signal,
 } from "@ae/config";
 import type { CompiledGraph } from "@ae/contracts";
 import { compile, exportNodeLibrary } from "@ae/graph";
+import { checkAllocation } from "@ae/guardrails";
 import {
   assessCandidates,
   type BudgetPort,
@@ -18,9 +24,11 @@ import {
   type Channel,
   createPrintBatch,
   createTask,
+  draftOfferReply,
   drawHoldout,
   estimatePaid,
   evGate,
+  externalActionsAllowed,
   fakeIdeaAnswerer,
   fakeLetterWriter,
   fakeOutreachWriter,
@@ -37,6 +45,7 @@ import {
   LocalWorkflowEngine,
   localWorkflowPort,
   meteredModel,
+  openContractCard,
   outreachRoutes,
   type PlaybookImpl,
   PlaybookRunner,
@@ -47,6 +56,7 @@ import {
   recordBreach,
   recordContactBlocked,
   registerClaimTools,
+  registerIntegrationTools,
   registerLetterTools,
   registerMailboxTools,
   registerOutreachTools,
@@ -54,27 +64,53 @@ import {
   runGraphNodeJob,
   SME_LETTER,
   SME_OUTREACH,
+  type SuppressFn,
   sendGraphDecision,
   settleGraphRuns,
+  signatureFor,
   storageMailbox,
   suggestPromotions,
   ToolRegistry,
   type WorkflowDef,
   type WorkflowPort,
 } from "@ae/infra";
-import { fakeExplainer, moduleStatus } from "@ae/opportunity";
+import {
+  handleReplyNode,
+  makeSuppressor,
+  NODE_FAKE_HANDLERS,
+  noteCandidateIcp,
+  noticePageStatus,
+  opportunityHost,
+  providerRepliesSince,
+  touchStartFor,
+} from "@ae/nodes";
+import {
+  compileOpportunity,
+  fakeExplainer,
+  moduleStatus,
+  STAGES,
+  type StageName,
+  salesLinkage,
+} from "@ae/opportunity";
 import {
   type AlertChannel,
+  type BatchModelPort,
   type EmailSender,
   FakeAlertChannel,
+  FakeBatchModel,
   FakeEmailSender,
   FakeInbox,
+  FakeMcpToolClient,
   FakeModel,
+  FakeRestToolClient,
   FakeWebFetcher,
   type Inbox,
   InMemoryQueue,
+  type McpToolClient,
   type ModelClient,
+  type ModelRequest,
   type QueueBus,
+  type RestToolClient,
   type WebFetcher,
 } from "@ae/ports";
 import {
@@ -93,7 +129,12 @@ import {
   type StoredTask,
   sqlRunStore,
 } from "@ae/storage";
-import { defaultContext, fakeWebsiteExtractor, type VerificationContext } from "@ae/verification";
+import {
+  defaultContext,
+  fakeWebsiteExtractor,
+  SourceRegistry,
+  type VerificationContext,
+} from "@ae/verification";
 import { fakePlanner } from "./fake-planner.ts";
 
 export const PLAYBOOK_IMPLS = new Map<string, PlaybookImpl>([
@@ -116,6 +157,8 @@ export function fakeModel(): FakeModel {
     claim_site_draft: fakeSiteWriter,
     idea_answer: fakeIdeaAnswerer,
     graph_plan: fakePlanner,
+    // v4: reply handling's classifier (handle_reply@1), the same fake the node evals use.
+    handle_reply: NODE_FAKE_HANDLERS.handle_reply as (r: ModelRequest) => string,
   });
 }
 
@@ -154,10 +197,37 @@ export interface ServiceDeps {
   /** v3 rule 20: where tool keys come from (Secrets Store on Cloudflare). Absent = no keys (fakes). */
   keys?: KeyRing;
   /**
+   * Integrations I1: the MCP transport behind the integration tools (`integrations.json`). The real
+   * adapter on Cloudflare; a fake (no network) everywhere else. Calls still go through the registry.
+   */
+  mcp?: McpToolClient;
+  /**
+   * Outbound Phase 8 step 0: the REST transport behind treg and NeverBounce (a RoutingRestClient over the
+   * real clients on Cloudflare). Absent: those tools can't run live. Calls still go through the registry
+   * (allocation gate, caps, kill switches, effect records).
+   */
+  rest?: RestToolClient;
+  /**
+   * v4 Phase 3: the Batch API (non-urgent model work). The real adapter on Cloudflare when the model is
+   * live; otherwise a fake over this service's model, so batched work runs end to end locally.
+   */
+  batch?: BatchModelPort;
+  /**
+   * v4 Phase 4 (Archie, 2026-12-02): the one suppression function. Reply handling suppresses through it,
+   * so a lead queued at Smartlead is pulled at once. Default: our list only (no provider client).
+   */
+  suppress?: SuppressFn;
+  /**
    * Task graph runtime (graph plan G2), behind GRAPH_ENGINE_ENABLED. Off: every task runs on the old
    * runner exactly as before. On: the listed playbooks run as graphs on the `graph_run` workflow.
    */
   graphEngine?: { enabled: boolean; playbooks?: string[] };
+  /**
+   * v4 Phase 4b, behind OPPORTUNITY_GRAPH_ENABLED (and GRAPH_ENGINE_ENABLED): email outreach for an
+   * approved lead runs as a touch of the signed opportunity config (`raw`, default opportunity #1)
+   * through its compiled graph, instead of the hand-built `sme_outreach` playbook.
+   */
+  opportunityGraph?: { enabled: boolean; raw?: Record<string, unknown> };
   /** Where graph_node jobs go (the queue on Cloudflare); locally they're drained in-process. */
   graphDispatch?: (job: GraphNodeJob) => Promise<void>;
   /** Starting workflows and sending them events (Cloudflare Workflows); defaults to the local engine. */
@@ -189,6 +259,9 @@ export function assertSandboxPorts(d: ServiceDeps): void {
   live("alert channel", d.alerts === undefined || d.alerts instanceof FakeAlertChannel);
   live("web fetcher", d.fetcher === undefined || d.fetcher instanceof FakeWebFetcher);
   live("budget port", d.budget === undefined);
+  live("MCP client", d.mcp === undefined || d.mcp instanceof FakeMcpToolClient);
+  live("REST client", d.rest === undefined || d.rest instanceof FakeRestToolClient);
+  live("batch model", d.batch === undefined || d.batch instanceof FakeBatchModel);
 }
 
 interface OpenCohort {
@@ -210,7 +283,12 @@ export class AgentService {
   readonly playbooks: Map<string, LoadedPlaybook>;
   readonly tools: ToolRegistry;
   readonly model: ModelClient;
+  /** Non-urgent model work (v4 Phase 3): submitted and collected by the `model_batches` job. */
+  readonly batch: BatchModelPort;
+  readonly suppress: SuppressFn;
   readonly email: EmailSender;
+  /** D11: the Article 14 notice page's live status (named-person switch; fail closed). */
+  readonly noticeStatus: () => Promise<number | null>;
   readonly alerts: AlertChannel;
   readonly inbox: Inbox;
   readonly ctx: VerificationContext;
@@ -219,6 +297,12 @@ export class AgentService {
   readonly workflows: LocalWorkflowEngine;
   readonly workflowPort: WorkflowPort;
   readonly graphEngine: { enabled: boolean; playbooks: string[] };
+  readonly opportunityGraph: {
+    enabled: boolean;
+    raw: Record<string, unknown>;
+    /** True when the caller chose the config; otherwise the running version of opportunity #1 is used. */
+    fixed: boolean;
+  };
   readonly graphDeps: GraphRuntimeDeps;
   readonly sandbox: boolean;
   /** graph_node jobs waiting to run locally (on Cloudflare they go to the queue). */
@@ -241,12 +325,29 @@ export class AgentService {
       mode: this.sandbox ? "sandbox" : "live",
       ...(d.now ? { now: d.now } : {}),
     });
-    this.tools = new ToolRegistry(d.storage, this.infra);
+    this.batch = d.batch ?? new FakeBatchModel(d.model ?? fakeModel());
+    // The registry's per-minute limits run on the service's clock (a test or gate clock included).
+    this.tools = new ToolRegistry(
+      d.storage,
+      this.infra,
+      d.now ? () => (d.now as () => Date)().getTime() : undefined,
+    );
     this.tools.keys = d.keys ?? null;
     this.tools.sandbox = this.sandbox;
+    // One hard budget for the runner and for variable-cost tools (integrations I1).
+    const budget = d.budget ?? new LocalBudgetPort();
+    this.tools.budget = budget;
     const ctx = d.ctx ?? defaultContext();
     this.ctx = ctx;
     this.synthetic = d.synthetic === true || this.sandbox;
+    this.suppress =
+      d.suppress ??
+      makeSuppressor({
+        storage: d.storage,
+        api: () => null,
+        dryRun: async () => !(await externalActionsAllowed(d.storage, this.infra, "sme_outreach")),
+        synthetic: this.synthetic,
+      });
     this.email = d.email ?? new FakeEmailSender();
     this.alerts = d.alerts ?? new FakeAlertChannel();
     this.inbox = d.inbox ?? new FakeInbox();
@@ -255,9 +356,28 @@ export class AgentService {
       ctx,
       fetcher: d.fetcher ?? new FakeWebFetcher(new Map()),
     });
-    registerOutreachTools(this.tools, { storage: d.storage, cfg: this.infra, email: this.email });
+    const fetcher = d.fetcher ?? new FakeWebFetcher(new Map());
+    // D11: send_email reads the Article 14 notice page's live status itself (fail closed).
+    this.noticeStatus = () =>
+      noticePageStatus(fetcher, loadSendRulesConfig().named_person.notice_url);
+    registerOutreachTools(this.tools, {
+      storage: d.storage,
+      cfg: this.infra,
+      email: this.email,
+      noticeStatus: this.noticeStatus,
+    });
     registerLetterTools(this.tools, { storage: d.storage, cfg: this.infra });
     registerMailboxTools(this.tools, { mailbox: storageMailbox(d.storage) });
+    // Integrations (I1): every outside tool in integrations.json, through this same registry.
+    registerIntegrationTools(this.tools, {
+      storage: d.storage,
+      mcp: d.mcp ?? new FakeMcpToolClient(),
+      // Phase 8 step 0: the real treg and NeverBounce clients on Cloudflare; none locally.
+      ...(d.rest ? { rest: d.rest } : {}),
+      sources: new SourceRegistry({ storage: d.storage, fetchers: {}, synthetic: this.synthetic }),
+      synthetic: this.synthetic,
+      ...(d.now ? { now: () => (d.now as () => Date)().getTime() } : {}),
+    });
     registerClaimTools(this.tools, {
       storage: d.storage,
       cfg: this.infra,
@@ -282,7 +402,7 @@ export class AgentService {
       model: this.model,
       tools: this.tools,
       playbooks: d.playbooks,
-      budget: d.budget ?? new LocalBudgetPort(),
+      budget,
       impls: d.impls ?? PLAYBOOK_IMPLS,
       costMode: this.sandbox ? "sandbox" : "live",
       ...(d.now ? { now: d.now } : {}),
@@ -291,7 +411,21 @@ export class AgentService {
       enabled: d.graphEngine?.enabled === true,
       playbooks: d.graphEngine?.playbooks ?? ["sme_outreach"],
     };
+    this.opportunityGraph = {
+      enabled: d.opportunityGraph?.enabled === true && this.graphEngine.enabled,
+      raw: d.opportunityGraph?.raw ?? rawOpportunity1(),
+      fixed: !!d.opportunityGraph?.raw,
+    };
     this.graphDeps = {
+      opportunity: opportunityHost({
+        storage: d.storage,
+        cfg: this.infra,
+        ctx,
+        now: d.now ?? (() => new Date()),
+        synthetic: this.synthetic,
+        tools: this.tools,
+        batch: this.batch,
+      }),
       storage: d.storage,
       cfg: this.infra,
       policy: loadGraphPolicy(),
@@ -397,7 +531,7 @@ export class AgentService {
         version: c.spec.version,
         parent_version: null,
         task_id: c.spec.taskId,
-        opportunity_id: null,
+        opportunity_id: (c.spec as { opportunityId?: string }).opportunityId ?? null,
         hypothesis_id: null,
         spec: c.spec,
         content_hash: null,
@@ -448,6 +582,124 @@ export class AgentService {
     );
     await this.processGraphJobs();
     return (await this.storage.tasks.get(task.task_id)) as StoredTask;
+  }
+
+  /**
+   * v4 Phase 4b: one company's touch of the signed opportunity, run through its compiled graph on the
+   * `graph_run` workflow. Refused (nothing started, with why) unless the config is signed at its current
+   * hash, the opportunity is running, its current stage compiles (prices and linked sales from
+   * `distribute` on), and the company has a verified role address. Idempotent per company.
+   */
+  /**
+   * Outbound Phase 5: offers opportunity #1's signal version (v2) for signing, once. Its card is the one
+   * contract path (rule 18); the safe default is "not now". Returns the card's status, or why there's none.
+   */
+  async proposeSignalVersion(): Promise<string> {
+    const raw = rawOpportunity1Signal();
+    const c = raw as { opportunity_id: string; version: number };
+    const row = await this.storage.portfolio.opportunities.get(c.opportunity_id, c.version);
+    if (row && row.status !== "proposed") return `v${c.version} is ${row.status}`;
+    const r = await compileOpportunity(raw, {
+      library: await this.nodeLibrary(),
+      policy: this.graphDeps.policy,
+      infra: this.infra,
+      packs: loadMarketPacksConfig(),
+      purpose: "dry_run",
+    });
+    if (!r.ok) return `v${c.version} doesn't compile: ${r.errors.map((e) => e.rule).join(", ")}`;
+    const card = await openContractCard(this.storage, loadDecisionsConfig(), r, {
+      synthetic: this.synthetic,
+    });
+    return `card ${card.id} (${card.status})`;
+  }
+
+  /**
+   * Opportunity #1's config to run (outbound Phase 5): its signal version (v2) once Archie has signed it
+   * and it runs; until then version 1, as signed. A caller-chosen config is always used as given.
+   */
+  async opportunityRaw(): Promise<Record<string, unknown>> {
+    if (this.opportunityGraph.fixed) return this.opportunityGraph.raw;
+    const v2 = rawOpportunity1Signal() as { opportunity_id: string; version: number };
+    const row = await this.storage.portfolio.opportunities.get(v2.opportunity_id, v2.version);
+    return row?.status === "running" ? (v2 as Record<string, unknown>) : this.opportunityGraph.raw;
+  }
+
+  async startOpportunityTouch(
+    entityId: string,
+    o: { holdout: boolean; cohort?: { id: string; arm: "ranked" | "holdout" } },
+  ): Promise<{ task: StoredTask | null; created: boolean; refused?: string }> {
+    const refuse = (why: string) => ({ task: null, created: false, refused: why });
+    const library = await this.nodeLibrary();
+    const common = {
+      library,
+      policy: this.graphDeps.policy,
+      infra: this.infra,
+      packs: loadMarketPacksConfig(),
+    };
+    const raw = await this.opportunityRaw();
+    const pre = await compileOpportunity(raw, {
+      ...common,
+      purpose: "dry_run",
+    });
+    if (!pre.config) return refuse(`config invalid: ${pre.errors.map((e) => e.rule).join(", ")}`);
+    const c = pre.config;
+    const row = await this.storage.portfolio.opportunities.get(c.opportunity_id, c.version);
+    if (row?.status !== "running")
+      return refuse(`${c.opportunity_id}@${c.version} isn't running (${row?.status ?? "missing"})`);
+    if (!(STAGES as readonly string[]).includes(row.stage ?? ""))
+      return refuse(`${c.opportunity_id} is at ${row.stage}, which doesn't send`);
+    const r = await compileOpportunity(raw, {
+      ...common,
+      purpose: "live",
+      signature: await signatureFor(this.storage, c.opportunity_id, c.version),
+      stage: row.stage as StageName,
+      sales: await salesLinkage(this.storage, c.opportunity_id, c.version),
+    });
+    if (!r.ok || !r.compiled)
+      return refuse(r.errors.map((e) => `${e.rule}: ${e.message}`).join("; "));
+    // The hard gate (PLAN-outbound.md §7), before a touch or a run exists: only a company Archie
+    // approved into this campaign. The graph's allocation_gate node and send@1 check it again.
+    const gate = await checkAllocation(this.storage, {
+      business_id: entityId,
+      opportunity_id: c.opportunity_id,
+      action: "write",
+    });
+    if (!gate.allowed) return refuse(`not in an approved campaign: ${gate.reason}`);
+    const ts = await touchStartFor(
+      {
+        storage: this.storage,
+        ctx: this.ctx,
+        cfg: this.infra,
+        now: () => new Date(),
+        noticeStatus: this.noticeStatus,
+      },
+      c,
+      entityId,
+      { holdout: o.holdout },
+    );
+    if ("refused" in ts) return refuse(ts.refused);
+    const pb = this.playbooks.get("sme_outreach") as LoadedPlaybook;
+    const t = await createTask(this.storage, this.infra, this.playbooks, this.queue, {
+      idempotency_key: `touch:${ts.touch_id}`,
+      playbook: "sme_outreach",
+      revenue_path: pb.spec.revenue_path,
+      source_ref: `opportunity:${c.opportunity_id}@${c.version}:touch:${ts.touch_id}:entity:${entityId}`,
+      lane: c.lane,
+      state: {
+        opportunity_inputs: ts.inputs,
+        opportunity_touch: {
+          opportunity_id: c.opportunity_id,
+          version: c.version,
+          config_hash: r.config_hash,
+          touch_id: ts.touch_id,
+          entity_id: entityId,
+        },
+        ...(o.cohort ? { cohort: o.cohort } : {}),
+      },
+      synthetic: this.synthetic,
+    });
+    if (!t.created) return { task: t.task, created: false };
+    return { task: await this.startCompiledRun(t.task, r.compiled), created: true };
   }
 
   /** Runs queued graph_node jobs locally until none are left (each one wakes its run). */
@@ -542,15 +794,32 @@ export class AgentService {
           await skip(ev.reason as string, channel, ev.p_paid, ev.ev_gbp);
           continue;
         }
-        const r = await createTask(this.storage, this.infra, this.playbooks, this.queue, {
-          idempotency_key: `opportunity:${o.opportunity_id}`,
-          playbook,
-          revenue_path: pb.spec.revenue_path,
-          source_ref: `opportunity:${o.opportunity_id}:entity:${o.entity_id}`,
-          lane: o.lane,
-          state: { cohort: { id: cohort.id, arm: "ranked" } },
-          synthetic: this.synthetic,
-        });
+        // v4 Phase 4b: email goes through the signed opportunity's compiled graph when it's switched on.
+        const viaGraph = this.opportunityGraph.enabled && channel === "email";
+        const r = viaGraph
+          ? await this.startOpportunityTouch(o.entity_id, {
+              holdout: false,
+              cohort: { id: cohort.id, arm: "ranked" },
+            })
+          : await createTask(this.storage, this.infra, this.playbooks, this.queue, {
+              idempotency_key: `opportunity:${o.opportunity_id}`,
+              playbook,
+              revenue_path: pb.spec.revenue_path,
+              source_ref: `opportunity:${o.opportunity_id}:entity:${o.entity_id}`,
+              lane: o.lane,
+              state: { cohort: { id: cohort.id, arm: "ranked" } },
+              synthetic: this.synthetic,
+            });
+        if (!r.task) {
+          // Refused before anything started (unsigned, not running, no role address): the lead waits
+          // as a recorded skip, and Archie sees why.
+          const why = (r as { refused?: string }).refused ?? "refused";
+          await this.storage.alerts.raise("opportunity_touch_refused", `${o.entity_id}: ${why}`, {
+            entity_id: o.entity_id,
+          });
+          await skip(why, channel, ev.p_paid, ev.ev_gbp);
+          continue;
+        }
         await this.storage.cohorts.addMember({
           cohort_id: cohort.id,
           entity_id: o.entity_id,
@@ -622,15 +891,23 @@ export class AgentService {
       if (!pb) continue;
       const est = await estimatePaid(this.storage, this.infra, playbook);
       const ev = evGate(this.infra, p.channel as Channel, est);
-      const r = await createTask(this.storage, this.infra, this.playbooks, this.queue, {
-        idempotency_key: `holdout:${c.id}:${p.entity_id}`,
-        playbook,
-        revenue_path: pb.spec.revenue_path,
-        source_ref: `cohort:${c.id}:entity:${p.entity_id}`,
-        lane: "open",
-        state: { cohort: { id: c.id, arm: "holdout" } },
-        synthetic: this.synthetic,
-      });
+      // Holdout sends take the same route as the ranked ones (D4: they look identical in review).
+      const r =
+        this.opportunityGraph.enabled && p.channel === "email"
+          ? await this.startOpportunityTouch(p.entity_id, {
+              holdout: true,
+              cohort: { id: c.id, arm: "holdout" },
+            })
+          : await createTask(this.storage, this.infra, this.playbooks, this.queue, {
+              idempotency_key: `holdout:${c.id}:${p.entity_id}`,
+              playbook,
+              revenue_path: pb.spec.revenue_path,
+              source_ref: `cohort:${c.id}:entity:${p.entity_id}`,
+              lane: "open",
+              state: { cohort: { id: c.id, arm: "holdout" } },
+              synthetic: this.synthetic,
+            });
+      if (!r.task) continue;
       await this.storage.cohorts.addMember({
         cohort_id: c.id,
         entity_id: p.entity_id,
@@ -659,6 +936,56 @@ export class AgentService {
     );
   }
 
+  /**
+   * Reply handling for a reply to an opportunity's email: handle_reply@1 classifies it (rules first, then
+   * the model on the words as untrusted data). Interested (`positive`) → the reply with a checkout link on
+   * the Email draft card. True when that card exists; false hands it to the ordinary reply path.
+   */
+  async answerInterested(
+    m: {
+      message_id: string;
+      touch_id: string;
+      from: string;
+      subject: string;
+      body: string;
+      received_at: string;
+    },
+    synthetic: boolean,
+  ): Promise<boolean> {
+    const r = await handleReplyNode(
+      { message: { ...m } },
+      {
+        storage: this.storage,
+        ctx: this.ctx,
+        now: () => new Date(),
+        synthetic,
+        lane: "open",
+        run_id: `reply:${m.message_id}`,
+        model: this.model,
+      },
+    );
+    if (r.status !== "done" || r.output?.class !== "positive") return false;
+    // Outbound Phase 4 (icp ↔ local): a local business that replies positively but fits no ICP becomes
+    // a candidate ICP for the next research run. Rules only; no model call here.
+    const touch = await this.storage.touches.get(m.touch_id);
+    if (touch?.business_id)
+      await noteCandidateIcp(this.storage, {
+        business_id: touch.business_id,
+        reply_id: m.message_id,
+        at: m.received_at,
+        synthetic,
+      });
+    const d = await draftOfferReply(this.storage, {
+      message_id: m.message_id,
+      from: m.from,
+      subject: m.subject,
+      received_at: m.received_at,
+      touch_id: m.touch_id,
+      synthetic,
+    });
+    return "task" in d;
+  }
+
   /** Decisions recorded by the dashboard API (which can't run playbooks itself). */
   async applyPendingDecisions(): Promise<number> {
     const waiting = await this.storage.tasks.list({ status: "awaiting_approval", limit: 500 });
@@ -669,6 +996,7 @@ export class AgentService {
           pending_decision?: {
             decision: "approve" | "edit" | "reject";
             edited_text: string | null;
+            defaulted?: boolean;
           };
         }
       ).pending_decision;
@@ -676,17 +1004,28 @@ export class AgentService {
       const state = { ...(t.state as Record<string, unknown>) };
       delete state.pending_decision;
       await this.storage.tasks.update(t.task_id, { state });
-      await this.runner.decide(t.task_id, pd.decision, pd.edited_text);
+      // Through `decide`, so a graph-run task's answer reaches its waiting workflow (v4 Phase 4b fix:
+      // this used to call the old runner directly, which can't resume a graph run).
+      await this.decide(t.task_id, pd.decision, pd.edited_text, {
+        defaulted: pd.defaulted === true,
+      });
       n++;
     }
     return n;
   }
 
-  async decide(taskId: string, decision: "approve" | "edit" | "reject", editedText: string | null) {
+  async decide(
+    taskId: string,
+    decision: "approve" | "edit" | "reject",
+    editedText: string | null,
+    o: { defaulted?: boolean } = {},
+  ) {
     const task = await this.storage.tasks.get(taskId);
     if (task && (task.state as { graph_run?: unknown }).graph_run) {
       // A graph-run task: Archie's decision is the event its approval node is waiting for.
-      if (!(await sendGraphDecision(this.storage, this.workflowPort, task, decision, editedText)))
+      if (
+        !(await sendGraphDecision(this.storage, this.workflowPort, task, decision, editedText, o))
+      )
         throw new Error(`task ${taskId} isn't waiting for approval`);
       await this.processGraphJobs();
       return (await this.storage.tasks.get(taskId)) as StoredTask;
@@ -750,9 +1089,34 @@ export class AgentService {
     await this.storage.controls.set("watch:last_check", now.toISOString(), "runner");
     const lastInbox =
       (await this.storage.controls.get<string>("inbox:last_poll")) ?? "1970-01-01T00:00:00Z";
-    const inbox = await processInbox(this.storage, this.infra, this.inbox, lastInbox);
+    const inbox = await processInbox(
+      this.storage,
+      this.infra,
+      this.inbox,
+      lastInbox,
+      this.suppress,
+    );
     // Each reply to our outreach (not an opt-out) gets a drafted answer for Archie (post_reply, L0).
-    for (const r of inbox.to_answer)
+    // An interested reply to an opportunity's email gets the reply with a checkout link instead
+    // (Archie, 2026-12-04): same Email draft card, link made only on approval.
+    for (const r of inbox.to_answer) {
+      const touchId = r.task_id
+        ? (
+            (await this.storage.tasks.get(r.task_id))?.state as
+              | {
+                  opportunity_touch?: { touch_id?: string };
+                }
+              | undefined
+          )?.opportunity_touch?.touch_id
+        : undefined;
+      if (
+        touchId &&
+        (await this.answerInterested(
+          { ...r.message, message_id: r.message.id, touch_id: touchId },
+          r.synthetic,
+        ))
+      )
+        continue;
       if (this.playbooks.has("post_reply"))
         await createTask(this.storage, this.infra, this.playbooks, this.queue, {
           idempotency_key: `reply:${r.message.id}`,
@@ -763,7 +1127,17 @@ export class AgentService {
           state: { reply: r.message, thread_id: r.thread_id },
           synthetic: r.synthetic,
         });
+    }
     await this.storage.controls.set("inbox:last_poll", now.toISOString(), "runner");
+    // Smartlead replies (opportunity sends): the same interested-reply card.
+    const lastProvider =
+      (await this.storage.controls.get<string>("provider:last_reply_answer")) ??
+      "1970-01-01T00:00:00Z";
+    for (const r of await providerRepliesSince(this.storage, lastProvider)) {
+      const touch = await this.storage.touches.get(r.touch_id);
+      await this.answerInterested(r, touch?.synthetic ?? this.synthetic);
+    }
+    await this.storage.controls.set("provider:last_reply_answer", now.toISOString(), "runner");
     const followups = await this.processFollowups(now);
     const intake = await this.intakeApproved();
     const decisions = await this.applyPendingDecisions();
