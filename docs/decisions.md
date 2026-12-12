@@ -2320,3 +2320,32 @@ Plan: `brain/build-reports/os-country-aware-plan.md`. Gate: `docs/gates/os-m0b.m
   Every row is kept (tested). The down file maps `cancelled` to `failed`.
 - **Who:** Archie decided; Claude implemented.
 
+
+## 2026-12-12 — Go-live gaps: guards between the first load and mapping, Sources, Secrets Store (Archie)
+
+- **Load guards:**
+  - `pnpm prod:first-load load` refuses unless the global switch and `market_map`'s own switch are
+    both ON. It checks at the start and before every chunk, and fails closed if it can't read them.
+  - A missing global row means `kill_switch_default_on`; a missing `market_map` row means off.
+- **Load lock:**
+  - When the load starts, it writes `first_load:in_progress` into core `controls`. It deletes it only
+    after every count is verified.
+  - While the lock exists, the `map_cells` job, `runMarketMap` and `map_cell` refuse before doing
+    anything else, even with every switch off. Tested: zero calls and zero rows changed in any table.
+  - **Interpretation:** "cleared when it ends or is verified" was read as "cleared when it ends
+    verified". A load that stops part-way keeps the lock, because its data is half-loaded and a rerun
+    resumes it. The runbook gives the one command to clear it if a load is abandoned.
+- **Sources:**
+  - Migration facts 0010 seeds the `treg_local_business` row, NOT connected, matching sources.json and
+    its registry hash.
+  - Controls → Sources connects or disconnects a source, with the source id typed back. It is a
+    reviewed non-approval write (rule 18 list) and raises an alert.
+  - The preflight's "source connected" check reads that row.
+  - `sources` is configuration seeded by migration, so a first load never carries it (`NOT_LOADED`).
+    Otherwise the seeded row would make production "not empty".
+- **Secrets Store (cutover Stage 1b):** `wrangler.jsonc` binds `TREG_API_TOKEN`, `NEVERBOUNCE_API_KEY`
+  and `GEMINI_API_KEY`. `CF_ACCOUNT_ID` and `SECRETS_STORE_ID` are placeholders. `pnpm cf:deploy` runs
+  `pnpm check:secrets-store` first and refuses while any is still a placeholder, isn't 32-hex, or a
+  binding names another store.
+- **Runbook:** the "US first" order is dropped; the order is A → B → C → D.
+- **Who:** Archie decided; Claude implemented.

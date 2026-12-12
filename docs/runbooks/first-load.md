@@ -18,8 +18,12 @@ conditions, **plus** the pause:
    Worker (Controls → Keys shows "unset"). Your import's key lives only in `.dev.vars` on your laptop.
    The load checks this itself, at the start and again before every chunk, and stops if either
    appears.
-2. **The kill switch stays on** (engine pill shows sending stopped). It blocks paid x402 checks,
-   which would re-fetch a company.
+2. **The global kill switch and `market_map`'s own switch both stay ON** (engine pill shows sending
+   stopped; `market_map` shows "Stopped"). The global switch blocks paid x402 checks, which would
+   re-fetch a company; both together stop mapping. **The load checks both itself** (go-live, 2026-12-12),
+   at the start and before every chunk, and stops if either is off. It also writes a lock in the core
+   database when it starts, which makes mapping refuse even with the switches off, and clears it only once
+   the load is verified (`docs/runbooks/outbound-go-live.md` → C4).
 3. **Don't press these four dashboard buttons:** resolve a quarantined match, resolve a conflict,
    the golden set, and resume a paused source. Each writes to the companies database.
 4. **And pause the queue** (the load refuses to start without it).
@@ -155,6 +159,7 @@ Then send me `docs/gates/first-load-rehearsal.md` (or commit it), and wait for m
    ```
 
    It refuses, changing nothing, if:
+   - the global switch or `market_map`'s own switch is off;
    - production is behind this checkout's migrations;
    - `CH_API_KEY` or `CH_STREAM_KEY` is set in production (or it can't check);
    - the queue isn't paused;

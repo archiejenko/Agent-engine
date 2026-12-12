@@ -69,6 +69,7 @@ import { mountPlan } from "./plan-routes.ts";
 import { claimRateLimit, defaultClaimLimiter, hostGate, type RateLimiter } from "./public-host.ts";
 import { mountQueue } from "./queue-routes.ts";
 import { mountResearch } from "./research-routes.ts";
+import { mountSources } from "./sources-routes.ts";
 import { mountV3 } from "./v3-routes.ts";
 import { mountX402, type X402Deps } from "./x402-route.ts";
 
@@ -681,6 +682,7 @@ export function createApp(deps: AppDeps) {
   // Agent Engine OS M0: the live feed (server-sent events + polling fallback), behind Access, never cached.
   mountLive(app, { storage: deps.storage });
   mountMap(app, { storage: deps.storage, by: accessUser });
+  mountSources(app, { storage: deps.storage, by: accessUser });
   mountPlan(app, { storage: deps.storage });
   mountResearch(app, { storage: deps.storage });
   mountQueue(app, { storage: deps.storage });

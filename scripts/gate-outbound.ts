@@ -1078,6 +1078,92 @@ const GATES: Record<string, { files: string[]; checks: Check[]; notes: string[] 
       "At S0 (£5 a day) mapping fits 3 cells a day at £1.50 each; at S2 (£25) 16 a day. The job maps at most 5 cells a tick either way.",
     ],
   },
+  // Go-live gaps (Archie, 2026-12-12): overlap guardrails between the first load and mapping, the treg
+  // source row with a Connect control, and Secrets Store bindings the deploy checks. No spend: fakes,
+  // Miniflare D1, the browser at 390 px.
+  "go-live": {
+    files: [
+      "tests/first-load.test.ts",
+      "packages/nodes/src/__tests__/phase8-preflight.test.ts",
+      "apps/api/src/map-cells-job.test.ts",
+      "apps/api/src/sources-routes.test.ts",
+      "packages/storage/src/__tests__/placement.test.ts",
+      "apps/api/src/app.test.ts",
+      "tests/cockpit-static.test.ts",
+      "tests/sources-ui.test.ts",
+      "apps/api/src/secrets-store-check.test.ts",
+      "apps/api/src/wrangler-config.test.ts",
+      "tests/architecture.test.ts",
+    ],
+    checks: [
+      {
+        criterion:
+          "1. prod:first-load refuses, at the start and before every chunk, unless the global switch AND market_map's own switch are both ON (fails closed)",
+        tests: [
+          "fails: refuses with the global switch off, with market_map's switch off, or with both off",
+          "passes: both ON goes; a missing global row follows kill_switch_default_on (fails closed without it)",
+          "fails: fails closed when it can't read the switches",
+          "fails: either switch turned off mid-load stops it before the next chunk; resumes once ON again",
+          "refuses: queue running, target not empty, migrations behind; says go when all is right",
+        ],
+      },
+      {
+        criterion:
+          "1. A lock row is written in core when the load starts and cleared only once it is verified; while it exists the mapping job, runMarketMap and map_cell refuse with zero calls and zero writes, even with every switch off",
+        tests: [
+          "passes: the lock is written to core at the start and cleared after verification",
+          "passes: the lock key is the one prod:first-load writes",
+          "fails: with every switch off and the preflight passing, runMarketMap makes zero calls and zero writes",
+          "fails: map_cell itself refuses during a load (defence in depth): no call, no run, no write",
+          "fails: during a first load the scheduled job writes nothing at all, even with every switch off",
+          "passes: once the load is verified and the lock cleared, the same run maps again",
+        ],
+      },
+      {
+        criterion:
+          "2. Migration facts 0010 seeds the treg_local_business source row, NOT connected, exactly as sources.json (registry hash); up/down tested; a first load never carries the sources table",
+        tests: [
+          "facts 0010_treg_source_row.sql",
+          "passes: a fresh database has the row, NOT connected, in the paid_own_use lane",
+          "passes: a row a sync already wrote (even connected) is kept as it is; the down file removes it",
+          "passes: it is sources.json's entry exactly, with the registry's own config hash",
+          "passes: the sources table (configuration, seeded by migration) is never carried by a load",
+          "reports ok with the migration count",
+        ],
+      },
+      {
+        criterion:
+          "2. Controls → Sources: Connect/Disconnect with the source id typed back, a reviewed non-approval write on the rule 18 list; the Map preflight's 'source connected' check reads it; 390 px",
+        tests: [
+          "passes: lists the row as not connected; the preflight's source check fails closed",
+          "fails: a missing or wrong typed confirmation changes nothing",
+          "fails: an unknown or malformed source is refused",
+          "passes: connect with the id typed back; the preflight reads it; disconnect turns it off again",
+          "passes: connecting approves no spend: with everything else unset the preflight still fails",
+          "no dashboard file posts an approval anywhere else: there is no allow-list",
+          "passes: Connect needs the id typed back, then the source and the preflight check turn green",
+          "fails: Cancel sends nothing and leaves the source as it was",
+        ],
+      },
+      {
+        criterion:
+          "3. Secrets Store bindings for TREG_API_TOKEN, NEVERBOUNCE_API_KEY and GEMINI_API_KEY with CF_ACCOUNT_ID and SECRETS_STORE_ID as placeholders; pnpm cf:deploy refuses while any is a placeholder",
+        tests: [
+          "passes: binds exactly the three pilot keys, each under its own secret name",
+          "fails: as committed (placeholders), the deploy refuses and names each one",
+          "passes: with both IDs filled in everywhere, nothing is refused",
+          "fails: one binding left on the placeholder, a different store, a bad ID or a renamed secret",
+          "passes: pnpm cf:deploy runs the check before anything else (so the Deploy workflow does too)",
+          "pins an id on every D1 database, so the deploy never has to create one",
+        ],
+      },
+    ],
+    notes: [
+      "No spend, no live call, no deploy. One migration: facts 0010 (data only: one sources row, connected = 0; up/down tested; rehearse:prod run).",
+      "The lock lives in core `controls` (key first_load:in_progress). A load that stops part-way keeps it, so mapping stays off until a rerun finishes and verifies; the runbook says how to clear it by hand only if Archie abandons a load.",
+      "As committed, `pnpm cf:deploy` refuses: CF_ACCOUNT_ID and SECRETS_STORE_ID are placeholders for Archie to fill in (outbound-go-live.md A3).",
+    ],
+  },
 };
 
 const gate = GATES[values.phase as string];

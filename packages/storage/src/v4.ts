@@ -444,6 +444,21 @@ export function v4Storage(db: SqlDriver, bodies: Bodies) {
             [at, forWhat, j([...used].sort()), at, id],
           );
         },
+        /**
+         * Archie disconnects a source (Controls → Sources, go-live 2026-12-12): nothing new is fetched
+         * from it. Its history (connected_at, connected_for, used_by) is kept.
+         */
+        disconnect: async (id: string): Promise<void> => {
+          const s = await db.all<{ n: number }>(
+            "SELECT COUNT(*) AS n FROM sources WHERE source_id = ?",
+            [id],
+          );
+          if (!s[0]?.n) throw new Error(`source ${id} isn't registered`);
+          await db.run("UPDATE sources SET connected = 0, updated_at = ? WHERE source_id = ?", [
+            now(),
+            id,
+          ]);
+        },
         setHealth: async (id: string, health: SourceHealth, schemaHash?: string | null) => {
           await db.run(
             `UPDATE sources SET health = ?, schema_hash = COALESCE(?, schema_hash), updated_at = ? WHERE source_id = ?`,

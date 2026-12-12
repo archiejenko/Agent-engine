@@ -82,6 +82,11 @@ const NOT_APPROVALS = new Set([
   // approves no spend or send: market_map's temporary tier drops back to S0, and the Phase 8 preflight
   // stops applying (mapping is then held only by the kill switches, the source and the mapping budget).
   "/api/map/phase8/end",
+  // Controls → Sources (Archie, 2026-12-12: go-live): connects or disconnects a registered source, with
+  // the source's id typed back. It approves no spend or send: a paid source still needs its key, pinned
+  // tools, the kill switches and the Phase 8 preflight. Recorded as an alert.
+  "/api/sources/:x/connect",
+  "/api/sources/:x/disconnect",
 ]);
 describe("one decisions path (rule 18)", () => {
   const writes = sourceFiles(DASH).flatMap((f) =>

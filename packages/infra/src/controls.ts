@@ -18,7 +18,25 @@ export const K = {
   spendTierExpiry: (p: string) => `spend_tier_expiry:${p}`,
   /** Set when a build phase's end is recorded (e.g. outbound_8). */
   phaseEnded: (phase: string) => `phase_ended:${phase}`,
+  /**
+   * The first-load lock (go-live, Archie 2026-12-12): written by `pnpm prod:first-load load` when it
+   * starts, cleared once the load is verified. The same key as FIRST_LOAD_LOCK in
+   * @ae/storage/first-load (a test pins them equal; that module can't be imported in the Worker).
+   */
+  firstLoadLock: "first_load:in_progress",
 };
+
+/**
+ * Is a Companies House first load in progress? While it is, mapping refuses to run, whatever the
+ * switches say, so nothing writes into the companies database as it fills. Returns the refusal text.
+ */
+export async function firstLoadInProgress(storage: Storage): Promise<string | null> {
+  const lock = await storage.controls.get<{ load_id?: string; started_at?: string }>(
+    K.firstLoadLock,
+  );
+  if (lock == null) return null;
+  return `a Companies House first load is in progress (load ${lock.load_id ?? "?"}, started ${lock.started_at ?? "?"}): no mapping until it is verified`;
+}
 
 /** Has this phase's end been recorded? */
 export async function phaseEnded(storage: Storage, phase: string): Promise<boolean> {

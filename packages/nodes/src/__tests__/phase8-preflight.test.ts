@@ -31,7 +31,8 @@ import {
   ToolRegistry,
 } from "@ae/infra";
 import { FakeKeyStore, FakeMcpToolClient, FakeRestToolClient } from "@ae/ports";
-import type { Storage } from "@ae/storage";
+import { PLACEMENT, type Storage } from "@ae/storage";
+import { FIRST_LOAD_LOCK, lockSql, unlockSql } from "@ae/storage/first-load";
 import { openSqliteStorage } from "@ae/storage/sqlite";
 import { normaliseName, SourceRegistry } from "@ae/verification";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -649,5 +650,93 @@ describe("End Phase 8 also stops mapping (Archie, 2026-12-09)", () => {
     );
     expect(r.status === "failed" && r.detail).toMatch(/was cancelled/);
     expect(rest.calls).toEqual([]);
+  });
+});
+
+describe("A first load in progress stops all mapping (go-live, Archie 2026-12-12)", () => {
+  /** Every row of every placed table (core, facts, telemetry), so "no writes" means exactly that. */
+  const snapshot = async () => {
+    const d = (storage as unknown as { driver: { all: (q: string) => Promise<unknown[]> } }).driver;
+    const out: Record<string, string> = {};
+    for (const [t, store] of Object.entries(PLACEMENT)) {
+      if (store === "local") continue;
+      // A few placed tables live in a Durable Object, not in SQLite here; those are skipped.
+      const rows = await d.all(`SELECT * FROM ${t}`).catch(() => null);
+      if (rows) out[t] = JSON.stringify(rows);
+    }
+    expect(Object.keys(out)).toEqual(expect.arrayContaining(["businesses", "market_cell_runs"]));
+    return out;
+  };
+  /** The exact statement prod:first-load applies to production's core database when it starts. */
+  const lock = () =>
+    (storage as unknown as { driver: { run: (q: string) => Promise<unknown> } }).driver.run(
+      lockSql("load-test", NOW.toISOString()),
+    );
+  const deps = async (rest: FakeRestToolClient) => ({
+    storage,
+    tools: await registry(rest),
+    download: async () => CSV,
+    now: () => NOW,
+    sleep: async () => {},
+    mapping,
+    categories,
+  });
+
+  it("passes: the lock key is the one prod:first-load writes", () => {
+    expect(K.firstLoadLock).toBe(FIRST_LOAD_LOCK);
+  });
+
+  it("fails: with every switch off and the preflight passing, runMarketMap makes zero calls and zero writes", async () => {
+    await setupDone();
+    expect((await pre()).pass).toBe(true);
+    await lock();
+    const before = await snapshot();
+    const rest = fakeRest();
+    const r = await runMarketMap(await deps(rest), { maxCells: 5 });
+    expect(r.stopped).toMatch(/first load is in progress \(load load-test/);
+    expect(r.mapped).toEqual([]);
+    expect(rest.calls).toEqual([]);
+    expect(await snapshot()).toEqual(before);
+  });
+
+  it("fails: map_cell itself refuses during a load (defence in depth): no call, no run, no write", async () => {
+    await setupDone();
+    const rest = fakeRest();
+    const id = cellIdFor("US", "12057", "Plumber");
+    const task = await mapCellTask(storage, id, mapping, NOW, false);
+    await lock();
+    const before = await snapshot();
+    const r = await mapCellNode(
+      { cell_id: id },
+      {
+        storage,
+        now: () => NOW,
+        synthetic: false,
+        run_id: task.task_id,
+        tools: await registry(rest),
+        task,
+        download: async () => CSV,
+        sleep: async () => {},
+        mapping,
+        categories,
+      },
+    );
+    expect(r.status === "failed" && r.detail).toMatch(/first load is in progress/);
+    expect(rest.calls).toEqual([]);
+    expect(await snapshot()).toEqual(before);
+  });
+
+  it("passes: once the load is verified and the lock cleared, the same run maps again", async () => {
+    await setupDone();
+    await lock();
+    // The exact statement prod:first-load applies to production after verifying the load.
+    await (storage as unknown as { driver: { run: (q: string) => Promise<unknown> } }).driver.run(
+      unlockSql(),
+    );
+    expect(await storage.controls.get(K.firstLoadLock)).toBeNull();
+    const rest = fakeRest();
+    const r = await runMarketMap(await deps(rest), { maxCells: 1 });
+    expect(r.stopped).toBeNull();
+    expect(rest.calls.length).toBeGreaterThan(0);
   });
 });

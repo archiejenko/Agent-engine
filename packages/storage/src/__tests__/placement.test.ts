@@ -207,6 +207,8 @@ describe("data layer migrations run up, down and up again", () => {
     // Archie, 2026-12-09: End Phase 8 cancels in-flight mapping runs (status 'cancelled')
     ["core", "0047_outbound_run_cancelled.sql"],
     ["facts", "0009_outbound_us_contacts.sql"],
+    // go-live (Archie, 2026-12-12): the treg Maps source row, not connected (data only, no schema change)
+    ["facts", "0010_treg_source_row.sql"],
   ] as const)("%s %s", async (store, n) => {
     const all = loadMigrations(migrationsDirFor(store)).filter((m) => m.name <= n);
     const before = sqliteDriver(":memory:");
@@ -379,5 +381,48 @@ describe("migration 0047 (Archie, 2026-12-09: End Phase 8 cancels in-flight mapp
       loadDownMigrations(migrationsDownDirFor("core")).get(n) as string,
     );
     expect((await runs(db))[0]).toMatchObject({ status: "failed", rows: 40, cost_gbp: 0.3 });
+  });
+});
+
+describe("migration facts 0010 (go-live, Archie 2026-12-12: the treg Maps source row)", () => {
+  const all = () => loadMigrations(migrationsDirFor("facts"));
+  const row = (d: SqlDriver) =>
+    d.all<{ source_id: string; connected: number; connected_at: string | null; lane: string }>(
+      "SELECT source_id, connected, connected_at, lane FROM sources WHERE source_id = 'treg_local_business'",
+    );
+
+  it("passes: a fresh database has the row, NOT connected, in the paid_own_use lane", async () => {
+    const db = sqliteDriver(":memory:");
+    await migrate(db, all());
+    expect(await row(db)).toEqual([
+      {
+        source_id: "treg_local_business",
+        connected: 0,
+        connected_at: null,
+        lane: "paid_own_use",
+      },
+    ]);
+  });
+
+  it("passes: a row a sync already wrote (even connected) is kept as it is; the down file removes it", async () => {
+    const db = sqliteDriver(":memory:");
+    const ms = all();
+    await migrate(
+      db,
+      ms.filter((m) => m.name < "0010"),
+    );
+    await db.run(
+      `INSERT INTO sources (source_id, name, market, kind, tier, lane, retention, cost_model, freshness_target_h, connected, connected_at, config_hash, updated_at)
+       VALUES ('treg_local_business', 'x', 'UK', 'vendor', 4, 'paid_own_use', 'full', '{}', 720, 1, '2026-12-11', 'h', '2026-12-11')`,
+    );
+    await migrate(db, ms);
+    expect((await row(db))[0]).toMatchObject({ connected: 1, connected_at: "2026-12-11" });
+    const n = "0010_treg_source_row.sql";
+    await rollback(
+      db,
+      ms.find((m) => m.name === n) as never,
+      loadDownMigrations(migrationsDownDirFor("facts")).get(n) as string,
+    );
+    expect(await row(db)).toEqual([]);
   });
 });

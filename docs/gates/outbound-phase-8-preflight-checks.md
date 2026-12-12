@@ -1,6 +1,6 @@
 # Phase outbound-phase-8-preflight gate report
 
-Generated 2026-12-09T23:35:28.542Z on SYNTHETIC data with fake external systems.
+Generated 2026-12-12T19:34:00.618Z on SYNTHETIC data with fake external systems.
 
 | Criterion | Status | Evidence |
 |---|---|---|

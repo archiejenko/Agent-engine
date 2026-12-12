@@ -151,4 +151,19 @@ describe("map_cells job", () => {
     expect(await storage.cellRuns.inFlight()).toEqual([]);
     expect(await storage.cellRuns.budgetUsed()).toEqual({ spent: 0, in_flight: 0 });
   });
+
+  it("fails: during a first load the scheduled job writes nothing at all, even with every switch off", async () => {
+    const { storage, rt } = await setup();
+    await setKillSwitch(storage, "global", false, "test");
+    await storage.controls.set(
+      "first_load:in_progress",
+      { load_id: "load-x", started_at: "2026-12-05T09:00:00Z" },
+      "prod:first-load",
+    );
+    const r = (await handleJob(rt, { kind: "map_cells" })) as { skipped: string };
+    expect(r.skipped).toMatch(/first load is in progress \(load load-x/);
+    // Not even the free work: no cell definitions, no registry counts, no tier card.
+    expect(await storage.cells.list({ includeSynthetic: true })).toEqual([]);
+    expect(await storage.decisions.list({ type: "spend_tier" })).toEqual([]);
+  });
 });

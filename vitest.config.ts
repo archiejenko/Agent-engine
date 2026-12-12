@@ -13,6 +13,7 @@ export const BROWSER_TESTS = [
   "tests/outbound-preflight-ui.test.ts",
   "tests/outbound-queue-ui.test.ts",
   "tests/outbound-research-ui.test.ts",
+  "tests/sources-ui.test.ts",
 ];
 
 /**

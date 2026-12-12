@@ -62,9 +62,16 @@ export function readOnlyDriver(remote: Pick<RemoteD1, "select">): SqlDriver {
   } as unknown as SqlDriver;
 }
 
+/**
+ * Facts-store tables that are configuration, not company data: migrations seed them in every database
+ * (go-live, Archie 2026-12-12: the `treg_local_business` source row), so a first load never carries
+ * them and never finds them "not empty".
+ */
+export const NOT_LOADED = ["sources"];
+
 /** Facts-store tables a first load may fill (placement.ts), in an order that respects foreign keys. */
 export const FACTS_TABLES = Object.entries(PLACEMENT)
-  .filter(([, store]) => store === "facts")
+  .filter(([t, store]) => store === "facts" && !NOT_LOADED.includes(t))
   .map(([t]) => t);
 
 export interface TableStat {
@@ -389,6 +396,80 @@ export class FirstLoadError extends Error {}
  */
 export const KEYS_MUST_BE_UNSET = ["CH_API_KEY", "CH_STREAM_KEY"] as const;
 
+/**
+ * The first-load lock (go-live, Archie 2026-12-12): a `controls` row in the core database, written when
+ * a production load starts and cleared only once it is verified. While it exists, mapping refuses to
+ * run, whatever the switches say (`firstLoadInProgress` in @ae/infra reads it). A load that stops
+ * part-way keeps the lock: it isn't over until a rerun finishes and verifies it.
+ */
+export const FIRST_LOAD_LOCK = "first_load:in_progress";
+/** The switches a load needs ON (the same keys as @ae/infra's K.global and K.playbook). */
+export const LOAD_SWITCHES = { global: "kill:global", market_map: "kill:playbook:market_map" };
+
+/**
+ * Why a load must not go on because of the kill switches (null = both ON). The global switch and
+ * market_map's own switch must both be ON, so nothing can map into the companies database while it
+ * fills. A missing global row means the configured default (`kill_switch_default_on`); a missing
+ * market_map row means off. Fails closed when it can't read them.
+ */
+export async function switchesRefusal(
+  core: Pick<RemoteD1, "select">,
+  o: { globalDefaultOn: boolean },
+): Promise<string | null> {
+  let rows: { key: string; value: string }[];
+  try {
+    rows = await core.select<{ key: string; value: string }>(
+      "SELECT key, value FROM controls WHERE key IN (?, ?)",
+      [LOAD_SWITCHES.global, LOAD_SWITCHES.market_map],
+    );
+  } catch (e) {
+    return `couldn't check production's kill switches (${(e as Error).message})`;
+  }
+  const on = (key: string, dflt: boolean) => {
+    const r = rows.find((x) => x.key === key);
+    return r ? r.value === "true" : dflt;
+  };
+  const off: string[] = [];
+  if (!on(LOAD_SWITCHES.global, o.globalDefaultOn)) off.push("the global switch");
+  if (!on(LOAD_SWITCHES.market_map, false)) off.push("market_map's own switch");
+  return off.length
+    ? `${off.join(" and ")} ${off.length > 1 ? "are" : "is"} off: both must be ON during a first load (Controls → Stop all sending, and Stop on market_map), then run this again`
+    : null;
+}
+
+/** The SQL that writes the lock (INSERT OR REPLACE, so a resumed load rewrites the same row). */
+export function lockSql(loadId: string, at: string): string {
+  const v = JSON.stringify({ load_id: loadId, started_at: at }).replace(/'/g, "''");
+  return `INSERT OR REPLACE INTO controls (key, value, updated_at, updated_by) VALUES ('${FIRST_LOAD_LOCK}', '${v}', '${at}', 'prod:first-load');`;
+}
+
+/** The SQL that clears the lock (after the load is verified). */
+export function unlockSql(): string {
+  return `DELETE FROM controls WHERE key = '${FIRST_LOAD_LOCK}';`;
+}
+
+/** Writes one statement as a file in `dir` and applies it to the core database. */
+async function applyOne(core: Pick<RemoteD1, "applyFile">, dir: string, name: string, sql: string) {
+  const path = join(dir, name);
+  writeFileSync(path, `${sql}\n`);
+  await core.applyFile(path);
+}
+
+/** Takes the lock in production's core database (before the first chunk). */
+export async function takeLoadLock(
+  core: Pick<RemoteD1, "applyFile">,
+  dir: string,
+  loadId: string,
+  at = new Date().toISOString(),
+): Promise<void> {
+  await applyOne(core, dir, "lock.sql", lockSql(loadId, at));
+}
+
+/** Clears the lock (only once every count is verified). */
+export async function releaseLoadLock(core: Pick<RemoteD1, "applyFile">, dir: string) {
+  await applyOne(core, dir, "unlock.sql", unlockSql());
+}
+
 /** Names (never values) of the keys the production Worker can read. */
 export type KeyProbe = () => Promise<string[]>;
 
@@ -509,8 +590,9 @@ export async function verifyLoad(
 
 /**
  * Why a first load into this target must not start (empty = go). First load only: the target's
- * migrations must be current, the queue paused, CH_API_KEY and CH_STREAM_KEY unset in production, and
- * every table it fills empty (unless this is the same load resuming).
+ * migrations must be current, the queue paused, the global and market_map switches ON, CH_API_KEY and
+ * CH_STREAM_KEY unset in production, and every table it fills empty (unless this is the same load
+ * resuming).
  */
 export async function firstLoadRefusals(o: {
   facts: Pick<RemoteD1, "select">;
@@ -519,10 +601,14 @@ export async function firstLoadRefusals(o: {
   manifest: LoadManifest;
   resuming: boolean;
   keys: KeyProbe;
+  /** `kill_switch_default_on` from infra.json: what a missing global switch row means. */
+  globalDefaultOn?: boolean;
 }): Promise<string[]> {
   const out: string[] = [];
   const keys = await keysRefusal(o.keys);
   if (keys) out.push(keys);
+  const switches = await switchesRefusal(o.core, { globalDefaultOn: o.globalDefaultOn ?? false });
+  if (switches) out.push(switches);
   const applied = new Set(
     (await o.facts.select<{ name: string }>("SELECT name FROM d1_migrations")).map((r) => r.name),
   );

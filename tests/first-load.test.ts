@@ -11,15 +11,20 @@ import { type D1Like as D1Like2, d1Driver, migrate, SqlStorage } from "@ae/stora
 import { httpReadOnlyD1, inlineParams, wranglerSecretNames } from "@ae/storage/d1-remote";
 import {
   assertReadOnly,
+  FIRST_LOAD_LOCK,
   FirstLoadError,
   firstLoadRefusals,
   inspectLocalImport,
   keysRefusal,
   type LoadManifest,
   loadChunks,
+  NOT_LOADED,
   ReadOnlyError,
   type RemoteD1,
   readOnlyDriver,
+  releaseLoadLock,
+  switchesRefusal,
+  takeLoadLock,
   verifyLoad,
   writeChunks,
 } from "@ae/storage/first-load";
@@ -88,15 +93,28 @@ async function freshTarget(binding: string) {
   return d1 as unknown as D1Like;
 }
 
-async function coreWithQueue(paused: boolean) {
+/**
+ * Production's core database: the queue as given, and (go-live, Archie 2026-12-12) the global and
+ * market_map switches ON unless a test says otherwise. A switch given as null has no row at all.
+ */
+async function coreWithQueue(
+  paused: boolean,
+  sw: { global?: boolean | null; market_map?: boolean | null } = {},
+) {
   const db = (await mf.getD1Database("CORE")) as unknown as D1Like;
+  const row = (key: string, v: boolean | null) =>
+    v === null
+      ? db.prepare("DELETE FROM controls WHERE key = ?").bind(key)
+      : db
+          .prepare("INSERT OR REPLACE INTO controls VALUES (?, ?, '2026-12-02', 'test')")
+          .bind(key, v ? "true" : "false");
   await db.batch([
     db.prepare(
       "CREATE TABLE IF NOT EXISTS controls (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL, updated_by TEXT NOT NULL)",
     ),
-    db
-      .prepare("INSERT OR REPLACE INTO controls VALUES ('queue:paused', ?, '2026-12-02', 'test')")
-      .bind(paused ? "true" : "false"),
+    row("queue:paused", paused),
+    row("kill:global", sw.global === undefined ? true : sw.global),
+    row("kill:playbook:market_map", sw.market_map === undefined ? true : sw.market_map),
   ] as unknown[]);
   return target(db, "core");
 }
@@ -113,7 +131,7 @@ beforeAll(async () => {
   mf = new Miniflare({
     modules: true,
     script: "export default { fetch() { return new Response('ok'); } }",
-    d1Databases: ["T1", "T2", "T3", "T4", "T5", "T6", "T7", "T8", "CORE"],
+    d1Databases: ["T1", "T2", "T3", "T4", "T5", "T6", "T7", "T8", "T9", "CORE"],
   });
 }, 240_000);
 
@@ -294,6 +312,113 @@ describe("refusals (first load only)", () => {
       }),
     ).toEqual([]);
   }, 60_000);
+});
+
+describe("kill switches during a first load (go-live, Archie 2026-12-12)", () => {
+  const migrations = () => readdirSync(migrationsDirFor("facts")).filter((f) => f.endsWith(".sql"));
+  const refusals = async (
+    sw: { global?: boolean | null; market_map?: boolean | null },
+    globalDefaultOn = false,
+  ) =>
+    firstLoadRefusals({
+      facts: target((await mf.getD1Database("T5")) as unknown as D1Like, "prod"),
+      core: await coreWithQueue(true, sw),
+      localFactsMigrations: migrations(),
+      manifest,
+      resuming: false,
+      keys: noKeys,
+      globalDefaultOn,
+    });
+
+  it("fails: refuses with the global switch off, with market_map's switch off, or with both off", async () => {
+    expect((await refusals({ global: false })).join("\n")).toMatch(
+      /^the global switch is off: both must be ON/,
+    );
+    expect((await refusals({ market_map: false })).join("\n")).toMatch(
+      /^market_map's own switch is off/,
+    );
+    expect((await refusals({ market_map: null })).join("\n")).toMatch(/market_map's own switch/);
+    expect((await refusals({ global: false, market_map: false })).join("\n")).toMatch(
+      /the global switch and market_map's own switch are off/,
+    );
+  }, 60_000);
+
+  it("passes: both ON goes; a missing global row follows kill_switch_default_on (fails closed without it)", async () => {
+    expect(await refusals({})).toEqual([]);
+    expect(await refusals({ global: null }, true)).toEqual([]);
+    expect((await refusals({ global: null }, false)).join("\n")).toMatch(/global switch is off/);
+  }, 60_000);
+
+  it("fails: fails closed when it can't read the switches", async () => {
+    const broken = {
+      name: "core",
+      select: async () => {
+        throw new Error("network");
+      },
+    };
+    expect(await switchesRefusal(broken, { globalDefaultOn: true })).toMatch(
+      /couldn't check production's kill switches/,
+    );
+  });
+
+  it("fails: either switch turned off mid-load stops it before the next chunk; resumes once ON again", async () => {
+    const db = await freshTarget("T9");
+    const statePath = join(work, "state-t9.json");
+    let core = await coreWithQueue(true);
+    let n = 0;
+    const check = async () => {
+      // Someone presses "Go live" while chunk 2 loads.
+      if (++n === 2) core = await coreWithQueue(true, { global: false });
+      return switchesRefusal(core, { globalDefaultOn: true });
+    };
+    const t = target(db, "prod");
+    await expect(
+      loadChunks(t, chunkDir, manifest, statePath, { wait: async () => {}, beforeChunk: check }),
+    ).rejects.toThrow(/stopped before .*the global switch is off/);
+    expect(t.applied).toHaveLength(1);
+    // market_map turned on instead: still stopped, nothing applied.
+    core = await coreWithQueue(true, { market_map: false });
+    const again = target(db, "prod");
+    await expect(
+      loadChunks(again, chunkDir, manifest, statePath, {
+        wait: async () => {},
+        beforeChunk: () => switchesRefusal(core, { globalDefaultOn: true }),
+      }),
+    ).rejects.toThrow(/market_map's own switch is off/);
+    expect(again.applied).toHaveLength(0);
+    core = await coreWithQueue(true);
+    const resumed = target(db, "prod");
+    await loadChunks(resumed, chunkDir, manifest, statePath, {
+      wait: async () => {},
+      beforeChunk: () => switchesRefusal(core, { globalDefaultOn: true }),
+    });
+    expect(await verifyLoad(resumed, manifest)).toEqual([]);
+    await coreWithQueue(true);
+  }, 120_000);
+
+  it("passes: the lock is written to core at the start and cleared after verification", async () => {
+    const core = await coreWithQueue(true);
+    const dir = mkdtempSync(join(work, "lock-"));
+    await takeLoadLock(core, dir, "load-abc", "2026-12-12T10:00:00.000Z");
+    const held = await core.select<{ value: string }>("SELECT value FROM controls WHERE key = ?", [
+      FIRST_LOAD_LOCK,
+    ]);
+    expect(JSON.parse(held[0]?.value ?? "null")).toEqual({
+      load_id: "load-abc",
+      started_at: "2026-12-12T10:00:00.000Z",
+    });
+    // A resumed load rewrites the same row (no duplicate, no error).
+    await takeLoadLock(core, dir, "load-abc", "2026-12-12T11:00:00.000Z");
+    await releaseLoadLock(core, dir);
+    expect(
+      await core.select("SELECT value FROM controls WHERE key = ?", [FIRST_LOAD_LOCK]),
+    ).toEqual([]);
+  }, 60_000);
+
+  it("passes: the sources table (configuration, seeded by migration) is never carried by a load", () => {
+    expect(NOT_LOADED).toContain("sources");
+    expect(Object.keys(manifest.totals)).not.toContain("sources");
+  });
 });
 
 describe("Companies House keys in production (the queue pause doesn't stop their jobs)", () => {

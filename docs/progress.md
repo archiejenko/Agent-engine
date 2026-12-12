@@ -66,3 +66,9 @@ phase; commit + push per phase with CI green. Branch: `claude/nifty-curie-91l1nq
 - 2026-12-09: **End Phase 8 also stops mapping (Archie):** the button records the end and turns market_map's kill switch ON in one batch; map_cell now checks the switches before any Maps call (the free validate call used to get through). Zero map calls after ending, even with budget left. No spend. **Waiting for Archie's setup list.**
 - 2026-12-09: **End Phase 8 cancels in-flight mapping (Archie):** running mapping jobs are recorded as cancelled in the same batch as the kill switch and phase end (records kept, cap counted as spent, migration core 0047); switching market_map back on never resumes them and the Phase 8 config maps nothing more: new mapping only from a newly approved plan. No spend. **Waiting for Archie's setup list.**
 - 2026-12-12: **Backlog (Archie):** no more changes before Gate A; "approval step for a new mapping plan (replaces Phase 8 settings)" added to `PLAN-outbound.md` §14 for after Gate A. Waiting for Archie's setup list.
+- 2026-12-12: **Go-live gaps closed (Archie):**
+  - `prod:first-load` needs the global and market_map switches ON (start and every chunk), and holds a lock that stops all mapping until the load is verified.
+  - treg source row seeded (facts 0010), Connect/Disconnect on Controls → Sources (typed confirm, 390 px).
+  - Secrets Store bindings for the three pilot keys; deploy refuses while the IDs are placeholders.
+  - Runbook `docs/runbooks/outbound-go-live.md` updated (A → B → C → D).
+  - No spend. **Waiting for Archie's setup.**

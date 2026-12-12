@@ -677,3 +677,40 @@ h3,
 .kpis li {
   overflow-wrap: anywhere;
 }
+/* Controls → Sources (go-live, 2026-12-12): one card per source, typed confirm; fits 390 px. */
+.source-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.source-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.source-item .btn {
+  min-height: 44px;
+  align-self: flex-start;
+}
+.source-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.source-confirm input {
+  width: 100%;
+  max-width: 100%;
+  min-height: 44px;
+  box-sizing: border-box;
+}
+.source-confirm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}

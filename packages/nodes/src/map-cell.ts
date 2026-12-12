@@ -11,7 +11,12 @@ import {
   type MapsCategoriesConfig,
 } from "@ae/config";
 import { type BusinessOrigin, cellIdFor, type NodeResult, type OffersConfig } from "@ae/contracts";
-import { externalActionsAllowed, phaseEnded, type ToolRegistry } from "@ae/infra";
+import {
+  externalActionsAllowed,
+  firstLoadInProgress,
+  phaseEnded,
+  type ToolRegistry,
+} from "@ae/infra";
 import type { CellMember, Storage, StoredCell, StoredTask } from "@ae/storage";
 import { MapsCsvError, type MapsRow, parseMapsCsv } from "./maps-csv.ts";
 import {
@@ -114,6 +119,10 @@ export async function mapCellNode(
   const categories = env.categories ?? loadMapsCategories();
   const offers = env.offers ?? loadOffersConfig();
   const s = env.storage;
+  // Go-live (Archie, 2026-12-12): no mapping of any kind while a first load fills the companies
+  // database, even with every switch off. Checked first, so nothing is read from Maps or written.
+  const loading = await firstLoadInProgress(s);
+  if (loading) return failed("bad_input", loading);
   const cell = await s.cells.get(input.cell_id);
   if (!cell) return failed("bad_input", `no cell ${input.cell_id}`);
   const region = cfg.regions.find(
@@ -600,6 +609,10 @@ export async function runMarketMap(
   const cfg = d.mapping ?? loadMappingConfig();
   const categories = d.categories ?? loadMapsCategories();
   const now = d.now ?? (() => new Date());
+  // Go-live (Archie, 2026-12-12): a first load in progress stops mapping before it writes anything.
+  const loading = await firstLoadInProgress(d.storage);
+  if (loading)
+    return { mapped: [], waiting: [], waiting_ch_data: [], failed: [], stopped: loading };
   const closed = await mappingClosedByPhase8End(d.storage, cfg);
   if (closed) return { mapped: [], waiting: [], waiting_ch_data: [], failed: [], stopped: closed };
   await d.storage.cells.define(cellDefinitions(cfg, categories));

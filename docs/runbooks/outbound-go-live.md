@@ -1,7 +1,9 @@
 # Outbound go-live: one checklist (Archie)
 
-Written 2026-12-12. Do the sections **in order**. Each section ends with a **STOP**: check what it
-says before you go on. If anything doesn't match, stop and send the output to a Claude session.
+Written 2026-12-12; updated the same day with your decisions on the gaps (guards between the first load
+and mapping, Controls → Sources, Secrets Store). Do the sections **in order: A → B → C → D**. Each ends
+with a **STOP**: check what it says before you go on. If anything doesn't match, stop and send the output
+to a Claude session.
 
 **About "main".** This repo has no branch called `main`. Its default branch is
 **`claude/nifty-curie-91l1nq`**: every merged PR and every past deploy used it. Wherever the older
@@ -23,12 +25,17 @@ runbooks say "main", they mean that branch.
 | A playbook's own switch **OFF** | Controls → playbook table → its row | **Turn on** | Pill "On" |
 | Pause the queue | Controls → "Task queue" (or the engine pill → **Pause queue**) | **Pause** | "Task queue: paused" |
 
-**Read "Known gaps" at the end before you start.** Two of them block Section D and one blocks the
-"US first" order (E) as written.
+**The guards that keep the first load and mapping apart** (built 2026-12-12):
+- `pnpm prod:first-load load` refuses unless the **global switch and `market_map`'s own switch are both
+  ON**. It checks at the start and again before every chunk.
+- When the load starts, it writes a lock in the core database. The lock is cleared only once every count
+  is verified.
+- While the lock exists, mapping refuses to run and writes nothing, **even with every switch off**.
+- A load that stops part-way keeps the lock until a rerun finishes.
 
 ---
 
-## A. Deploy (about 20 minutes)
+## A. Deploy (about 45 minutes)
 
 ### A1. Log Wrangler in on the laptop (2 minutes, once)
 
@@ -50,8 +57,8 @@ Expected: a browser window opens; approve it.
 pnpm --filter @ae/api exec wrangler whoami
 ```
 
-Expected: your email and your account id. If you have more than one account, run this in the same
-terminal:
+Expected: your email and your **account ID** (32 characters, 0–9 and a–f). Note the account ID for A3.
+If you have more than one account, run this in the same terminal:
 
 ```bash
 export CLOUDFLARE_ACCOUNT_ID=<your account id>
@@ -96,31 +103,84 @@ Use the same command with `agent-engine-facts` or `agent-engine-telemetry` and t
 Roll back the Worker as well (`docs/runbooks/deploy.md` → Rollback), because the new code expects the
 new tables.
 
-### A3. Merge the PR (1 minute)
+### A3. Secrets Store: create the store and token, then fill in the IDs (cutover Stage 1b, ≈ 15 minutes)
 
-1. GitHub → Pull requests → **"Outbound overhaul: phases 1–7, Phase 8 step 0 and preflight"**.
-2. Check that its checks are green.
-3. Press **Merge pull request** → **Confirm merge**. It merges into `claude/nifty-curie-91l1nq`.
+The deploy **refuses** until this is done. `pnpm cf:deploy` runs `pnpm check:secrets-store` first. Steps
+checked against Cloudflare's Secrets Store docs on 2026-12-12.
 
-This also contains PR #5 (`prod:first-load`). Close #5 without merging once this one is merged.
+1. **Create the store and copy its ID.**
+   1. Cloudflare dashboard → your account → **Secrets Store** (left sidebar, under Storage or Security,
+      depending on the dashboard layout).
+   2. Opening the page creates your account's store if there isn't one yet; there's one store per
+      account.
+   3. Copy the **Store ID** shown on that page (32 characters).
+2. **Create a token that can only write Secrets Store.**
+   1. Dashboard → top right → **My Profile** → **API Tokens** → **Create Token** → **Create Custom
+      Token** → **Get started**.
+   2. Name: `agent-engine keys page`.
+   3. Permissions, one row only: **Account** → **Secrets Store** → **Edit**. Some docs call this
+      "Secrets Store Write".
+   4. Account Resources: **Include** → your account.
+   5. **Continue to summary** → **Create Token** → copy the token. It's shown once.
+3. **Give the Worker that token, as a Worker secret.** Paste the token when asked; nothing is printed.
 
-### A4. Run Deploy (5–10 minutes)
+   ```bash
+   pnpm --filter @ae/api exec wrangler secret put CF_SECRETS_TOKEN
+   ```
+
+   Expected: `✨ Success! Uploaded secret CF_SECRETS_TOKEN`.
+4. **Put the two IDs into `apps/api/wrangler.jsonc`, on the PR branch.** Neither is secret.
+   1. GitHub → PR #6 → **Files changed** → `apps/api/wrangler.jsonc` → ⋯ → **Edit file**.
+   2. Replace these, exactly:
+
+      | Placeholder | Replace with | Where | How many times |
+      |---|---|---|---|
+      | `PLACEHOLDER_CF_ACCOUNT_ID` | your account ID (A1) | `vars.CF_ACCOUNT_ID` | once |
+      | `PLACEHOLDER_SECRETS_STORE_ID` | the Store ID (step 1) | `vars.SECRETS_STORE_ID`, and the `store_id` of each of the three `secrets_store_secrets` entries (`TREG_API_TOKEN`, `NEVERBOUNCE_API_KEY`, `GEMINI_API_KEY`) | 4 times |
+   3. **Commit changes** to the PR branch.
+5. **Check it on the laptop** (optional; the deploy runs the same check):
+
+   ```bash
+   git pull && pnpm check:secrets-store
+   ```
+
+   Expected: `ok Secrets Store: account, store and the three key bindings are filled in`.
+
+   With a placeholder left, it prints one `✗` line per problem and "nothing was deployed".
+
+### A4. Merge the PR, then close #5 (2 minutes)
+
+1. GitHub → Pull requests → **"Outbound overhaul: phases 1–7, Phase 8 step 0 and preflight"** (#6).
+2. Check its checks are green.
+3. **Merge pull request** → **Confirm merge**. It merges into `claude/nifty-curie-91l1nq`.
+4. Then **close PR #5 without merging.** #6 already contains everything in it.
+
+### A5. Run Deploy (5–10 minutes)
 
 1. GitHub → **Actions** → **Deploy** → **Run workflow**.
 2. Branch: **`claude/nifty-curie-91l1nq`**.
 3. Press **Run workflow**.
 
 Expected: a green tick. In the **Deploy to Cloudflare** step's log:
-- the rehearsal table prints "core migrations 30 → 47", facts 9, telemetry 6, and "foreign-key check:
-  0 violations", then says the deploy may go ahead;
-- `wrangler d1 migrations apply` lists the migrations it applied:
-  - core: 0031 to 0047 (17 files);
-  - facts: 0004 to 0009 (6 files);
-  - telemetry: 0004 to 0006 (3 files).
+- first `ok Secrets Store: …`;
+- then the rehearsal table, "core migrations 30 → 47", facts 10, telemetry 6, "foreign-key check:
+  0 violations", and that the deploy may go ahead;
+- then `wrangler d1 migrations apply` lists:
+  - core 0031 to 0047 (17 files);
+  - facts 0004 to 0010 (7 files);
+  - telemetry 0004 to 0006 (3 files).
+
+If it stops with a Secrets Store error saying a secret doesn't exist, the docs don't say whether a
+binding may point at a secret that hasn't been created yet. Create the missing secret, then run Deploy
+again:
+1. Dashboard → **Secrets Store** → **Create secret**.
+2. Name: exactly `TREG_API_TOKEN`, `NEVERBOUNCE_API_KEY` or `GEMINI_API_KEY`.
+3. Permission scope: **Workers**.
+4. Value: the real key.
 
 If **Check the site is still behind Access** is red, follow `docs/runbooks/deploy.md` at once.
 
-### A5. Check the migration counts and Runtime health (2 minutes)
+### A6. Check the migration counts and Runtime health (2 minutes)
 
 1. Open https://engine.ejtech.co.uk in a private window, log in, and open
    https://engine.ejtech.co.uk/api/health.
@@ -128,18 +188,22 @@ If **Check the site is still behind Access** is red, follow `docs/runbooks/deplo
    Expected:
 
    ```json
-   "storage": { "ok": true, "migrations": 47, "databases": { "core": 47, "facts": 9, "telemetry": 6 } }
+   "storage": { "ok": true, "migrations": 47, "databases": { "core": 47, "facts": 10, "telemetry": 6 } }
    ```
 2. Open Controls → **Runtime health**. Expected: the loop is running (a recent beat), nothing stuck, and
    no dead-letter items.
 3. Open Controls. Expected: "Sending: OFF, dry run" (the global switch is ON).
+4. Open Controls → **Sources**. Expected: "MapsData Google Maps business listings (via treg)" shows
+   **Not connected**.
 
 > **STOP A.** Check:
 > - three bookmarks noted;
+> - Secrets Store check ok;
 > - Deploy green;
-> - health says core 47, facts 9, telemetry 6;
+> - health says core 47, facts 10, telemetry 6;
 > - Runtime health has nothing stuck;
-> - the global switch is ON.
+> - the global switch is ON;
+> - treg is "Not connected".
 
 ---
 
@@ -240,25 +304,28 @@ From `docs/runbooks/first-load.md`.
 
 ### C1. Preconditions (5 minutes)
 
-Check every one of these. The load itself checks only the keys, the queue pause, the migrations and that
-the companies tables are empty. **It doesn't check the global switch** (see "Known gaps").
+The load refuses, changing nothing, unless all of these hold except item 6. It checks the switches,
+the keys, the queue, the migrations and the empty tables itself; item 6 is yours.
 
 1. **Global switch ON.** Controls shows "Sending: OFF, dry run".
-2. **Queue paused.** Controls → Task queue → **Pause** → "Task queue: paused".
-3. **No Companies House keys in production.** Controls → Keys shows `CH_API_KEY` and `CH_STREAM_KEY` as
+2. **`market_map`'s own switch ON.** Controls → playbook table → `market_map` → **Stop** → pill
+   "Stopped".
+3. **Queue paused.** Controls → Task queue → **Pause** → "Task queue: paused".
+4. **No Companies House keys in production.** Controls → Keys shows `CH_API_KEY` and `CH_STREAM_KEY` as
    "unset". To double-check:
 
    ```bash
    pnpm --filter @ae/api exec wrangler secret list
    ```
 
-   Expected: neither `CH_API_KEY` nor `CH_STREAM_KEY` is listed.
-4. **Don't press these four buttons** until the comparison is reported:
+   Expected: neither `CH_API_KEY` nor `CH_STREAM_KEY` is listed (`CF_SECRETS_TOKEN` will be).
+5. **No mapping has run in production** (Map page: no cell mapped). The load refuses a non-empty
+   `businesses` table.
+6. **Don't press these four buttons** until the comparison is reported:
    - resolve a quarantined match;
    - resolve a conflict;
    - the golden set;
    - resume a paused source.
-5. **No mapping has run in production** (Map page: no cell mapped). See gap 3 for why.
 
 ### C2. Plan (seconds; touches nothing remote)
 
@@ -293,25 +360,42 @@ If it stops part-way, run the same command again, or `pnpm prod:first-load clean
 
 ### C4. Load (≈ 1–2 hours)
 
-Re-check C1 (global switch ON, queue paused, no CH keys), then run:
+Re-check C1, then run:
 
 ```bash
 caffeinate -dimsu pnpm prod:first-load load
 ```
 
-It asks you to **type `agent-engine-facts`**. Expected at the end:
+It asks you to **type `agent-engine-facts`**. Then it prints:
 
 ```text
+lock taken in agent-engine: mapping refuses until this load is verified
+```
+
+At the end you should see:
+
+```text
+lock cleared: the load is verified
 Loaded and verified in <time>: every table matches the local import. Resume the queue (Engine sheet), then tell Claude to run the read-only comparison.
 ```
 
-If it stops part-way, fix the cause it names and run the same command again. It resumes and never
-loads a chunk twice.
+If it stops part-way, the lock stays (mapping stays off). Fix the cause it names and run the same
+command again: it resumes, never loads a chunk twice, and clears the lock when it verifies.
+
+If either switch is turned off mid-load, it stops before the next chunk with "… is off: both must be
+ON during a first load". Turn it back ON and run the same command again.
+
+**Abandoning a load** (only after a Claude session agrees): the lock must then be cleared by hand.
+
+```bash
+pnpm --filter @ae/api exec wrangler d1 execute agent-engine --remote --command "DELETE FROM controls WHERE key = 'first_load:in_progress'"
+```
 
 ### C5. After the load (5 minutes)
 
 1. **Resume the queue:** Controls → Task queue → **Resume**.
-2. **Keep the global switch ON**, keep the CH keys out of production, and don't press the four buttons.
+2. **Keep the global switch and `market_map`'s switch ON**, keep the CH keys out of production, and
+   don't press the four buttons.
 3. **Ask a Claude session** for the read-only comparison. It runs:
 
    ```bash
@@ -331,16 +415,13 @@ loads a chunk twice.
 
 ## D. Mapping setup (about 30 minutes, plus a deploy)
 
-**Read gaps 1 and 2 first.** As the code stands, D3 has no button, and D1 only counts on the preflight
-if the Keys page can save.
-
 ### D1. TREG_API_TOKEN in Controls → Keys (5 minutes)
 
 1. Open Controls → **Keys** → `TREG_API_TOKEN` → paste the value → **Save**.
-2. Expected: "saved, not used yet".
-3. If the page says "saving keys from the dashboard needs CF_ACCOUNT_ID, SECRETS_STORE_ID and
-   CF_SECRETS_TOKEN": do the one-off setup in `docs/runbooks/keys.md` first (that's a config commit and a
-   deploy), then save again. See gap 2.
+2. Expected: "saved, not used yet". This is what the Map page's key check reads, so save it here even if
+   you also created it in the Secrets Store dashboard.
+3. If it says "list failed" or "update failed", send the message to a Claude session (`docs/runbooks/keys.md`
+   → "Unverified until cutover").
 
 ### D2. Pin the Maps tools, commit, deploy (≈ 15 minutes)
 
@@ -352,7 +433,8 @@ if the Keys page can save.
    pnpm integrations:pin treg_maps
    ```
 
-   Expected: the four Maps tools listed with their new schema hashes, written into
+   Expected: the four Maps tools (`maps_scrape_validate`, `maps_scrape_start`, `maps_scrape_status`,
+   `maps_scrape_results`) listed with their new schema hashes, written into
    `packages/config/src/integrations.json`.
 3. Review and commit:
 
@@ -366,13 +448,16 @@ if the Keys page can save.
    git checkout -b pin-treg-maps && git add packages/config/src/integrations.json && git commit -m "Pin the treg Maps tools" && git push -u origin pin-treg-maps
    ```
 4. Open a PR into `claude/nifty-curie-91l1nq`, wait for its checks to go green, and merge it.
-5. Run **Deploy** again (A4) on `claude/nifty-curie-91l1nq`. Expected: green, with "No migrations to
-   apply".
+5. Run **Deploy** again (A5). Expected: green, with "No migrations to apply".
 
-### D3. Connect `treg_local_business` (gap 1)
+### D3. Connect `treg_local_business` (2 minutes)
 
-There's no dashboard button for this, and production's `sources` table has no row for it. **Stop and
-ask a Claude session** before doing anything here. Don't edit D1 by hand.
+1. Controls → **Sources** → "MapsData Google Maps business listings (via treg)" → **Connect**.
+2. Type `treg_local_business` exactly. The button stays grey until it matches.
+3. Press **Connect**.
+4. Expected: the pill says **Connected**, and an alert "treg_local_business connected by …" is recorded.
+
+Connecting approves no spend. Mapping still needs the key, the pins, the switches and the preflight.
 
 ### D4. Switches, in this order (5 minutes)
 
@@ -385,7 +470,7 @@ ask a Claude session** before doing anything here. Don't edit D1 by hand.
    - `list_build`.
 2. **Unpause the queue** if it's paused: Controls → Task queue → **Resume**.
 3. **Global switch OFF:** **Go live (allow sending)** → "Sending: LIVE".
-4. **`market_map` stays OFF:** its pill says "On" (press nothing).
+4. **`market_map` own switch OFF:** it's been ON since C1; press **Turn on** → pill "On".
 
 No Smartlead key is saved, so no email can go out whatever the switches say.
 
@@ -400,7 +485,7 @@ stays £20.
 Open **Map** → Phase 8 panel. Expected:
 - **"all checks pass"**;
 - 33 cells, budget £49.50;
-- UK cells either ready (once Section C is done) or "waiting for CH data".
+- UK cells ready in boroughs where the load put Companies House companies, others "waiting for CH data".
 
 If any check is red, it names what's missing. Fix that one; don't change anything else.
 
@@ -409,79 +494,27 @@ If any check is red, it names what's missing. Fix that one; don't change anythin
 
 ---
 
-## E. Alternative order: "US first"
-
-**Order:** A → D → hand-over 1 → B → C → hand-over 2.
-
-During D only the **12 US cells** can map, because the UK ones wait for CH data.
-
-**Blocked as the code stands (gap 3).** US mapping writes US businesses into `businesses` in
-`agent-engine-facts`. The first load then refuses at C4 with "the target isn't empty (businesses N…)".
-Don't start this order until that's resolved.
-
-### Hand-over 1: after D, before B and C
-
-| Switch | Before | After | How |
-|---|---|---|---|
-| Global switch | OFF ("Sending: LIVE") | **ON** | **Stop all sending** → "Sending: OFF, dry run" |
-| Queue | running | **paused** | Controls → Task queue → **Pause** |
-| `market_map` own switch | OFF | OFF (unchanged) | — |
-| The six other own switches | ON | ON (unchanged) | — |
-| S2 tier | S2 | S2 (unchanged; reverts at End Phase 8 or after 30 days) | — |
-
-Don't press **End Phase 8**. It would close mapping until a newly approved plan exists.
-
-Then do B and C as written. C1 asks for the global switch ON and the queue paused, which is already true.
-C5 resumes the queue after the load.
-
-### Hand-over 2: after C's comparison is reported
-
-| Switch | Before | After | How |
-|---|---|---|---|
-| Queue | running (C5 resumed it) | running | — |
-| The six other own switches | ON | ON (check each still says "Stopped") | — |
-| `market_map` own switch | OFF | OFF | — |
-| Global switch | ON | **OFF** | **Go live (allow sending)** → "Sending: LIVE" |
-
-Expected: the Map page says "all checks pass", and the UK cells move from "waiting for CH data" to ready.
-
----
-
-## F. Before the 100-business sample (later; not needed for mapping)
+## Later: before the 100-business sample
 
 Save both on Controls → Keys, the same way as D1:
 1. `NEVERBOUNCE_API_KEY` (email checks; it travels in a URL, so it's never logged);
 2. `GEMINI_API_KEY` (`icp_research` and `list_build` only).
 
-Expected: each shows "saved, not used yet". Their playbooks stay stopped until you turn them on.
-
-> **STOP F.** Nothing spends from these until a sample plan is approved.
+Their Secrets Store bindings are already in `wrangler.jsonc` (A3). Expected: each shows "saved, not
+used yet". Their playbooks stay stopped until you turn them on. Nothing spends from these until a sample
+plan is approved.
 
 ---
 
-## Known gaps (found in the code on 2026-12-12; reported, not fixed)
+## Still open (found 2026-12-12; reported, not built)
 
-1. **No way to connect a source in production.**
-   - The preflight requires `treg_local_business` to be connected.
-   - The only code that connects a source is the source registry's `connect`, and nothing in the API or
-     dashboard calls it.
-   - Production's `sources` table will also be empty after the deploy: nothing outside a gate syncs it
-     from `sources.json`.
-   - So D3 can't be done from the dashboard, and the preflight can't pass until this is built.
-2. **Saving a key needs Secrets Store set up.**
-   - The preflight reads the key registry row that a Keys-page save writes.
-   - `apps/api/wrangler.jsonc` has no `CF_ACCOUNT_ID`, `SECRETS_STORE_ID` or `secrets_store_secrets`
-     yet, so the Keys page will refuse to save.
-   - A plain `wrangler secret put TREG_API_TOKEN` would make the tool work and the Keys page show
-     "set", but the preflight would still say "not saved".
-3. **US-first conflicts with the first load.**
-   - Mapping writes to `businesses` (and to `contacts`, `signals`, `business_origins`, `cell_members`
-     and `quarantined_matches`) in the same database the first load fills.
-   - The local import fills `businesses` too, so the load refuses a non-empty `businesses` table.
-4. **The first load doesn't check the global switch.**
-   - It refuses on CH keys, migrations, an unpaused queue and non-empty tables only.
-   - Pausing the queue doesn't stop mapping: `map_cells` is a scheduled job, not a queued task.
-   - What stops mapping is the global switch or `market_map`'s own switch (both checked by the job and
-     by each cell), plus the preflight.
-   - If mapping wrote during a load, the load would notice a count mismatch and stop ("counts match
-     neither before nor after"). That is detected afterwards, not prevented.
+1. **The origins job isn't covered by the lock.**
+   - Every tick it turns new-company signals into `business_origins` rows in the companies database,
+     whatever the switches say.
+   - In production today there are no such signals (no CH keys, so no change feed), so it writes
+     nothing during a load.
+   - `business_origins` isn't a table the load fills, so it can't trip the load's counts. It's noted in
+     case the CH keys are ever added before a load.
+2. **Unverified until A5:** whether Wrangler accepts a Secrets Store binding to a secret that doesn't
+   exist yet (see A5's fallback), and the exact dashboard location of Secrets Store in your account's
+   layout.

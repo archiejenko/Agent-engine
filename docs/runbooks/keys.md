@@ -10,6 +10,11 @@ per account**.
 
 ## One-off setup
 
+**Done in code for the outbound pilot (2026-12-12):** `apps/api/wrangler.jsonc` now binds
+`TREG_API_TOKEN`, `NEVERBOUNCE_API_KEY` and `GEMINI_API_KEY`, with `CF_ACCOUNT_ID` and `SECRETS_STORE_ID`
+as placeholders. `pnpm cf:deploy` refuses until you fill them in. The exact steps are in
+`docs/runbooks/outbound-go-live.md` → A3. The steps below are the general version.
+
 1. **Create the store.** Cloudflare dashboard → Secrets Store. The first store is created automatically
    when you open it. Or run `npx wrangler secrets-store store create agent-engine --remote`. Copy the
    **store ID**.

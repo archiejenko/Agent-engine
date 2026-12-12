@@ -16,6 +16,7 @@ import {
   expireDecisions,
   externalActionsAllowed,
   feedIsStale,
+  firstLoadInProgress,
   type GraphNodeJob,
   type LocalWorkflowEngine,
   loadTriggerScope,
@@ -487,6 +488,10 @@ async function enrichQueueJob(rt: JobRuntime, now: Date, max?: number) {
 
 async function mapCellsJob(rt: JobRuntime, now: Date, max?: number) {
   const storage = rt.service.storage;
+  // Go-live (Archie, 2026-12-12): while a Companies House first load is in progress the job writes
+  // nothing at all (not even cell definitions or registry counts), whatever the switches say.
+  const loading = await firstLoadInProgress(storage);
+  if (loading) return { registry: null, skipped: loading };
   const cfg = loadMappingConfig();
   const categories = loadMapsCategories();
   await storage.cells.define(cellDefinitions(cfg, categories));

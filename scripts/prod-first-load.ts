@@ -20,7 +20,7 @@ import {
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { parseArgs } from "node:util";
-import { loadInfraPricesConfig, loadUniverseConfig } from "@ae/config";
+import { loadInfraConfig, loadInfraPricesConfig, loadUniverseConfig } from "@ae/config";
 import { SqlStorage } from "@ae/storage";
 import {
   type WranglerD1,
@@ -38,6 +38,9 @@ import {
   type LoadManifest,
   loadChunks,
   readOnlyDriver,
+  releaseLoadLock,
+  switchesRefusal,
+  takeLoadLock,
   verifyLoad,
   writeChunks,
 } from "@ae/storage/first-load";
@@ -83,6 +86,8 @@ const productionKeys: KeyProbe = async () => [
   ...(await wranglerSecretNames(workerName, wrangler)()),
   ...KEYS_MUST_BE_UNSET.filter((k) => wranglerConfig.includes(`"${k}"`)),
 ];
+/** What a missing global switch row means in production (infra.json `kill_switch_default_on`). */
+const globalDefaultOn = loadInfraConfig().kill_switch_default_on;
 const fmt = (n: number) => n.toLocaleString("en-GB");
 const mb = (b: number) => `${(b / 1e6).toFixed(1)} MB`;
 
@@ -302,6 +307,7 @@ if (MODE === "load") {
     manifest,
     resuming,
     keys: productionKeys,
+    globalDefaultOn,
   });
   if (refusals.length) throw new Error(`not loading:\n- ${refusals.join("\n- ")}`);
   if (!resuming) {
@@ -310,14 +316,22 @@ if (MODE === "load") {
     rl.close();
     if (answer.trim() !== facts.name) throw new Error("not confirmed; nothing was written");
   } else log("resuming the production load where it stopped");
+  // The lock (go-live, Archie 2026-12-12): mapping refuses while it exists, even with the switches off.
+  // It stays if the load stops part-way, and is cleared only once every count is verified.
+  await takeLoadLock(core, dir, manifest.id);
+  log(`lock taken in ${core.name}: mapping refuses until this load is verified`);
   const t = ms();
   const state = await loadChunks(facts, dir, manifest, statePath, {
     log,
-    // A key added mid-load stops it before the next chunk (resumable once the key is removed).
-    beforeChunk: () => keysRefusal(productionKeys),
+    // A key added, or either switch turned off, mid-load stops it before the next chunk (resumable
+    // once that's fixed).
+    beforeChunk: async () =>
+      (await keysRefusal(productionKeys)) ?? (await switchesRefusal(core, { globalDefaultOn })),
   });
   const diff = await verifyLoad(facts, manifest, state.baseline);
   if (diff.length) throw new Error(`counts differ after the load: ${JSON.stringify(diff)}`);
+  await releaseLoadLock(core, dir);
+  log("lock cleared: the load is verified");
   console.log(
     `Loaded and verified in ${took(t)}: every table matches the local import. Resume the queue (Engine sheet), then tell Claude to run the read-only comparison.`,
   );
