@@ -2381,3 +2381,24 @@ Plan: `brain/build-reports/os-country-aware-plan.md`. Gate: `docs/gates/os-m0b.m
   behind Access). Phase 1 changes no UI.
 - **Backlog #3:** LIA plus a "how we got your details" page, for after Gate A (decision C).
 - **Who:** Archie decided; Claude implemented.
+
+## 2026-12-12 — The global daily cap is the hard ceiling for every paid call (Archie)
+
+- **Question (Archie):** the Gate A D5 card approves £25 a day for mapping (S2) while the global cap stays
+  at £20. Which wins?
+- **Answer:** the global cap. Every budget reservation is all-or-nothing across the task, the playbook's
+  tier cap, the global day and (for exploratory work) the explore share. A playbook at S2 can therefore
+  spend at most £20 a day, less whatever else ran that day.
+- **Gap found and fixed:** a paid tool with a fixed price (no `max_cost_gbp`) ran live without reserving
+  anything, so its spend was only recorded afterwards and never checked against the global cap first.
+  No such tool is configured today (every paid tool has a maximum), but the contract allowed one. Now:
+  - every live paid call reserves first: its maximum, or else its listed price;
+  - a paid tool refuses to run live when no budget is connected.
+  Tests: `packages/infra/src/__tests__/global-cap.test.ts`. They fail without the fix and pass with it.
+- **Still open (fixed in core Phase 2's cost wrapper):** a model step holds £0.25 before it runs and
+  records its real cost afterwards. A step that costs more than £0.25 can push the day past the cap by
+  the difference before the next reservation is refused. Phase 2 makes the hold the step's worst case
+  (its max tokens at the model's price), so the day can't overshoot.
+- **Unchanged (approved 2026-11-07):** print and postage stay outside the automatic caps
+  (`caps.exclude_steps`), because each letter batch is approved by Archie. Letters are a frozen path.
+- **Who:** Archie asked; Claude implemented.

@@ -190,9 +190,13 @@ export class ToolRegistry {
       reg.external || reg.spends
         ? this.sandbox || !(await externalActionsAllowed(this.storage, this.cfg, ctx.task.playbook))
         : false;
-    // A variable-cost tool can't run live without the hard budget to reserve its maximum against.
-    if (reg.max_cost_gbp !== undefined && !dryRun && !this.budget)
-      await refuse("no budget to reserve this call's maximum cost against", false);
+    // Every live spending call reserves against the hard budget first (task, playbook tier, GLOBAL day,
+    // explore). A fixed-price tool reserves its listed price, a variable one its maximum. Without the
+    // budget there is nothing to hold it against, so it can't run live: the global daily cap is the
+    // ceiling for every paid call, whatever a playbook's spend tier says (core build, 2026-12-12).
+    const hold = reg.max_cost_gbp ?? reg.cost_gbp_per_call;
+    if (reg.spends && !dryRun && !this.budget)
+      await refuse("no budget to reserve this call's cost against", false);
     // Keys: injected for live calls only (a dry run touches no provider). A failing or missing key is
     // refused here, before anything is recorded or attempted.
     let injected: { keys: Record<string, string>; secrets: string[] } | null = null;
@@ -240,14 +244,14 @@ export class ToolRegistry {
     // Variable cost: reserve the most this call can cost before it runs (all-or-nothing across the task,
     // playbook, day and explore scopes). A refusal pauses the queue and alerts, like any cap.
     let reservation: string | null = null;
-    if (reg.max_cost_gbp !== undefined && !dryRun && this.budget) {
+    if (reg.spends && !dryRun && this.budget) {
       try {
         reservation = await reserveForStep(
           this.storage,
           this.cfg,
           this.budget,
           ctx.task,
-          reg.max_cost_gbp,
+          hold,
           new Date(this.now()),
         );
       } catch (e) {
@@ -282,14 +286,7 @@ export class ToolRegistry {
         ? (reportedCost ?? reg.max_cost_gbp ?? reg.cost_gbp_per_call)
         : reg.cost_gbp_per_call;
       if (reservation && this.budget) {
-        await settleStep(
-          this.storage,
-          this.budget,
-          reservation,
-          ctx.task,
-          reg.max_cost_gbp ?? price,
-          price,
-        );
+        await settleStep(this.storage, this.budget, reservation, ctx.task, hold, price);
         reservation = null;
       }
       if (injected && this.keys) for (const k of reg.keys ?? []) await this.keys.used(k, true);
@@ -316,22 +313,8 @@ export class ToolRegistry {
       // we can't tell what the provider charged (never under-count money).
       if (reservation && this.budget) {
         if (e instanceof ToolBlockedError || e instanceof KeyFailedError)
-          await releaseStep(
-            this.storage,
-            this.budget,
-            reservation,
-            ctx.task,
-            reg.max_cost_gbp ?? 0,
-          );
-        else
-          await settleStep(
-            this.storage,
-            this.budget,
-            reservation,
-            ctx.task,
-            reg.max_cost_gbp ?? 0,
-            reg.max_cost_gbp ?? 0,
-          );
+          await releaseStep(this.storage, this.budget, reservation, ctx.task, hold);
+        else await settleStep(this.storage, this.budget, reservation, ctx.task, hold, hold);
       }
       // A spending tool that failed after it may have reached the provider (a timeout, a lost response,
       // a crash while saving): its price is recorded as spent, at what it reported or else its maximum
