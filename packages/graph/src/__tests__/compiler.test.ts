@@ -28,6 +28,33 @@ describe("compiler", () => {
       for (const e of r.errors) expect(e.message.length).toBeGreaterThan(0);
     });
 
+  it("rule mapping: passes a graph that only maps a cell", async () => {
+    const s = baseSpec();
+    s.goal = "Map one Market Map cell.";
+    s.budgetGbp = 1.5;
+    s.state = {
+      cell_id: { type: "string", untrusted: false },
+      measurement: { type: "json", untrusted: true },
+    };
+    s.inputs = ["cell_id"];
+    s.nodes = [
+      {
+        id: "map",
+        kind: "subgraph",
+        ref: "map_cell@1",
+        reads: ["cell_id"],
+        writes: ["measurement"],
+        budget: { maxCostGbp: 1.5, maxDurationS: 3600 },
+      },
+    ];
+    s.edges = [];
+    s.entry = "map";
+    s.exits = ["map"];
+    // A mapping task's cap is the per-cell cap (£1.50), not an outreach task's.
+    const r = await compile(s, lib, policy, { ...baseContext(), perTaskCapGbp: 1.5 });
+    expect(r.errors).toEqual([]);
+  });
+
   it("every rule but 'reproducible' (a property) has at least one failing fixture", () => {
     const covered = new Set(RULE_FIXTURES.map((f) => f.rule));
     for (const r of RULES) if (r !== "reproducible") expect(covered.has(r), r).toBe(true);

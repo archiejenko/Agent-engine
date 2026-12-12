@@ -1,0 +1,115 @@
+{
+  "_note": "Opportunity #1, version 2 (outbound Phase 5, PLAN-outbound.md §1 and §4.3): the same SME website path, fed by the signal origin (a business whose verified facts show the trigger), selling web_build, under the uk@2 pack (named-person and free-mail rules). A new version is a new contract: Archie signs it on its own opportunity_contract card, and its businesses are allocated only through an approved outbound plan. Version 1 stays as signed.",
+  "opportunity_id": "opp_uk_gm_website_retainer_email",
+  "version": 2,
+  "origin": "signal",
+  "offer_id": "web_build",
+  "problem": {
+    "problem_id": "prb_no_modern_website",
+    "evidence_fact_ids": []
+  },
+  "segment": {
+    "segment_id": "seg_uk_gm_ltd_5_100_staff",
+    "market": "UK",
+    "region": "ENG",
+    "filters": {
+      "lad_codes": [
+        "E08000001",
+        "E08000002",
+        "E08000003",
+        "E08000004",
+        "E08000005",
+        "E08000006",
+        "E08000007",
+        "E08000008",
+        "E08000009",
+        "E08000010"
+      ],
+      "staff_min": 5,
+      "staff_max": 100,
+      "include_staff_unknown": true,
+      "sic_exclude": ["64209", "68209", "74990", "99999"],
+      "company_types": ["ltd", "plc"],
+      "require_ch_match": true
+    }
+  },
+  "route": {
+    "route_id": "service_retainer",
+    "offer": {
+      "setup_gbp": null
+    }
+  },
+  "channel": {
+    "channel_id": "cold_email",
+    "market_pack": "uk@2"
+  },
+  "signals": [
+    {
+      "definition_id": "website_age_years@1",
+      "min_confidence": 0.7
+    }
+  ],
+  "arms": {
+    "signal": ["website_age_years"],
+    "offer": ["claim_this_site"],
+    "region": ["ENG"],
+    "price": [
+      {
+        "arm": "P1",
+        "monthly_gbp": null,
+        "assumed": false
+      },
+      {
+        "arm": "P2",
+        "monthly_gbp": null,
+        "assumed": false
+      }
+    ]
+  },
+  "budget": {
+    "total_gbp": 150,
+    "daily_max_gbp": 10
+  },
+  "stages": {
+    "smoke_test": {
+      "cap_gbp": 25,
+      "max_days": 21,
+      "units": {
+        "sends": 50
+      },
+      "exit": {
+        "pass": "positive_replies >= 2",
+        "fail": "positive_replies == 0 && sends >= 50"
+      }
+    },
+    "build_minimum": {
+      "cap_gbp": 25,
+      "max_days": 14
+    },
+    "distribute": {
+      "cap_gbp": 75,
+      "max_days": 45,
+      "exit": {
+        "pass": "paid >= 1 && margin_per_gbp > 0",
+        "fail": "cac_gbp > 3 * first_year_value_gbp"
+      }
+    },
+    "serve": {
+      "cap_gbp": 25,
+      "cost_to_serve_max_gbp_per_month": 40
+    }
+  },
+  "kill_rules": [
+    "stage.spent_gbp >= stage.cap_gbp && !stage.passed",
+    "breaker.tripped_count_7d >= 2",
+    "days_since_start > 60 && paid == 0"
+  ],
+  "success": {
+    "scale_when": "paid >= 3 && margin_per_gbp >= 1.5",
+    "target_margin_per_gbp": 2.0
+  },
+  "autonomy_ceiling": "send_sample",
+  "lane": "open",
+  "assets_expected": ["template", "domain", "eval_set"],
+  "extra_tools": []
+}

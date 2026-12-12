@@ -41,6 +41,14 @@
       "input_usd_per_mtok": 1.5,
       "output_usd_per_mtok": 7.5,
       "cache_read_usd_per_mtok": 0.075
+    },
+    "gemini-4-carbon": {
+      "input_usd_per_mtok": 4.0,
+      "output_usd_per_mtok": 20.0
+    },
+    "gemini-3.8-flash": {
+      "input_usd_per_mtok": 0.75,
+      "output_usd_per_mtok": 3.75
     }
   },
   "roles": {
@@ -82,6 +90,16 @@
       "source": "https://ai.google.dev/gemini-api/docs/pricing",
       "checked_at": "2026-11-27",
       "note": "Google Gemini Developer API, paid tier, Standard (not Batch), per 1M tokens: input $1.50, output $7.50 (output INCLUDES thinking tokens), context caching $0.075 (implicit only). The page now redirects to aistudio.google.com/docs/pricing and shows no last-updated date."
+    },
+    "gemini-4-carbon": {
+      "source": "https://ai.google.dev/gemini-api/docs/pricing",
+      "checked_at": "2026-12-05",
+      "note": "Outbound icp_research (decision D3). Standard $4.00 in / $20.00 out per 1M tokens (thinking billed as output); Batch/Flex $2/$10. Implicit caching only. URL context pages bill as input tokens; Search/Maps grounding 5,000 free a month shared across Gemini 3+, then $14 per 1,000 queries (PLAN-outbound.md §0.4)."
+    },
+    "gemini-3.8-flash": {
+      "source": "https://ai.google.dev/gemini-api/docs/pricing",
+      "checked_at": "2026-12-05",
+      "note": "Outbound list_build (decision D3). Standard $0.75 / $3.75 per 1M through 31 Dec 2026, doubling to $1.50 / $7.50 on 1 Jan 2027; Batch $0.375 / $1.875 (then $0.75 / $3.75). Re-check before 2027 (PLAN-outbound.md §0.4)."
     }
   },
   "website_extractor": {

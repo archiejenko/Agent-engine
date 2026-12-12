@@ -1,0 +1,33 @@
+{
+  "_note": "Shaped from treg's routed contract for treg.people.search (catalog and skill.md, read 2026-12-07: output.people rows, a miss is people == []), NOT recorded from a live call: no live call is made before Phase 8. Values are made up. The treg_people_search parser keeps each row's name, title and employer domain; listed emails, phones, LinkedIn URLs and raw are dropped.",
+  "status": 200,
+  "headers": {
+    "X-Treg-Cost-Micro": "3000",
+    "X-Treg-Call-Id": "call_fixture_search_1",
+    "X-Treg-Served-By": "blitzapi"
+  },
+  "body": {
+    "output": {
+      "people": [
+        {
+          "full_name": "Maria Lopez",
+          "first_name": "Maria",
+          "last_name": "Lopez",
+          "title": "Owner",
+          "company_domain": "bayshoreplumbing.com",
+          "email": "maria@bayshoreplumbing.com",
+          "email_status": "unverified",
+          "linkedin_url": "https://www.linkedin.com/in/example",
+          "location": "Tampa, Florida, United States"
+        }
+      ],
+      "count": 1,
+      "next_cursor": null
+    },
+    "raw": { "results": [{ "phone": "+1 813 555 0100" }] },
+    "_treg": {
+      "served_by": "blitzapi",
+      "strict_filtered": { "removed": 0, "kept": 1, "by": [], "unchecked": 0 }
+    }
+  }
+}

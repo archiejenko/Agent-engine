@@ -10,11 +10,18 @@ interface Option {
 }
 
 /** Decisions you should read in full before choosing: the card links there instead of approving. */
-const READ_FIRST = new Set(["draft", "print_batch", "graph_plan", "claim_publish"]);
+const READ_FIRST = new Set([
+  "draft",
+  "opportunity_draft",
+  "print_batch",
+  "graph_plan",
+  "claim_publish",
+]);
 
 const REVIEW_TYPE: Record<string, ReviewItemType> = {
   lead: "opportunity",
   draft: "draft",
+  opportunity_draft: "draft",
   print_batch: "print_batch",
   claim_publish: "claim",
   quarantine: "quarantine",

@@ -24,6 +24,7 @@ import {
   runwayFigures,
   spendTier,
 } from "@ae/infra";
+import { opportunityPnl } from "@ae/opportunity";
 import type { KeyStore } from "@ae/ports";
 import type { DailyRollupRow, Storage } from "@ae/storage";
 import type { Hono } from "hono";
@@ -907,6 +908,69 @@ const health: PanelDef = {
   },
 };
 
+/**
+ * v4 Phase 5: P&L per opportunity, from the cost and sales ledgers (`opportunityPnl`). Costs split by
+ * kind (acquisition / serve / build / overhead). Point-in-time at the end of the window. Simulated rows
+ * only with synthetic=1, and then labelled.
+ */
+const portfolio_pnl: PanelDef = {
+  cacheable: true,
+  run: async (c) => {
+    const rows: PanelRow[] = [];
+    for (const o of await c.storage.portfolio.opportunities.latest()) {
+      if (o.synthetic && !c.includeSynthetic) continue;
+      const p = await opportunityPnl(c.storage, {
+        opportunity_id: o.opportunity_id,
+        asOf: c.to,
+        includeSynthetic: c.includeSynthetic,
+      });
+      rows.push({
+        key: o.opportunity_id,
+        label: `${o.opportunity_id} v${o.version}`,
+        detail: `${o.stage} · acquisition £${p.costs.acquisition.toFixed(2)} · serve £${p.costs.serve.toFixed(2)} · build £${p.costs.build.toFixed(2)} · overhead £${p.costs.overhead.toFixed(2)}${p.cac_gbp !== null ? ` · CAC £${p.cac_gbp.toFixed(2)}` : ""}`,
+        status: o.status === "killed" ? "bad" : o.status === "running" ? "running" : "info",
+        revenue_gbp: p.revenue_gbp,
+        acquisition_gbp: p.costs.acquisition,
+        serve_gbp: p.costs.serve,
+        build_gbp: p.costs.build,
+        overhead_gbp: p.costs.overhead,
+        spend_gbp: p.total_cost_gbp,
+        margin_gbp: p.margin_gbp,
+        margin_per_gbp: p.total_cost_gbp > 0 ? p.margin_per_gbp : null,
+        // The Leaderboard's fields: net is margin, ROI is margin per £.
+        net_gbp: p.margin_gbp,
+        roi: p.total_cost_gbp > 0 ? p.margin_per_gbp : null,
+        autonomy: o.status,
+        paid: p.paid,
+        cac_gbp: p.cac_gbp,
+        cost_to_serve_gbp_per_month: p.cost_to_serve_gbp_per_month,
+        kind: o.synthetic || p.synthetic_included ? "synthetic" : "real",
+        synthetic: o.synthetic,
+      });
+    }
+    rows.sort(
+      (a, b) => (b.margin_gbp as number) - (a.margin_gbp as number) || a.key.localeCompare(b.key),
+    );
+    const top = Math.max(0, ...rows.map((r) => Math.abs(r.margin_gbp as number)));
+    rows.forEach((r, i) => {
+      r.rank = i + 1;
+      r.bar_share = top > 0 ? round4(Math.abs(r.margin_gbp as number) / top) : 0;
+    });
+    return {
+      kind: "rows",
+      rows,
+      value_kind: rows.some((r) => r.kind === "synthetic") ? "synthetic" : "real",
+      meta: {
+        revenue_gbp: round2(rows.reduce((a, r) => a + (r.revenue_gbp as number), 0)),
+        spend_gbp: round2(rows.reduce((a, r) => a + (r.spend_gbp as number), 0)),
+        margin_gbp: round2(rows.reduce((a, r) => a + (r.margin_gbp as number), 0)),
+      },
+      note: "each opportunity's linked sales minus its costs, split into acquisition, serve, build and overhead; real money only unless simulated rows are shown",
+      empty: "Opportunities appear here once one is proposed; money once it spends or sells.",
+    };
+  },
+};
+
 export const PANELS: Record<PanelQuery, PanelDef> = {
   kpis,
   money_by_day,
@@ -925,6 +989,7 @@ export const PANELS: Record<PanelQuery, PanelDef> = {
   crm_pipeline: { cacheable: true, run: crmPipeline },
   inbox_strip: { cacheable: true, run: inboxStrip },
   vault_learned: { cacheable: true, run: vaultLearned },
+  portfolio_pnl,
 };
 
 /** Panel queries that may be served from the 60-second cache (everything that doesn't read caps). */

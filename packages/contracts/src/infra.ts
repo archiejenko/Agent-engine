@@ -107,6 +107,28 @@ export const ToolRegistration = z
     cost_gbp_per_call: Gbp,
     /** v3 rule 20: API keys this tool needs, by catalogue name. Injected by the registry on live calls only. */
     keys: z.array(z.string().regex(/^[A-Z][A-Z0-9_]{2,63}$/)).optional(),
+    /**
+     * Integrations I1: the tool costs money when it runs (a paid search, an Actor run, a payment), even if
+     * it doesn't act on anyone. Rule 9 counts a spend as an external action, so a spending tool runs in
+     * dry-run under the kill switches and in the sandbox, like an external one; unlike an external one, it
+     * isn't limited to the operator role.
+     */
+    spends: z.boolean().optional(),
+    /**
+     * Integrations I1: the most one call can cost, for tools whose price varies (an Actor run, an x402
+     * payment). The registry reserves this on the budget before the call and settles the real cost after.
+     */
+    max_cost_gbp: z.number().positive().optional(),
+    /**
+     * Outbound hard gate (PLAN-outbound.md §7): the action this tool performs on one business. The
+     * registry refuses the call, dry run or not, unless that business holds a campaign allocation Archie
+     * approved whose state allows the action.
+     */
+    requires_allocation: z
+      .enum(["enrich", "report", "verify_email", "contacts_find", "write", "letter", "send"])
+      .optional(),
+    /** The argument naming the business (a CH number or business id), when the call carries one. */
+    business_arg: z.string().min(1).optional(),
   })
   .superRefine((t, ctx) => {
     if ((t.external || t.serves_customer) && t.allowed_lanes.includes("licensed")) {
@@ -122,6 +144,20 @@ export const ToolRegistration = z
         path: ["allowed_lanes"],
         message:
           "customer-serving tools cannot allow the paid_own_use lane (bought for our own outreach, never resold)",
+      });
+    }
+    if (t.max_cost_gbp !== undefined && t.spends !== true) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["max_cost_gbp"],
+        message: "a tool with a variable cost spends money: set spends: true",
+      });
+    }
+    if (t.max_cost_gbp !== undefined && t.max_cost_gbp < t.cost_gbp_per_call) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["max_cost_gbp"],
+        message: "max_cost_gbp can't be below the usual cost per call",
       });
     }
     if (t.external && t.allowed_roles.some((r) => r !== "operator")) {

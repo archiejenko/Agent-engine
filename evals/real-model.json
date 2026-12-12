@@ -1,0 +1,4 @@
+{
+  "_note": "The last real-model run of each eval set (pnpm eval:nodes --real). A live send needs a passing run for every set at its current hash (evals/manifest.json).",
+  "runs": []
+}

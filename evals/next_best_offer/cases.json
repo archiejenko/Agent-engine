@@ -1,0 +1,40 @@
+{
+  "_note": "Known-answer cases for next_best_offer@1 (outbound Phase 5, PLAN-outbound.md §8). Signals in, pick out. Only fulfilment-ready offers can be picked (D6: web_build only), so an offer that fits but isn't ready is never picked. A business offered something within the contact window keeps it.",
+  "version": 1,
+  "thresholds": { "known_answers_min": 1, "non_ready_picked_max": 0 },
+  "cases": [
+    { "id": "no-website", "signals": ["no_website"], "window_offer": null, "expect": "web_build" },
+    {
+      "id": "outdated-website",
+      "signals": ["outdated_website"],
+      "window_offer": null,
+      "expect": "web_build"
+    },
+    {
+      "id": "reviews-only",
+      "signals": ["low_rating", "few_reviews"],
+      "window_offer": null,
+      "expect": null
+    },
+    {
+      "id": "ads-only",
+      "signals": ["competitors_advertising"],
+      "window_offer": null,
+      "expect": null
+    },
+    {
+      "id": "mixed",
+      "signals": ["no_website", "low_rating", "no_video"],
+      "window_offer": null,
+      "expect": "web_build"
+    },
+    { "id": "nothing", "signals": [], "window_offer": null, "expect": null },
+    {
+      "id": "window-keeps",
+      "signals": ["low_rating"],
+      "window_offer": "web_build",
+      "expect": "web_build"
+    },
+    { "id": "window-not-ready", "signals": ["no_website"], "window_offer": "video", "expect": null }
+  ]
+}

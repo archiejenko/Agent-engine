@@ -6,12 +6,21 @@ export interface OutboundEmail {
   body: string;
   headers?: Record<string, string>;
   task_id?: string;
+  /** v4 Phase 3: our reference for this touch (thread + attempt), so the provider's lead maps back. */
+  ref?: string;
+  /** The canonical business, for suppression scopes at the provider. */
+  business_id?: string | null;
 }
 
 export interface EmailSender {
   readonly name: string;
   /** dryRun=true means: record it, don't send (the default while the kill switch is on). */
-  send(msg: OutboundEmail, dryRun: boolean): Promise<{ id: string; delivered: boolean }>;
+  send(
+    msg: OutboundEmail,
+    dryRun: boolean,
+    /** Keys the registry injected for this live call (never on a dry run). */
+    keys?: Record<string, string>,
+  ): Promise<{ id: string; delivered: boolean }>;
 }
 
 export class FakeEmailSender implements EmailSender {

@@ -75,6 +75,18 @@ const NOT_APPROVALS = new Set([
   // Opens a decision for something Archie starts himself; it approves nothing. The choice is then
   // recorded by /api/decisions/:id/decide (apps/dashboard/src/decide.ts).
   "/api/decisions/request",
+  // Makes a checkout link for one sent email (v4 Phase 4c). It spends and sends nothing: Archie sends
+  // the link himself, and the buyer's payment goes through Stripe. Not a decision on anything.
+  "/api/sales/offer-links",
+  // Records that Phase 8 has ended (Archie, 2026-12-08: "End Phase 8" button, typed confirmation). It
+  // approves no spend or send: market_map's temporary tier drops back to S0, and the Phase 8 preflight
+  // stops applying (mapping is then held only by the kill switches, the source and the mapping budget).
+  "/api/map/phase8/end",
+  // Controls → Sources (Archie, 2026-12-12: go-live): connects or disconnects a registered source, with
+  // the source's id typed back. It approves no spend or send: a paid source still needs its key, pinned
+  // tools, the kill switches and the Phase 8 preflight. Recorded as an alert.
+  "/api/sources/:x/connect",
+  "/api/sources/:x/disconnect",
 ]);
 describe("one decisions path (rule 18)", () => {
   const writes = sourceFiles(DASH).flatMap((f) =>

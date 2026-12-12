@@ -5,6 +5,7 @@ import { requestThenDecide } from "./decide.ts";
 import { EmptyRow } from "./format.tsx";
 import { Health } from "./Health.tsx";
 import { PagePanels } from "./pagePanels.tsx";
+import { Sources } from "./Sources.tsx";
 import { TopUp } from "./TopUp.tsx";
 
 interface ControlsData {
@@ -164,6 +165,7 @@ export function Controls() {
         Promotion needs ≥ 90% success, ≥ 80% approved without edits and zero breaches over the last
         50 tasks. Any breach drops the playbook a level automatically. L3 is the top level.
       </p>
+      <Sources />
       <Budgets />
       <Health />
       <h2>Alerts</h2>

@@ -9,13 +9,21 @@ export interface FunctionDef {
   /** JSON-schema-like description of allowed config keys; {} = no config allowed. */
   config: Record<string, { type: "string" | "number" | "boolean"; required?: boolean }>;
   /** Marks the outreach checks compiler rule 12 looks for. */
-  outreach_check?: "suppression" | "cooldown";
+  outreach_check?: "allocation" | "suppression" | "cooldown";
   /** Can measure a success metric. */
   metric?: boolean;
   cost_gbp: number;
 }
 
 export const FUNCTION_CATALOGUE: FunctionDef[] = [
+  {
+    id: "allocation_gate",
+    description:
+      "Refuses a send to any business without a campaign allocation Archie approved (PLAN-outbound.md §7).",
+    config: {},
+    outreach_check: "allocation",
+    cost_gbp: 0,
+  },
   {
     id: "suppression_check",
     description: "Refuses a send to any suppressed company or address (one global list).",

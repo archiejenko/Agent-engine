@@ -93,6 +93,13 @@ export interface CostEventRow {
   dry_run: boolean;
   playbook?: string | null;
   step_id?: string | null;
+  /** v4 Phase 5: acquisition | serve | build | overhead (`classifyCost`); null on older rows. */
+  cost_kind?: "acquisition" | "serve" | "build" | "overhead" | null;
+  /** The opportunity's lifecycle stage when the cost was incurred, where the writer knew it. */
+  stage?: string | null;
+  market?: string;
+  /** Outbound Phase 5: the business a per-business paid call was for. */
+  business_id?: string | null;
 }
 export interface DailyRollupRow {
   day: string;
@@ -552,6 +559,10 @@ export function graphStorage(db: SqlDriver) {
             ...e,
             playbook: e.playbook ?? null,
             step_id: e.step_id ?? null,
+            business_id: e.business_id ?? null,
+            cost_kind: e.cost_kind ?? null,
+            stage: e.stage ?? null,
+            market: e.market ?? "UK",
             synthetic: e.synthetic ? 1 : 0,
             dry_run: e.dry_run ? 1 : 0,
           } as unknown as Record<string, SqlValue>),
@@ -631,6 +642,13 @@ export function graphStorage(db: SqlDriver) {
           args,
         );
       },
+      /** Every cost event tagged with this opportunity, oldest first (v4 Phase 5 P&L). */
+      forOpportunity: async (opportunityId: string): Promise<CostEventRow[]> =>
+        (
+          await all("SELECT * FROM cost_events WHERE opportunity_id = ? ORDER BY at, event_id", [
+            opportunityId,
+          ])
+        ).map(toCost),
       forRun: async (runId: string): Promise<CostEventRow[]> =>
         (
           await all("SELECT * FROM cost_events WHERE run_id = ? ORDER BY at, event_id", [runId])

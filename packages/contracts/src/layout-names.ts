@@ -40,5 +40,7 @@ export const PANEL_QUERIES = [
   "crm_pipeline",
   "inbox_strip",
   "vault_learned",
+  // v4 Phase 5
+  "portfolio_pnl",
 ] as const;
 export type PanelQuery = (typeof PANEL_QUERIES)[number];

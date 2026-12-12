@@ -1,5 +1,6 @@
 import { loadInfraConfig } from "@ae/config";
 import { K, letterSuppressionKey, processInbox } from "@ae/infra";
+import { makeSuppressor } from "@ae/nodes";
 import { FakeInbox } from "@ae/ports";
 import type { Storage } from "@ae/storage";
 import { openSqliteStorage } from "@ae/storage/sqlite";
@@ -76,7 +77,8 @@ describe("letter opt-out", () => {
       received_at: new Date().toISOString(),
       in_reply_to: null,
     });
-    const r = await processInbox(storage, loadInfraConfig(), inbox, "2000-01-01");
+    const suppress = makeSuppressor({ storage, api: () => null, dryRun: async () => true });
+    const r = await processInbox(storage, loadInfraConfig(), inbox, "2000-01-01", suppress);
     expect(r.opt_outs).toBe(1);
     expect(await storage.suppressions.isSuppressed(letterSuppressionKey("01234567"))).toBe(true);
     expect(await storage.suppressions.isSuppressed("director@acme.example")).toBe(true);

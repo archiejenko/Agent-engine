@@ -14,6 +14,7 @@ import { loadGraphPolicy, loadInfraConfig } from "@ae/config";
 import { SANDBOX_NOTE } from "@ae/contracts";
 import { checkProbe, sandboxCapReason } from "@ae/graph";
 import {
+  allocateForTest,
   checkBudgetAlerts,
   createTask,
   K,
@@ -100,6 +101,8 @@ export async function runGraphG3Gate(_storage: Storage, root: string) {
         source_ref: "opportunity:g3:entity:00000001",
         lane: "open",
       });
+      // Per-business tools (send_email) need an approved campaign allocation (PLAN-outbound.md §7).
+      await allocateForTest(st, loadInfraConfig(), ["00000001"]);
       for (const reg of externals)
         await svc.tools
           .call(
@@ -109,6 +112,7 @@ export async function runGraphG3Gate(_storage: Storage, root: string) {
               task: task as StoredTask,
               role: "operator",
               step_tools: [reg.name],
+              allocation: { business_id: "00000001" },
             },
           )
           .catch(() => undefined);

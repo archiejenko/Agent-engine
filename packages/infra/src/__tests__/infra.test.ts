@@ -27,7 +27,9 @@ import {
 } from "../playbooks/sme_outreach.ts";
 import { type PlaybookImpl, PlaybookRunner } from "../runner.ts";
 import { registerStandardTools } from "../standard-tools.ts";
+import type { SuppressFn } from "../suppress-port.ts";
 import { createTask, nextTaskIds } from "../tasks.ts";
+import { allocateForTest } from "../testing-allocations.ts";
 import { ToolBlockedError, ToolRegistry } from "../tools.ts";
 
 const SKILL = readFileSync(
@@ -87,6 +89,8 @@ function makeRunner(
 beforeEach(async () => {
   storage = await openSqliteStorage(":memory:");
   const ctx = await seedFacts(storage);
+  // Since outbound Phase 3 nothing is sent to a company outside an approved campaign (PLAN-outbound.md §7).
+  await allocateForTest(storage, infra, [ENTITY]);
   playbooks = new Map([["sme_outreach", await parsePlaybook(SKILL)]]);
   queue = new InMemoryQueue();
   tools = new ToolRegistry(storage, infra);
@@ -689,7 +693,19 @@ describe("Phase 5: sending under guardrails, follow-ups, replies, autonomy", () 
       },
     ]);
     // An opt-out is counted, and gets no drafted answer (post_reply).
-    expect(await processInbox(storage, infra, inbox, "2000-01-01")).toEqual({
+    // infra tests can't reach @ae/nodes (it depends on infra): a minimal stand-in that writes the list.
+    const suppress: SuppressFn = async (r) => {
+      const key = (r.email ?? "").toLowerCase();
+      await storage.guardrails.suppression.add({
+        key,
+        reason: r.reason,
+        scope: "address",
+        market: r.market,
+        source: "opt_out",
+      });
+      return { keys: [key], pulled: 0 };
+    };
+    expect(await processInbox(storage, infra, inbox, "2000-01-01", suppress)).toEqual({
       replies: 1,
       opt_outs: 1,
       to_answer: [],

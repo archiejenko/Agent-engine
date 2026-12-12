@@ -1,0 +1,101 @@
+{
+  "_note": "Hand-written known-answer cases for map_cell@1's code (parser, placement, resolution, storage, aggregation). Synthetic businesses; no live data. Extra columns (reviews, owner_name) are planted: the parser must never read them. Postcode \u2192 LAD answers stand in for the ONS lookup.",
+  "version": 1,
+  "thresholds": {
+    "known_answers_min": 1,
+    "personal_data_max": 0
+  },
+  "cases": [
+    {
+      "id": "uk-bolton-plumbers",
+      "region_code": "E08000001",
+      "category": "Plumber",
+      "csv": "query,name,phone,email,website,domain,address,city,state,zip_code,rating,review_count,categories,business_status,claimed,working_hours,google_maps_url,reviews,owner_name\nPlumber,Example Plumbing Ltd,+44 161 000 0001,info@example-plumbing.co.uk,https://example-plumbing.co.uk,example-plumbing.co.uk,\"1 Example Street, Bolton BL1 1AA\",Bolton,England,BL1 1AA,4.7,58,\"Plumber, Heating contractor\",Open,Yes,Mon: 8 AM-6 PM,https://maps.google.com/?cid=1000000000000000001,\"Great job, said Pat Reviewer\",Owner Person\nPlumber,Example Plumbing Ltd,+44 161 000 0001,jane.doe@example-plumbing.co.uk,https://example-plumbing.co.uk,example-plumbing.co.uk,\"1 Example Street, Bolton BL1 1AA\",Bolton,England,BL1 1AA,4.7,58,\"Plumber, Heating contractor\",Open,Yes,Mon: 8 AM-6 PM,https://maps.google.com/?cid=1000000000000000001,,\nPlumber,Dave's Drains,+44 7700 900001,davesdrains@gmail.com,,,\"2 Sample Road, Bolton BL2 2BB\",Bolton,England,BL2 2BB,3.9,7,Plumber,Open,No,,https://maps.google.com/?cid=1000000000000000002,,\nPlumber,No Site Heating,+44 161 000 0003,,,,\"3 Test Lane, Farnworth BL4 3CC\",Bolton,England,BL4 3CC,4.2,12,Plumber,Open,Yes,,https://maps.google.com/?cid=1000000000000000003,,\nPlumber,Closed Pipes,+44 161 000 0004,,,,\"4 Shut Street, Bolton BL1 4DD\",Bolton,England,BL1 4DD,2.8,3,Plumber,Permanently closed,No,,https://maps.google.com/?cid=1000000000000000004,,\nPlumber,Wigan Boilers,+44 1942 000005,office@wiganboilers.co.uk,https://wiganboilers.co.uk,wiganboilers.co.uk,\"5 Pier Road, Wigan WN1 4DD\",Wigan,England,WN1 4DD,4.9,120,Plumber,Open,Yes,,https://maps.google.com/?cid=1000000000000000005,,\nPlumber,Leeds Leaks,+44 113 000 0006,info@leedsleaks.co.uk,https://leedsleaks.co.uk,leedsleaks.co.uk,\"6 Aire Street, Leeds LS1 1AA\",Leeds,England,LS1 1AA,4.5,30,Plumber,Open,Yes,,https://maps.google.com/?cid=1000000000000000006,,\nPlumber,Mystery Plumbing,+44 161 000 0007,,,,\"7 Nowhere Road, Bolton\",Bolton,England,XX1 1XX,4.0,5,Plumber,Open,No,,https://maps.google.com/?cid=1000000000000000007,,\n",
+      "postcodes": {
+        "BL1 1AA": "E08000001",
+        "BL2 2BB": "E08000001",
+        "BL4 3CC": "E08000001",
+        "BL1 4DD": "E08000001",
+        "WN1 4DD": "E08000010",
+        "LS1 1AA": "E08000035"
+      },
+      "entities": [
+        {
+          "entity_id": "12345678",
+          "name": "EXAMPLE PLUMBING LIMITED",
+          "postcode": "BL1 1AA",
+          "lad_code": "E08000001",
+          "sic_codes": ["43220"]
+        }
+      ],
+      "expected": {
+        "rows": 8,
+        "kept": 5,
+        "closed": 1,
+        "out_of_area": 1,
+        "unplaced": 1,
+        "matched": 1,
+        "contacts": 1,
+        "addresses_dropped": 1,
+        "cells": {
+          "UK:E08000001:plumber": {
+            "treg_rows": 4,
+            "treg_with_email": 2,
+            "no_website": 0.75,
+            "ch_match_rate": 0.25,
+            "free_mail_share": 0.5,
+            "web_build": 3,
+            "reputation": 2
+          },
+          "UK:E08000010:plumber": {
+            "treg_rows": 1,
+            "treg_with_email": 1,
+            "no_website": 0,
+            "ch_match_rate": 0,
+            "free_mail_share": 0,
+            "web_build": 0,
+            "reputation": 0
+          }
+        }
+      }
+    },
+    {
+      "id": "us-tampa-roofers",
+      "region_code": "12057",
+      "category": "Roofing contractor",
+      "csv": "query,name,phone,email,website,domain,address,city,state,zip_code,rating,review_count,categories,business_status,claimed,working_hours,google_maps_url,reviews,owner_name\nRoofing contractor,Tampa Roof Co,+1 813 555 0101,info@tamparoof.com,https://tamparoof.com,tamparoof.com,\"1 Bay St, Tampa, FL 33602\",Tampa,FL,33602,4.6,88,Roofing contractor,Open,Yes,,https://maps.google.com/?cid=2000000000000000001,,\nRoofing contractor,Bay Roofing,+1 813 555 0102,bayroofing@yahoo.com,,,\"2 Bay St, Tampa, FL 33602\",Tampa,FL,33602,3.5,4,Roofing contractor,Open,No,,https://maps.google.com/?cid=2000000000000000002,,\nRoofing contractor,Pinellas Roofers,+1 727 555 0103,hello@pinellasroofers.com,https://pinellasroofers.com,pinellasroofers.com,\"3 Central Ave, St. Petersburg, FL 33701\",Tampa,FL,33701,4.8,40,Roofing contractor,Open,Yes,,https://maps.google.com/?cid=2000000000000000003,,\nRoofing contractor,Orlando Roofing,+1 407 555 0104,info@orlandoroofing.com,https://orlandoroofing.com,orlandoroofing.com,\"4 Orange Ave, Orlando, FL 32801\",Tampa,FL,32801,4.1,22,Roofing contractor,Open,Yes,,https://maps.google.com/?cid=2000000000000000004,,\n",
+      "postcodes": {},
+      "entities": [],
+      "expected": {
+        "rows": 4,
+        "kept": 3,
+        "closed": 0,
+        "out_of_area": 1,
+        "unplaced": 0,
+        "matched": 0,
+        "contacts": 2,
+        "addresses_dropped": 0,
+        "cells": {
+          "US:12057:roofing_contractor": {
+            "treg_rows": 2,
+            "treg_with_email": 2,
+            "no_website": 0.5,
+            "ch_match_rate": null,
+            "free_mail_share": 0.5,
+            "web_build": 1,
+            "reputation": 1
+          },
+          "US:12103:roofing_contractor": {
+            "treg_rows": 1,
+            "treg_with_email": 1,
+            "no_website": 0,
+            "ch_match_rate": null,
+            "free_mail_share": 0,
+            "web_build": 0,
+            "reputation": 0
+          }
+        }
+      }
+    }
+  ]
+}

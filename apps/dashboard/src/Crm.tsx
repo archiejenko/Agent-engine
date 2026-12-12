@@ -5,8 +5,10 @@ import { Facts } from "./Facts.tsx";
 import { EmptyRow, label } from "./format.tsx";
 import { Golden } from "./Golden.tsx";
 import { PagePanels } from "./pagePanels.tsx";
+import { SalesLinks } from "./Sales.tsx";
 
 const STAGES = [
+  "mapped",
   "new",
   "contacted",
   "engaged",
@@ -17,7 +19,11 @@ const STAGES = [
   "opted_out",
 ];
 interface Row {
-  entity_id: string;
+  /** The canonical id the CRM is keyed on: gb-ch:<number>, us-<state>:<id> or bz:<id>. */
+  business_id: string;
+  entity_id: string | null;
+  market: "UK" | "US";
+  origins: string;
   name: string;
   stage: string;
   expected_value_gbp: number | null;
@@ -55,7 +61,7 @@ function CompanyList() {
       <div className="filters">
         <input
           type="search"
-          placeholder="Name or company number"
+          placeholder="Name, company number or business id"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           aria-label="Search companies"
@@ -79,6 +85,7 @@ function CompanyList() {
         <thead>
           <tr>
             <th align="left">Company</th>
+            <th align="left">Market</th>
             <th align="left">Stage</th>
             <th>Value</th>
             <th align="left">Last contact</th>
@@ -86,12 +93,16 @@ function CompanyList() {
           </tr>
         </thead>
         <tbody>
-          {d && d.rows.length === 0 && <EmptyRow cols={5}>No companies match.</EmptyRow>}
+          {d && d.rows.length === 0 && <EmptyRow cols={6}>No companies match.</EmptyRow>}
           {d?.rows.map((r) => (
-            <tr key={r.entity_id}>
+            <tr key={r.business_id}>
               <td>
-                <a href={`#/crm/${r.entity_id}`}>{r.name}</a>
+                <a href={`#/crm/${encodeURIComponent(r.business_id)}`}>{r.name}</a>
                 {r.synthetic && <span className="kind kind-synthetic">SIMULATED</span>}
+              </td>
+              <td>
+                {r.market}
+                {r.origins && <small className="muted"> · {r.origins}</small>}
               </td>
               <td>{stageName(r.stage)}</td>
               <td align="right">
@@ -154,19 +165,204 @@ interface CompanyHistory {
   }[];
 }
 
-function CompanyView({ id }: { id: string }) {
-  const [h, setH] = useState<CompanyHistory | null>(null);
+/** The Companies House number behind a CRM id (an 8-char number or gb-ch:<number>), else null. */
+const chNumberOf = (id: string): string | null => {
+  const n = id.startsWith("gb-ch:") ? id.slice(6) : id;
+  return /^[A-Z0-9]{8}$/i.test(n) ? n.toUpperCase() : null;
+};
+
+interface CustomerAccount {
+  customer: boolean;
+  lifetime_value_gbp: number;
+  payments: number;
+  first_paid_at: string | null;
+  offers_bought: string[];
+  cross_sell: { allowed: boolean; why: string; offer_id: string | null; next_at: string | null };
+}
+
+/** Outbound Phase 6: lifetime value and the cross-sell window (one per 60 days). Read-only. */
+function AccountPanel({ id }: { id: string }) {
+  const [a, setA] = useState<CustomerAccount | null>(null);
+  const [err, setErr] = useState<string | null>(null);
   useEffect(() => {
-    getJson<CompanyHistory>(`/api/crm/${id}?synthetic=1`).then(setH, () => setH(null));
+    getJson<CustomerAccount>(`/api/outbound/customers/${encodeURIComponent(id)}?synthetic=1`).then(
+      (x) => {
+        setA(x);
+        setErr(null);
+      },
+      (e: Error) => setErr(e.message),
+    );
+  }, [id]);
+  return (
+    <div data-testid="crm-account">
+      <h3>Account</h3>
+      {err && <p role="alert">Couldn't load the account: {err}</p>}
+      {a && !a.customer && <p className="muted">Not a customer yet.</p>}
+      {a?.customer && (
+        <>
+          <p>
+            Lifetime value <b>£{a.lifetime_value_gbp.toFixed(2)}</b> from {a.payments}{" "}
+            {a.payments === 1 ? "payment" : "payments"}
+            {a.first_paid_at ? `, customer since ${a.first_paid_at.slice(0, 10)}` : ""}.
+            {a.offers_bought.length > 0 && <> Bought: {a.offers_bought.join(", ")}.</>}
+          </p>
+          <p>
+            Next offer:{" "}
+            {a.cross_sell.allowed
+              ? `${a.cross_sell.offer_id} can be offered now (once per 60 days).`
+              : `${a.cross_sell.why}${a.cross_sell.next_at ? `; next from ${a.cross_sell.next_at.slice(0, 10)}` : ""}.`}
+          </p>
+        </>
+      )}
+    </div>
+  );
+}
+
+interface CrmDetail {
+  business_id: string;
+  market: string | null;
+  region: string | null;
+  cells: { cell_id: string; rating: number | null; review_count: number | null }[];
+  origins: { first_found_by: string | null; also_seen_by: string[] };
+  signals: { definition_id: string; value: string | null; source_id: string | null; at: string }[];
+  contacts: {
+    contact_id: string;
+    kind: string;
+    email: string | null;
+    source_id: string;
+    provider: string | null;
+    verify_result: string | null;
+    verified_at: string | null;
+  }[];
+  offers: {
+    scores: { offer_id: string; score: number; ready: boolean }[];
+    pick: string | null;
+    why: string;
+  };
+  campaigns: { opportunity_id: string; origin: string; state: string; cell_id: string | null }[];
+  last_touch_at: string | null;
+  value: { expected_gbp: number | null; real_gbp: number };
+  spent_gbp: number;
+}
+
+/** Outbound Phase 7 (prompt §10): the CRM row's outbound fields. Read-only; agents never set a stage. */
+function OutboundPanel({ id }: { id: string }) {
+  const [d, setD] = useState<CrmDetail | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => {
+    getJson<CrmDetail>(`/api/outbound/crm/${encodeURIComponent(id)}`).then(
+      (x) => {
+        setD(x);
+        setErr(null);
+      },
+      (e: Error) => setErr(e.message),
+    );
+  }, [id]);
+  return (
+    <div data-testid="crm-outbound">
+      <h3>Outbound</h3>
+      {err && <p role="alert">Couldn't load the outbound record: {err}</p>}
+      {!d && !err && <p className="muted">Loading…</p>}
+      {d && (
+        <ul className="crm-outbound">
+          <li>
+            Where: {d.market ?? "–"}
+            {d.region ? `, ${d.region}` : ""}
+            {d.cells.length
+              ? ` · cell ${d.cells.map((c) => c.cell_id).join(", ")}`
+              : " · not in a mapped cell"}
+          </li>
+          <li>
+            Found by: {d.origins.first_found_by ?? "–"}
+            {d.origins.also_seen_by.length
+              ? ` (also seen by ${d.origins.also_seen_by.join(", ")})`
+              : ""}
+          </li>
+          <li>
+            Maps rating:{" "}
+            {d.cells.find((c) => c.rating !== null)
+              ? d.cells
+                  .filter((c) => c.rating !== null)
+                  .map((c) => `${c.rating} (${c.review_count ?? 0} reviews)`)
+                  .join("; ")
+              : "–"}
+            {" · rank: not measured yet"}
+          </li>
+          <li>
+            Signals:{" "}
+            {d.signals.length
+              ? d.signals
+                  .map(
+                    (x) => `${x.definition_id} (${x.source_id ?? "engine"}, ${x.at.slice(0, 10)})`,
+                  )
+                  .join("; ")
+              : "none"}
+          </li>
+          <li data-testid="crm-contacts">
+            Contacts:{" "}
+            {d.contacts.length
+              ? d.contacts
+                  .map(
+                    (c) =>
+                      `${c.email ?? "no address"} (${c.kind === "named_person" ? "named person" : "role address"}, from ${c.source_id}${c.provider ? ` via ${c.provider}` : ""}, ${c.verify_result ?? "not checked"})`,
+                  )
+                  .join("; ")
+              : "none found"}
+          </li>
+          <li data-testid="crm-offer">
+            Offer: {d.offers.pick ?? "none"} ({d.offers.why})
+            {d.offers.scores.some((x) => x.score > 0)
+              ? ` · scores ${d.offers.scores
+                  .filter((x) => x.score > 0)
+                  .map((x) => `${x.offer_id} ${x.score}${x.ready ? "" : " (not ready)"}`)
+                  .join(", ")}`
+              : ""}
+          </li>
+          <li>
+            Campaigns:{" "}
+            {d.campaigns.length
+              ? d.campaigns.map((c) => `${c.opportunity_id} (${c.origin}, ${c.state})`).join("; ")
+              : "none"}
+            {d.last_touch_at ? ` · last email ${d.last_touch_at.slice(0, 10)}` : ""}
+          </li>
+          <li data-testid="crm-value">
+            Value:{" "}
+            {d.value.expected_gbp === null
+              ? "–"
+              : `£${d.value.expected_gbp.toFixed(2)} expected (assumed)`}
+            {` · £${d.value.real_gbp.toFixed(2)} paid · £${d.spent_gbp.toFixed(2)} spent on it so far`}
+          </li>
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function CompanyView({ id }: { id: string }) {
+  const ch = chNumberOf(id);
+  const [h, setH] = useState<CompanyHistory | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    getJson<CompanyHistory>(`/api/crm/${encodeURIComponent(id)}?synthetic=1`).then(
+      (x) => {
+        setH(x);
+        setFailed(false);
+      },
+      () => {
+        setH(null);
+        setFailed(true);
+      },
+    );
   }, [id]);
   return (
     <>
       <p>
         <a href="#/crm">← All companies</a>
       </p>
+      {failed && <p style={{ color: "crimson" }}>Couldn't load this company.</p>}
       {h && (
         <>
-          <h2>
+          <h2 style={{ overflowWrap: "anywhere" }}>
             {h.row?.name ?? id} <small className="muted">{id}</small>
           </h2>
           <p>
@@ -222,6 +418,9 @@ function CompanyView({ id }: { id: string }) {
               ))}
             </>
           )}
+          <OutboundPanel id={id} />
+          <AccountPanel id={id} />
+          {ch && <SalesLinks entity={ch} />}
           <h3>Work</h3>
           <table>
             <tbody>
@@ -239,7 +438,14 @@ function CompanyView({ id }: { id: string }) {
         </>
       )}
       <h3>Verified facts</h3>
-      <Company id={id} />
+      {ch ? (
+        <Company id={ch} />
+      ) : (
+        <p className="muted">
+          No verified facts yet: they come from Companies House, and this business isn't a UK
+          company.
+        </p>
+      )}
     </>
   );
 }
@@ -275,7 +481,16 @@ function Companies({ view }: { view: "board" | "table" }) {
 }
 
 export function Crm({ route }: { route: string }) {
-  const id = route.match(/^\/crm\/([A-Za-z0-9]{8})/)?.[1]?.toUpperCase();
+  // A business id (gb-ch:<number>, us-<state>:<id>, bz:<id>), or an old 8-character company number
+  // (still accepted: it is the gb-ch alias). The facts and verify tabs aren't ids.
+  const raw = route.match(/^\/crm\/([^/?#]+)$/)?.[1];
+  const decoded = raw ? decodeURIComponent(raw) : null;
+  const id =
+    decoded && /^[A-Za-z0-9]{8}$/.test(decoded) && !["facts", "verify"].includes(decoded)
+      ? `gb-ch:${decoded.toUpperCase()}`
+      : decoded && /^(gb-ch|us-[a-z]{2}|bz):/i.test(decoded)
+        ? decoded
+        : null;
   if (id) return <CompanyView id={id} />;
   const tab = route.startsWith("/crm/facts")
     ? "facts"

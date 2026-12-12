@@ -134,7 +134,17 @@ async function open(
   return page;
 }
 
-const pill = (p: Page) => p.textContent("[data-pill-text]");
+/** The pill's text once the status request has answered (it reads "Checking…" until then). */
+const pill = async (p: Page) => {
+  await p
+    .waitForFunction(
+      () => document.querySelector("[data-pill-text]")?.textContent?.trim() !== "Checking…",
+      undefined,
+      { timeout: 10_000 },
+    )
+    .catch(() => {});
+  return p.textContent("[data-pill-text]");
+};
 const sideways = (p: Page) =>
   p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 

@@ -1,0 +1,11 @@
+{
+  "_note": "Shaped from the provider's documented examples (read 2026-12-05), NOT recorded from a live call: no live call is made before Phase 8. Values are made up. developers.neverbounce.com/reference/single-check example.",
+  "status": 200,
+  "body": {
+    "status": "success",
+    "result": "valid",
+    "flags": ["has_dns", "has_dns_mx", "smtp_connectable"],
+    "suggested_correction": "",
+    "execution_time": 350
+  }
+}

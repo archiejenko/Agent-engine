@@ -1,0 +1,96 @@
+{
+  "_note": "Outbound overhaul (PLAN-outbound.md §8; decision D6, 2026-12-05). The offers the plan generator scores. Only web_build is fulfilment_ready (it is the claim-this-site path); the others are false until Archie flips them in a new config version. Every price and cost here is a PLACEHOLDER (assumed: true, rule 23): web_build's GBP price mirrors products.json claim_site.setup_fee_gbp, itself a placeholder. Offer-fit scores are computed for every offer, so the plan card shows demand for each (D6). uses_rank: the report runs Local Falcon Maps rank only for offers that use rank (marketing, reputation): Archie, 2026-12-05.",
+  "version": 2,
+  "offers": [
+    {
+      "offer_id": "web_build",
+      "version": 1,
+      "name": "Website build (claim this site)",
+      "trigger_signals": ["no_website", "outdated_website"],
+      "price_gbp": 149,
+      "price_usd": 199,
+      "cost_to_serve_gbp": 40,
+      "fulfilment_ready": true,
+      "daily_fulfilment_cap": 5,
+      "uses_rank": false,
+      "assumed": true,
+      "notes": "The existing claim-this-site path (v2 Phase 4). Price mirrors products.json until Archie sets it."
+    },
+    {
+      "offer_id": "marketing",
+      "version": 1,
+      "name": "Local marketing (Google Maps and ads)",
+      "trigger_signals": ["competitors_advertising", "low_rank"],
+      "price_gbp": 250,
+      "price_usd": 300,
+      "cost_to_serve_gbp": 100,
+      "fulfilment_ready": false,
+      "daily_fulfilment_cap": 0,
+      "uses_rank": true,
+      "assumed": true
+    },
+    {
+      "offer_id": "video",
+      "version": 1,
+      "name": "Short promotional video",
+      "trigger_signals": ["no_video"],
+      "price_gbp": 300,
+      "price_usd": 350,
+      "cost_to_serve_gbp": 120,
+      "fulfilment_ready": false,
+      "daily_fulfilment_cap": 0,
+      "uses_rank": false,
+      "assumed": true
+    },
+    {
+      "offer_id": "reputation",
+      "version": 1,
+      "name": "Reviews and reputation",
+      "trigger_signals": ["low_rating", "few_reviews", "unanswered_reviews"],
+      "price_gbp": 150,
+      "price_usd": 180,
+      "cost_to_serve_gbp": 50,
+      "fulfilment_ready": false,
+      "daily_fulfilment_cap": 0,
+      "uses_rank": true,
+      "assumed": true
+    },
+    {
+      "offer_id": "sales_systems",
+      "version": 1,
+      "name": "Sales systems (enquiry handling and follow-up)",
+      "trigger_signals": ["low_reply_rate"],
+      "price_gbp": 400,
+      "price_usd": 480,
+      "cost_to_serve_gbp": 150,
+      "fulfilment_ready": false,
+      "daily_fulfilment_cap": 0,
+      "uses_rank": false,
+      "assumed": true
+    }
+  ],
+  "next_best_offer": {
+    "version": 1,
+    "_note": "next_best_offer@1 (outbound Phase 5, PLAN-outbound.md §8). Deterministic: each offer's score is the sum of the weights of its trigger signals the business shows. Only fulfilment-ready offers can be picked; every offer is scored (D6). One offer per contact window: a business offered something in the last contact_window_days keeps that offer. Weights are ASSUMED (rule 23) until the ledger measures them.",
+    "assumed": true,
+    "contact_window_days": 60,
+    "weights": {
+      "no_website": 3,
+      "outdated_website": 2,
+      "competitors_advertising": 2,
+      "low_rank": 2,
+      "no_video": 1,
+      "low_rating": 2,
+      "few_reviews": 1,
+      "unanswered_reviews": 2,
+      "low_reply_rate": 1
+    },
+    "engine_signals": [
+      {
+        "definition_id": "website_age_years",
+        "signal": "outdated_website",
+        "min_value": 5
+      }
+    ]
+  }
+}

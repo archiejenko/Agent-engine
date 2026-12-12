@@ -169,19 +169,40 @@ var and redeploy.
 - After logging in with your email → the dashboard shows **API health: ok**.
 - `curl https://engine.ejtech.co.uk/api/health` without logging in → blocked.
 
-## Public routes (later, not needed for the dashboard)
+## Public routes and the public host (needed for checkout links)
 
 The same Worker also serves public paths (`/x402/*`, `/webhooks/*`, `/demo/*`, `/stop/*`, `/claim/*`,
 `/s/*`, `/public/*`). Behind the domain-wide Access app nobody else can reach them, which is fine while
-everything is in dry-run. When one goes live, give it its own hostname (for example
-`api.ejtech.co.uk`) as a second Custom Domain on this Worker, and add a separate Access app for that
-hostname with the action **Bypass**. The more specific app wins over the wildcard.
+everything is in dry-run.
+
+Checkout links (`/claim/offer/…`) must be public, so they live on their own hostname. Your conditions
+(2026-12-04) are enforced in code:
+- the Worker answers claim pages **only** on the public host, and never answers `/api` there;
+- `pnpm cf:deploy` reads your Access apps before deploying and **stops the deploy** if a claim page would
+  sit behind Access, or if the dashboard's `/api` would be public; after deploying it opens a claim page
+  on the public host and fails if Access answers instead of the Worker;
+- each visitor IP gets 20 requests a minute on claim pages (the `CLAIM_RATE_LIMIT` binding).
+
+Steps (once, about 10 minutes):
+1. Pick the host, for example `sites.ejtech.co.uk` (a subdomain that never sends email).
+2. In `apps/api/wrangler.jsonc`: set `"PUBLIC_BASE_URL": "https://sites.ejtech.co.uk"` under `vars`, and
+   add `{ "pattern": "sites.ejtech.co.uk", "custom_domain": true }` to `routes`. Also set
+   `claim_site.base_url` in `packages/config/src/products.json` to the same URL.
+3. Cloudflare dashboard → **Zero Trust → Access controls → Applications → Add an application →
+   Self-hosted**. Application domain: `sites.ejtech.co.uk` (the whole host, no path). Add a policy with
+   **Action: Bypass**, **Include: Everyone**. Save. The more specific app wins over the wildcard.
+4. Give the deploy token read access to Access: **Account API tokens** → edit the token → add
+   **Account → Access: Apps and Policies → Read**. Without it the deploy stops with a 403 message.
+5. Run the Deploy workflow. The log shows `ok … is public ("…", Bypass)` for each claim path.
+
+With `PUBLIC_BASE_URL` empty (today), claim pages answer on no host and the check skips.
 
 ## API token (GitHub Actions)
 
 Cloudflare dashboard → **Account API tokens** → **Create Token** → "Edit Cloudflare Workers"
 template, then add **Account → D1 → Edit** and **Account → Workers R2 Storage → Edit** (the
-data layer's file bucket). Scope it to your one account and the `ejtech.co.uk` zone.
+data layer's file bucket), and **Account → Access: Apps and Policies → Read** (the pre-deploy check
+that claim pages aren't behind Access). Scope it to your one account and the `ejtech.co.uk` zone.
 Save it as the secret `CLOUDFLARE_API_TOKEN` on the GitHub environment **production** (repo →
 Settings → Environments → production), next to `CLOUDFLARE_ACCOUNT_ID`. Never commit it. To replace
 it, create a new token, update the secret, then delete the old token in Cloudflare.

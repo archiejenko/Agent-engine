@@ -142,6 +142,14 @@
           "drill": "/controls"
         },
         {
+          "id": "portfolio_pnl",
+          "title": "Opportunity P&L",
+          "component": "Leaderboard",
+          "query": "portfolio_pnl",
+          "span": 4,
+          "refresh_s": 60
+        },
+        {
           "id": "spend_split",
           "title": "Spend split",
           "component": "SegmentedBar",

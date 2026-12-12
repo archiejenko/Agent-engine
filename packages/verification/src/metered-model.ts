@@ -1,4 +1,5 @@
 import type { ModelsConfig } from "@ae/config";
+import { tagCost } from "@ae/config";
 import { type CostMeter, costGbp, type ModelClient, type ModelRequest } from "@ae/ports";
 import type { Storage } from "@ae/storage";
 
@@ -47,29 +48,31 @@ export function meteredModel(inner: ModelClient, d: MeterDeps): ModelClient {
       const res = await inner.complete(req);
       const m = req.meter ?? {};
       const amount = priceOfCall(d.models, res.model, res.usage);
-      await d.storage.costEvents.add({
-        event_id: crypto.randomUUID(),
-        at: (d.now?.() ?? new Date()).toISOString(),
-        run_id: m.run_id ?? null,
-        graph_id: m.graph_id ?? null,
-        graph_version: m.graph_version ?? null,
-        node_id: m.node_id ?? null,
-        task_id: m.task_id ?? null,
-        opportunity_id: m.opportunity_id ?? null,
-        revenue_path: m.revenue_path ?? null,
-        shape_fingerprint: m.shape ?? null,
-        mode: m.mode ?? d.mode ?? "live",
-        category: "model",
-        unit: "model_call",
-        quantity: 1,
-        unit_price_gbp: amount,
-        amount_gbp: amount,
-        price_table_version: d.models.price_table_version,
-        synthetic: res.model === "fake-model" || m.synthetic === true,
-        dry_run: false,
-        playbook: m.playbook ?? null,
-        step_id: m.step_id ?? null,
-      });
+      await d.storage.costEvents.add(
+        tagCost({
+          event_id: crypto.randomUUID(),
+          at: (d.now?.() ?? new Date()).toISOString(),
+          run_id: m.run_id ?? null,
+          graph_id: m.graph_id ?? null,
+          graph_version: m.graph_version ?? null,
+          node_id: m.node_id ?? null,
+          task_id: m.task_id ?? null,
+          opportunity_id: m.opportunity_id ?? null,
+          revenue_path: m.revenue_path ?? null,
+          shape_fingerprint: m.shape ?? null,
+          mode: m.mode ?? d.mode ?? "live",
+          category: "model",
+          unit: "model_call",
+          quantity: 1,
+          unit_price_gbp: amount,
+          amount_gbp: amount,
+          price_table_version: d.models.price_table_version,
+          synthetic: res.model === "fake-model" || m.synthetic === true,
+          dry_run: false,
+          playbook: m.playbook ?? null,
+          step_id: m.step_id ?? null,
+        }),
+      );
       return res;
     },
   };
@@ -88,6 +91,19 @@ export function withMeter(model: ModelClient, meter: CostMeter): ModelClient {
   return labelled;
 }
 
+/**
+ * The portfolio opportunity a task works for: its `opportunity_touch` (touches and interested replies),
+ * else its source ref (`opportunity:<id>@<version>:…`, or the Phase 2 `opportunity:<id>:…`).
+ */
+export function opportunityOfTask(task: {
+  source_ref: string;
+  state?: Record<string, unknown>;
+}): string | null {
+  const ot = task.state?.opportunity_touch as { opportunity_id?: unknown } | undefined;
+  if (typeof ot?.opportunity_id === "string" && ot.opportunity_id) return ot.opportunity_id;
+  return task.source_ref.match(/^opportunity:([^:@]+)/)?.[1] ?? null;
+}
+
 /** Cost labels for a task step. */
 export function taskMeter(
   task: {
@@ -96,6 +112,7 @@ export function taskMeter(
     revenue_path: string;
     source_ref: string;
     synthetic?: boolean;
+    state?: Record<string, unknown>;
   },
   step_id: string | null,
   extra: CostMeter = {},
@@ -105,7 +122,7 @@ export function taskMeter(
     playbook: task.playbook,
     step_id,
     revenue_path: task.revenue_path,
-    opportunity_id: task.source_ref.match(/^opportunity:([^:]+)/)?.[1] ?? null,
+    opportunity_id: opportunityOfTask(task),
     synthetic: task.synthetic === true,
     ...extra,
   };

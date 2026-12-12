@@ -38,10 +38,10 @@
       "tools": []
     },
     {
-      "name": "EMAIL_API_KEY",
-      "label": "Email sending provider",
-      "host": "not chosen yet",
-      "purpose": "Sending outreach and customer emails (provider chosen later, decision D1).",
+      "name": "SMARTLEAD_API_KEY",
+      "label": "Smartlead (email sending)",
+      "host": "server.smartlead.ai",
+      "purpose": "Sending outreach and customer emails through Smartlead (integrations plan, decision 2). Only the last hop: every send still passes the engine's own checks first. Host to confirm against Smartlead's API docs in phase I3.",
       "model": false,
       "playbooks": [
         "sme_outreach",
@@ -51,7 +51,8 @@
         "monitoring_subscription",
         "watch_alert"
       ],
-      "tools": ["send_email"]
+      "tools": ["send_email"],
+      "aliases": ["EMAIL_API_KEY"]
     },
     {
       "name": "STRIPE_SECRET_KEY",
@@ -75,10 +76,99 @@
       "name": "GEMINI_API_KEY",
       "label": "Gemini API",
       "host": "generativelanguage.googleapis.com",
-      "purpose": "Website extraction with Gemini 4 Hydrogen, only when models.json website_extractor.model is \"gemini-4-hydrogen\". No agent uses it.",
+      "purpose": "Gemini, behind the ModelClient port only: website extraction (when models.json website_extractor.model is a Gemini model), and the outbound overhaul's icp_research (gemini-4-carbon) and list_build (gemini-3.8-flash) nodes (decision D3, 2026-12-05). Every other agent role stays on Claude.",
       "model": false,
-      "playbooks": ["website_ingest"],
+      "playbooks": ["website_ingest", "icp_research", "list_build"],
       "tools": []
+    },
+    {
+      "name": "SMARTLEAD_WEBHOOK_SECRET",
+      "label": "Smartlead webhook signing secret",
+      "host": "smartlead.ai",
+      "purpose": "Checking that reply, bounce and unsubscribe notifications really came from Smartlead (Standard Webhooks signature, starts with whsec_). Used from integrations phase I3.",
+      "model": false,
+      "playbooks": ["sme_outreach", "post_reply"],
+      "tools": []
+    },
+    {
+      "name": "EXA_API_KEY",
+      "label": "Exa (web search)",
+      "host": "mcp.exa.ai",
+      "purpose": "Research tools: web search and page reading for the sense stage (paid_own_use lane). Runs live only once its tools are pinned and the kill switch allows spending.",
+      "model": false,
+      "playbooks": [],
+      "tools": ["exa_search", "exa_fetch"]
+    },
+    {
+      "name": "APIFY_TOKEN",
+      "label": "Apify",
+      "host": "mcp.apify.com",
+      "purpose": "Approved business-listing Actors only (no people or profile scrapers, no Google Maps scrapers). None approved yet.",
+      "model": false,
+      "playbooks": [],
+      "tools": []
+    },
+    {
+      "name": "GITHUB_AGENT_PAT",
+      "label": "GitHub (agent PRs, this repo only)",
+      "host": "api.githubcopilot.com",
+      "purpose": "Fine-grained token for this repository only (Contents and Pull requests read/write, no Workflows). Agents read files and propose brain/playbook changes as PRs on agent/* branches; Archie merges. PR creation stays off until Archie unfreezes brain PRs. Turn on branch protection for main first.",
+      "model": false,
+      "playbooks": [],
+      "tools": []
+    },
+    {
+      "name": "CDP_API_KEY_ID",
+      "label": "Coinbase CDP API key ID",
+      "host": "api.cdp.coinbase.com",
+      "purpose": "The engine paying for x402 services within hard limits (testnet until Archie approves mainnet). Used from integrations phase I5.",
+      "model": false,
+      "playbooks": [],
+      "tools": []
+    },
+    {
+      "name": "CDP_API_KEY_SECRET",
+      "label": "Coinbase CDP API key secret",
+      "host": "api.cdp.coinbase.com",
+      "purpose": "Pairs with CDP_API_KEY_ID. Used from integrations phase I5.",
+      "model": false,
+      "playbooks": [],
+      "tools": []
+    },
+    {
+      "name": "CDP_WALLET_SECRET",
+      "label": "Coinbase CDP wallet secret",
+      "host": "api.cdp.coinbase.com",
+      "purpose": "Signs x402 payments from the engine's CDP wallet. Never leaves the key ring. Used from integrations phase I5.",
+      "model": false,
+      "playbooks": [],
+      "tools": []
+    },
+    {
+      "name": "TREG_API_TOKEN",
+      "label": "treg (MapsData scrapes, work-email finder)",
+      "host": "treg.to",
+      "purpose": "Outbound overhaul: Google Maps lead scrapes through MapsData (the Market Map) and the routed work-email finder. Sent as X-Treg-Token. An org-scoped agent token (treg org agent-new), never a personal sign-in. Every paid call carries X-Treg-Route-Max-Cost and an Idempotency-Key.",
+      "model": false,
+      "playbooks": [],
+      "tools": [
+        "maps_scrape_validate",
+        "maps_scrape_start",
+        "maps_scrape_status",
+        "maps_scrape_results",
+        "people_email_find"
+      ],
+      "aliases": ["TREG_TOKEN"]
+    },
+    {
+      "name": "NEVERBOUNCE_API_KEY",
+      "label": "NeverBounce (email verification)",
+      "host": "api.neverbounce.com",
+      "purpose": "Outbound overhaul: verifies a named work email before any send (only 'valid' passes). NeverBounce takes the key in the URL query: the port builds that URL itself and never logs, caches or returns it.",
+      "model": false,
+      "playbooks": [],
+      "tools": ["verify_email"],
+      "aliases": []
     }
   ]
 }

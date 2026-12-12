@@ -1,0 +1,26 @@
+{
+  "_note": "Shaped from the provider's documented examples (read 2026-12-05), NOT recorded from a live call: no live call is made before Phase 8. Values are made up. generateContent with URL context + Search grounding; groundingMetadata.webSearchQueries lists the queries (Google may bill more).",
+  "status": 200,
+  "body": {
+    "candidates": [
+      {
+        "content": {
+          "parts": [
+            {
+              "text": "{\"summary\":\"Websites for trades\",\"icps\":[]}"
+            }
+          ]
+        },
+        "finishReason": "STOP",
+        "groundingMetadata": {
+          "webSearchQueries": ["example web design pricing uk", "example web design reviews"]
+        }
+      }
+    ],
+    "usageMetadata": {
+      "promptTokenCount": 24000,
+      "candidatesTokenCount": 3000,
+      "thoughtsTokenCount": 5000
+    }
+  }
+}

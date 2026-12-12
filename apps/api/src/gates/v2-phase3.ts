@@ -2,6 +2,7 @@ import { join } from "node:path";
 import { AgentService, fakeModel, type GateCriterion, loadPlaybooks } from "@ae/agent-runner";
 import { loadInfraConfig } from "@ae/config";
 import {
+  allocateForTest,
   BudgetBook,
   createTask,
   K,
@@ -25,6 +26,10 @@ import { createApp } from "../app.ts";
 export async function runV2Phase3Gate(storage: Storage, root: string) {
   const cfg = loadInfraConfig();
   const playbooks = await loadPlaybooks(join(root, "playbooks"));
+  // The gate's tasks act for company 00000000; since outbound Phase 3 that company must be in an
+  // approved campaign before any outreach step runs (PLAN-outbound.md §7).
+  if (!(await storage.campaignAllocations.forBusiness("gb-ch:00000000")).length)
+    await allocateForTest(storage, cfg, ["00000000"]);
   const app = createApp({ runtime: "node", storage: () => storage });
   const post = (path: string, body: unknown) =>
     app.request(path, {

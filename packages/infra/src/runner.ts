@@ -1,5 +1,6 @@
 import type { InfraConfig, ModelsConfig } from "@ae/config";
 import type { Role } from "@ae/contracts";
+import { assertAllocated } from "@ae/guardrails";
 import { costGbp, type ModelClient } from "@ae/ports";
 import type { Storage, StoredTask } from "@ae/storage";
 import { type BudgetPort, releaseStep, reserveForStep, settleStep } from "./budget.ts";
@@ -8,6 +9,17 @@ import { playbooksPausedByKeys } from "./keys.ts";
 import { type CostMode, meteredModel, taskMeter, withMeter } from "./metered-model.ts";
 import type { LoadedPlaybook } from "./playbook.ts";
 import type { ToolCallRecord, ToolRegistry, ToolResult } from "./tools.ts";
+
+/**
+ * The outbound hard gate for the older playbooks (PLAN-outbound.md §7): a playbook that writes to or
+ * contacts one company runs none of its steps (no brief, no draft, no letter) unless that company is in
+ * a campaign Archie approved. Checked in the one step executor, which the runner and both graph runtimes
+ * share. The company is the last part of the task's source_ref (`entity:<number>`).
+ */
+export const OUTREACH_PLAYBOOK_ACTION: Readonly<Record<string, "write" | "letter">> = {
+  sme_outreach: "write",
+  sme_letter: "letter",
+};
 
 /**
  * Executes a task through its playbook: each role step gets ONLY the tools its step lists, outputs
@@ -254,6 +266,12 @@ export class PlaybookRunner {
     const roleImpl = impl.roles[step.id];
     if (!roleImpl) throw new Error(`no implementation for step ${step.id}`);
     const fresh = (await this.d.storage.tasks.get(task.task_id)) as StoredTask;
+    const action = OUTREACH_PLAYBOOK_ACTION[fresh.playbook];
+    if (action)
+      await assertAllocated(this.d.storage, {
+        business_id: String(fresh.source_ref.split(":").pop()),
+        action,
+      });
     await checkSpend(this.d.storage, this.d.infra, fresh, 0, this.now());
 
     const untrustedSeen: ToolCallRecord[] = [];

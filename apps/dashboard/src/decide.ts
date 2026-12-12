@@ -8,7 +8,8 @@ export type DecisionRequest =
   | { kind: "spend_tier"; playbook: string; tier: "S1" | "S2" | "S3" }
   | { kind: "autonomy"; playbook: string }
   | { kind: "board"; key: string; action: "pin" | "kill" | "unpin" }
-  | { kind: "pool_topup"; amount_gbp: number; note?: string };
+  | { kind: "pool_topup"; amount_gbp: number; note?: string }
+  | { kind: "icp_research"; url: string };
 
 const errorOf = async (r: Response) =>
   ((await r.json().catch(() => ({}))) as { error?: string }).error ?? `HTTP ${r.status}`;

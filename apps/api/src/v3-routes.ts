@@ -1,8 +1,9 @@
-import { loadInfraConfig } from "@ae/config";
+import { loadInfraConfig, loadOriginsConfig } from "@ae/config";
 import {
   backlinksOf,
   buildDigest,
   CRM_STAGES,
+  crmBusinessId,
   crmCompany,
   crmCsv,
   crmList,
@@ -96,6 +97,14 @@ const DecisionRequest = z.discriminatedUnion("kind", [
     kind: z.literal("board"),
     key: z.string().min(1).max(200),
     action: z.enum(["pin", "kill", "unpin"]),
+  }),
+  z.object({
+    kind: z.literal("icp_research"),
+    url: z
+      .string()
+      .url()
+      .max(500)
+      .refine((u) => u.startsWith("https://"), "https only"),
   }),
   z.object({
     kind: z.literal("pool_topup"),
@@ -325,6 +334,35 @@ export function mountV3(
           opt("unpin", "Unpin", "Let it sort normally"),
         ],
       };
+    } else if (r.kind === "icp_research") {
+      // Outbound Phase 4: researching an offer URL spends real money on Gemini, so it is a decision.
+      const oc = loadOriginsConfig();
+      const url = new URL(r.url).href;
+      const hash = [
+        ...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(url))),
+      ]
+        .slice(0, 8)
+        .map((x) => x.toString(16).padStart(2, "0"))
+        .join("");
+      const most =
+        oc.icp_research.max_calls_per_url * oc.icp_research.expected_cost_gbp_per_call +
+        oc.icp_research.max_icps * oc.list_build.expected_cost_gbp;
+      req = {
+        type: "icp_research",
+        source_ref: `research:${hash}`,
+        summary: `Research ${url}: who would buy it (up to ${oc.icp_research.max_icps} ICPs, then a list for each)`,
+        option: "research",
+        options: [
+          opt(
+            "research",
+            "Research it",
+            `Gemini reads the page; at most ${oc.icp_research.max_calls_per_url} calls, then up to ${oc.icp_research.max_icps} lists. Nothing is sent.`,
+          ),
+          opt("cancel", "Cancel", "nothing is spent"),
+        ],
+        money_at_stake_gbp: Math.round(most * 100) / 100,
+        context: { url },
+      };
     } else {
       req = {
         type: "pool_topup",
@@ -524,9 +562,11 @@ export function mountV3(
     });
   });
 
+  // Keyed on business_id (outbound overhaul): gb-ch:<number>, us-<state>:<id> or bz:<id>. An old
+  // 8-character Companies House number still works (it is the gb-ch alias), so old links don't break.
   app.get("/api/crm/:id", async (c) => {
-    const id = c.req.param("id").toUpperCase();
-    if (!/^[A-Z0-9]{8}$/.test(id)) return c.json({ error: "bad_company_number" }, 400);
+    const id = crmBusinessId(decodeURIComponent(c.req.param("id")));
+    if (!id) return c.json({ error: "bad_business_id" }, 400);
     return c.json(await crmCompany(storageFor(c.env), id, c.req.query("synthetic") === "1"));
   });
 }

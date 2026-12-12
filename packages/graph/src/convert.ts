@@ -41,6 +41,7 @@ export const reviewNodeId = (checkId: string) => `${checkId}_review`;
 export const ENTITY_KEY = "entity_ref";
 export const ALLOWED_KEY = "outreach_allowed";
 export const OUTREACH_CHECKS = [
+  ["allocation", "allocation_gate"],
   ["suppression", "suppression_check"],
   ["cooldown", "contact_cooldown"],
 ] as const;

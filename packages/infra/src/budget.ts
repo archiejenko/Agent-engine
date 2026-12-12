@@ -1,6 +1,6 @@
 import type { InfraConfig } from "@ae/config";
 import type { Storage, StoredTask } from "@ae/storage";
-import { K, SpendCapError } from "./controls.ts";
+import { K, phaseEnded, SpendCapError } from "./controls.ts";
 
 /**
  * Hard budgets (v2 Phase 3). Money is RESERVED before it can be spent, then SETTLED at the actual cost
@@ -131,8 +131,38 @@ export class LocalBudgetPort implements BudgetPort {
 export type SpendTier = "S0" | "S1" | "S2" | "S3";
 export const TIERS: SpendTier[] = ["S0", "S1", "S2", "S3"];
 
-export async function spendTier(storage: Storage, playbook: string): Promise<SpendTier> {
-  return (await storage.controls.get<SpendTier>(K.spendTier(playbook))) ?? "S0";
+/** A temporary tier: back to `reverts_to` once `until_phase` ends or at `by_date`, whichever first. */
+export interface TierExpiry {
+  reverts_to: SpendTier;
+  until_phase: string;
+  by_date: string;
+}
+
+/**
+ * A playbook's spend tier. A temporary raise (Archie, 2026-12-07: market_map S2 for Phase 8 only) is
+ * checked on every read, so every reservation sees the reverted cap the moment the phase's end is
+ * recorded or the backstop date passes. The revert writes S0 back and raises an alert.
+ */
+export async function spendTier(
+  storage: Storage,
+  playbook: string,
+  now: Date = new Date(),
+): Promise<SpendTier> {
+  const tier = (await storage.controls.get<SpendTier>(K.spendTier(playbook))) ?? "S0";
+  if (tier === "S0") return tier;
+  const exp = await storage.controls.get<TierExpiry>(K.spendTierExpiry(playbook));
+  if (!exp) return tier;
+  const ended = await phaseEnded(storage, exp.until_phase);
+  const pastBackstop = now.getTime() >= Date.parse(exp.by_date);
+  if (!ended && !pastBackstop) return tier;
+  await storage.controls.set(K.spendTier(playbook), exp.reverts_to, "auto-revert");
+  await storage.controls.set(K.spendTierExpiry(playbook), null, "auto-revert");
+  await storage.alerts.raise(
+    "spend_tier",
+    `${playbook}: spend tier ${tier} → ${exp.reverts_to} (temporary raise ended: ${ended ? `${exp.until_phase} ended` : `backstop ${exp.by_date}`})`,
+    { reverted: true, until_phase: exp.until_phase, by_date: exp.by_date },
+  );
+  return exp.reverts_to;
 }
 
 /** Daily cap for a playbook: S0 is the configured per-playbook cap; higher tiers come from config. */
@@ -152,9 +182,14 @@ export async function setSpendTier(
   storage: Storage,
   playbook: string,
   tier: SpendTier,
-  o: { approvalId?: string; by: string },
+  o: {
+    approvalId?: string;
+    by: string;
+    /** A temporary raise: reverts to S0 when this phase ends, or after backstop_days at the latest. */
+    temporary?: { until_phase: string; backstop_days: number; at: Date };
+  },
 ) {
-  const current = await spendTier(storage, playbook);
+  const current = await spendTier(storage, playbook, o.temporary?.at);
   if (TIERS.indexOf(tier) > TIERS.indexOf(current)) {
     const a = o.approvalId ? await storage.ownerApprovals.get(o.approvalId) : null;
     const value = a?.value as { tier?: string; type?: string; option?: string } | undefined;
@@ -172,12 +207,25 @@ export async function setSpendTier(
     if (!(await storage.ownerApprovals.use(a.id)))
       throw new Error("that approval was already used");
   }
+  if (o.temporary && tier === "S0") throw new Error("a temporary tier must be above S0");
   await storage.controls.set(K.spendTier(playbook), tier, o.by);
+  const expiry: TierExpiry | null = o.temporary
+    ? {
+        reverts_to: "S0",
+        until_phase: o.temporary.until_phase,
+        by_date: new Date(
+          o.temporary.at.getTime() + o.temporary.backstop_days * 86_400_000,
+        ).toISOString(),
+      }
+    : null;
+  // Any tier change without `temporary` (a permanent raise, or a manual lowering) clears an old expiry.
+  await storage.controls.set(K.spendTierExpiry(playbook), expiry, o.by);
   await storage.alerts.raise(
     "spend_tier",
-    `${playbook}: spend tier ${current} → ${tier} (${o.by})`,
+    `${playbook}: spend tier ${current} → ${tier} (${o.by})${expiry ? `, temporary until ${expiry.until_phase} ends (by ${expiry.by_date.slice(0, 10)} at the latest)` : ""}`,
     {
       approval: o.approvalId ?? null,
+      ...(expiry ? { expiry } : {}),
     },
   );
   return tier;
@@ -206,7 +254,7 @@ export async function scopesFor(
 ): Promise<ScopeLimit[]> {
   const day = `${dayKey(now)}T00:00:00.000Z`;
   const ex = cfg.caps.exclude_steps;
-  const tier = await spendTier(storage, task.playbook);
+  const tier = await spendTier(storage, task.playbook, now);
   const scopes: ScopeLimit[] = [
     { key: `task:${task.task_id}`, cap: task.budget_gbp, seed_spent: task.cost_gbp },
     {

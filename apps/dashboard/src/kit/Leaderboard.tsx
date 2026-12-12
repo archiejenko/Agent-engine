@@ -2,7 +2,7 @@ import type { PanelRow } from "@ae/contracts";
 import { fmtRatio, KindBadge, money } from "./format.tsx";
 
 /**
- * Ranked playbooks with an inline bar (length from the API's bar_share), autonomy and cap use. A table
+ * Ranked playbooks (or opportunities, with a detail line) with an inline bar (length from the API's bar_share), autonomy and cap use. A table
  * on wider screens; one compact card per playbook on a phone (CSS picks which shows).
  */
 export function Leaderboard({ rows }: { rows: PanelRow[] }) {
@@ -43,6 +43,7 @@ function LeaderboardCards({ rows }: { rows: PanelRow[] }) {
               </>
             )}
           </div>
+          {r.detail ? <div className="lb-card-meta muted">{r.detail}</div> : null}
         </li>
       ))}
     </ol>
@@ -72,6 +73,7 @@ function LeaderboardTable({ rows }: { rows: PanelRow[] }) {
               <td>
                 {r.drill ? <a href={`#${r.drill}`}>{r.label}</a> : r.label}{" "}
                 {r.killed ? <span className="pill off">killed</span> : null}
+                {r.detail ? <small className="muted"> {r.detail}</small> : null}
                 <div className="lb-track">
                   <div
                     className={`lb-bar ${(r.net_gbp as number) < 0 ? "neg" : ""}`}

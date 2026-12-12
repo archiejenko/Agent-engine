@@ -2,6 +2,16 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { loadFieldRegistry } from "@ae/config";
 import { IDEA_ANSWER_SCHEMA } from "@ae/infra";
+import {
+  ADJUDICATE_PROMPT,
+  ANSWER_PROMPT,
+  BRIEF_PROMPT,
+  EXTRACT_PROMPT,
+  ICP_PROMPT,
+  LIST_PROMPT,
+  REPLY_PROMPT,
+  VERIFY_PROMPT,
+} from "@ae/nodes";
 import { structuredOutputProblems } from "@ae/ports";
 import { buildExtractSchema, WEBSITE_EXTRACT } from "@ae/verification";
 import { describe, expect, it } from "vitest";
@@ -16,6 +26,17 @@ import { describe, expect, it } from "vitest";
 const SENT_SCHEMAS: Record<string, unknown> = {
   "WEBSITE_EXTRACT.schema": WEBSITE_EXTRACT.schema,
   IDEA_ANSWER_SCHEMA: IDEA_ANSWER_SCHEMA,
+  // v4 Phase 3 core nodes
+  "BRIEF_PROMPT.schema": BRIEF_PROMPT.schema,
+  "VERIFY_PROMPT.schema": VERIFY_PROMPT.schema,
+  "REPLY_PROMPT.schema": REPLY_PROMPT.schema,
+  "ADJUDICATE_PROMPT.schema": ADJUDICATE_PROMPT.schema,
+  "EXTRACT_PROMPT.schema": EXTRACT_PROMPT.schema,
+  // Outbound Phase 4 (sent to Gemini; held to the same limits so either provider accepts them)
+  "ICP_PROMPT.schema": ICP_PROMPT.schema,
+  "LIST_PROMPT.schema": LIST_PROMPT.schema,
+  // Outbound Phase 6
+  "ANSWER_PROMPT.schema": ANSWER_PROMPT.schema,
 };
 
 const ROOT = join(import.meta.dirname, "..");

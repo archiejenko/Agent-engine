@@ -1,7 +1,12 @@
 import type { Job } from "@ae/agent-runner/runtime";
-import { loadCompaniesHouseConfig, loadInfraConfig } from "@ae/config";
+import {
+  loadCompaniesHouseConfig,
+  loadInfraConfig,
+  loadSalesLinkConfig,
+  loadSmartleadConfig,
+} from "@ae/config";
 import { externalActionsAllowed, KeyRing } from "@ae/infra";
-import { assertStripeTestMode, guardedPayments, StripeCheckout } from "@ae/ports";
+import { assertStripeTestMode, guardedPayments, HttpSmartleadApi, StripeCheckout } from "@ae/ports";
 import { guardedFacilitator, liveRefresh } from "@ae/products";
 import { HttpX402Facilitator } from "@ae/products/x402-real";
 import { CompaniesHouseClient, defaultContext } from "@ae/verification";
@@ -9,6 +14,7 @@ import { requireAccess } from "./access.ts";
 import { createApp } from "./app.ts";
 import { kvCache } from "./cache.ts";
 import { withBookmarkCookie, withD1Sessions } from "./d1-sessions.ts";
+import { memoryRateLimiter, publicHostOf, type RateLimiter } from "./public-host.ts";
 import {
   cloudflareWorkflowPort,
   email,
@@ -31,20 +37,40 @@ const REBUILD_MS = 60_000;
 async function build(env: Env) {
   if (cached && Date.now() - cached.at < REBUILD_MS) return cached.app;
   const ring = new KeyRing(workerKeyStore(env), storageOf(env));
-  const [stripeKey, webhookSecret, chKey] = [
+  const [stripeKey, webhookSecret, chKey, smartleadKey, smartleadSecret] = [
     await keyFor(ring, "STRIPE_SECRET_KEY"),
     await keyFor(ring, "STRIPE_WEBHOOK_SECRET"),
     await keyFor(ring, "CH_API_KEY"),
+    await keyFor(ring, "SMARTLEAD_API_KEY"),
+    await keyFor(ring, "SMARTLEAD_WEBHOOK_SECRET"),
   ];
-  const app = buildWith(env, { stripeKey, webhookSecret, chKey });
+  const app = buildWith(env, { stripeKey, webhookSecret, chKey, smartleadKey, smartleadSecret });
   cached = { app, at: Date.now() };
   return app;
 }
 
 function buildWith(
   env: Env,
-  k: { stripeKey: string | null; webhookSecret: string | null; chKey: string | null },
+  k: {
+    stripeKey: string | null;
+    webhookSecret: string | null;
+    chKey: string | null;
+    smartleadKey: string | null;
+    smartleadSecret: string | null;
+  },
 ) {
+  // v4 Phase 3: Smartlead's webhooks. The route refuses every delivery until the signing secret is set;
+  // the client exists only with a key (pulls and block-list pushes, live only).
+  const smartlead = {
+    webhookSecret: k.smartleadSecret,
+    api: k.smartleadKey
+      ? new HttpSmartleadApi({
+          apiKey: k.smartleadKey,
+          baseUrl: loadSmartleadConfig().base_url,
+          timeoutMs: loadSmartleadConfig().timeout_ms,
+        })
+      : null,
+  };
   const vars = env as unknown as Record<string, string | undefined>;
   const storage = storageOf(env);
   const keys = (e: unknown) => workerKeyStore(e as Env);
@@ -82,6 +108,13 @@ function buildWith(
           publicBaseUrl: vars.PUBLIC_BASE_URL,
         }
       : undefined;
+  // Archie's 4c conditions: claim pages answer only on PUBLIC_BASE_URL's host (an Access Bypass app;
+  // checked before every deploy by scripts/check-access.ts), never on engine.ejtech.co.uk. Unset = nowhere.
+  const hosts = { public: publicHostOf(vars.PUBLIC_BASE_URL) };
+  const rl = loadSalesLinkConfig().public_rate_limit;
+  const fallbackLimiter = memoryRateLimiter(rl.limit, rl.period_s);
+  const claimLimiter = (e: unknown): RateLimiter =>
+    (e as { CLAIM_RATE_LIMIT?: RateLimiter }).CLAIM_RATE_LIMIT ?? fallbackLimiter;
   const facilitatorUrl = vars.X402_FACILITATOR_URL;
   const payTo = vars.X402_PAY_TO;
   if (!facilitatorUrl || !payTo) {
@@ -97,6 +130,9 @@ function buildWith(
         return { queued: true };
       },
       auth,
+      hosts,
+      claimLimiter,
+      smartlead,
       ...(payments ? { payments } : {}),
     });
   }
@@ -114,6 +150,9 @@ function buildWith(
       return { queued: true };
     },
     auth,
+    hosts,
+    claimLimiter,
+    smartlead,
     ...(payments ? { payments } : {}),
     x402: {
       facilitator: guardedFacilitator(new HttpX402Facilitator(facilitatorUrl), () =>

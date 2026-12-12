@@ -10,11 +10,12 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
-    "@ae/contracts": "workspace:*",
-    "@ae/storage": "workspace:*",
     "@ae/config": "workspace:*",
-    "@ae/verification": "workspace:*",
+    "@ae/contracts": "workspace:*",
+    "@ae/graph": "workspace:*",
     "@ae/ports": "workspace:*",
+    "@ae/storage": "workspace:*",
+    "@ae/verification": "workspace:*",
     "yaml": "2.9.1"
   },
   "devDependencies": {}

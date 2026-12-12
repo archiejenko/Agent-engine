@@ -1,0 +1,11 @@
+{
+  "_note": "v4 Phase 4: the stage-exit diagnosis table (PLAN.md §5.4), in the order it runs. Thresholds are config, not code. The channel benchmarks are ASSUMED (rule 23) until real outcomes replace them; they're only ever compared against, never learned from.",
+  "insufficient_data": { "min_delivered": 30, "extend_cap_share": 0.5 },
+  "wrong_channel": { "evidence_min": 0.7, "below_benchmark_share": 0.5 },
+  "weak_offer": { "positive_to_paid_max": 0.1, "not_now_or_price_share_min": 0.5 },
+  "cost_to_serve": { "max_share_of_revenue": 0.6 },
+  "channel_benchmarks": {
+    "cold_email": { "reply_rate": 0.03, "assumed": true }
+  },
+  "next_channel": { "cold_email": "seo_pages" }
+}

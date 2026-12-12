@@ -5,7 +5,10 @@
     "network": "eip155:84532",
     "asset": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
     "asset_decimals": 6,
-    "eip712": { "name": "USDC", "version": "2" },
+    "eip712": {
+      "name": "USDC",
+      "version": "2"
+    },
     "max_timeout_seconds": 60,
     "prices_usd": {
       "cached": 0.05,
@@ -40,6 +43,7 @@
     "human_minutes_target": 30,
     "base_url": "https://sites.ejtech.example",
     "terms_version": "draft-2026-11-16",
+    "offer_line": "A mobile-ready website for your business, built from the details you send us and checked before it goes live.",
     "terms": [
       "This is a business-to-business service for the company named on the sample page.",
       "You pay a one-off setup fee now and a monthly fee from today, billed monthly by card through Stripe.",

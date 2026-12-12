@@ -24,6 +24,19 @@ export type * from "./idea-matrix.ts";
 export type * from "./ideas.ts";
 export type * from "./letters.ts";
 export { type Migration, migrate, rollback, splitSqlStatements } from "./migrate.ts";
+export type {
+  CandidateIcpRow,
+  CellDefinition,
+  CellMeasurement,
+  CellMember,
+  CellRun,
+  CellRunStatus,
+  IcpSegmentRow,
+  OfferResearchRow,
+  OutboundReportRow,
+  PlanRow,
+  StoredCell,
+} from "./outbound.ts";
 export type * from "./phase2.ts";
 export type * from "./phase3.ts";
 export type * from "./phase4.ts";
@@ -90,3 +103,27 @@ export type {
   SectorPlaceRow,
 } from "./os.ts";
 export type { SourceFetchRow, V4Storage } from "./v4.ts";
+export type {
+  ModelJobRow,
+  ModelJobStatus,
+  ProviderLeadRow,
+  ProviderLeadStatus,
+  ReplyClass,
+  TouchRow,
+  TouchStatus,
+  V4P3Storage,
+} from "./v4p3.ts";
+export type {
+  AllocationRunRow,
+  NodeRungEventRow,
+  NodeRungRow,
+  Rung,
+  V4P5Storage,
+} from "./v4p5.ts";
+export type {
+  OfferLinkRow,
+  SaleEvent,
+  SaleMethod,
+  SaleRow,
+  V4SalesStorage,
+} from "./v4sales.ts";

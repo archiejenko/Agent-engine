@@ -1,0 +1,39 @@
+{
+  "_note": "Outbound overhaul Phase 3 (PLAN-outbound.md §9): the plan generator's business choices. P(paid) per send comes from allocator.json ranking.prior (Beta(1,299), 1 sale in 300 sends, ASSUMED). Costs per lead are the §10 estimates (ASSUMED until Gate A measures them). A campaign is a stage-1 test: at most stage_test_sends businesses, a spend cap, and pass/kill rules. The arms cap counts every live origin x cell x offer, approved or proposed.",
+  "version": 1,
+  "stage_test_sends": 200,
+  "stage_days": 10,
+  "max_campaigns": 3,
+  "arms_cap": 6,
+  "rejection_cooldown_days": 30,
+  "min_margin_gbp": 0,
+  "cost_per_lead_gbp": {
+    "assumed": true,
+    "contacts_find": 0.005,
+    "verify_email": 0.0063,
+    "report_no_rank": 0.012,
+    "report_rank": 0.064,
+    "write": 0.03,
+    "send": 0.001
+  },
+  "stage_gate": {
+    "pass": "at least 2 positive replies and zero compliance breaches in the first 200 sends",
+    "kill": "zero positive replies after 200 sends, a spam complaint, or bounces over 3%"
+  },
+  "capacity": {
+    "assumed": true,
+    "sends_per_inbox_per_day": 30,
+    "inboxes_per_domain": 2,
+    "warmup_weeks_min": 4,
+    "warmup_weeks_max": 6,
+    "min_providers": 2,
+    "domain_cost_gbp": 10,
+    "inbox_cost_gbp_month": 4
+  },
+  "reply_rate_range": {
+    "assumed": true,
+    "low": 0.01,
+    "mid": 0.03,
+    "high": 0.05
+  }
+}

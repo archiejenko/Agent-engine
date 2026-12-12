@@ -10,6 +10,7 @@ import {
   runGraph,
   verdictKey,
 } from "@ae/graph";
+import { checkAllocation } from "@ae/guardrails";
 import type { Storage, StoredTask } from "@ae/storage";
 import { contactBlock } from "./contact.ts";
 import { queuePaused } from "./controls.ts";
@@ -78,6 +79,22 @@ export function legacyBindings(d: LegacyGraphDeps, task: StoredTask): Bindings {
       }
       if (n.kind === "function") {
         const entity = String(ctx.inputs.entity_ref ?? "");
+        // The hard gate (PLAN-outbound.md §7): the old playbooks reach only a business in an approved
+        // campaign (any campaign: they have no portfolio opportunity of their own).
+        if (n.ref === "allocation_gate")
+          return {
+            status: "done",
+            writes: {
+              outreach_allowed:
+                !!entity &&
+                (
+                  await checkAllocation(d.storage, {
+                    business_id: entity,
+                    action: task.playbook === "sme_letter" ? "letter" : "send",
+                  })
+                ).allowed,
+            },
+          };
         if (n.ref === "suppression_check")
           return {
             status: "done",

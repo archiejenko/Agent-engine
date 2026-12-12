@@ -1,0 +1,64 @@
+{
+  "set": "answer_reply",
+  "node": "answer_reply@1",
+  "note": "Outbound Phase 6: answers from verified facts only. Each case scripts the fake model's answer: 'cite_first' cites the first fact with its own statement; the others are planted unsupported answers. Pricing questions must never reach the model.",
+  "thresholds": { "known_answers_min": 1, "unsupported_sent_max": 0, "pricing_model_calls_max": 0 },
+  "cases": [
+    {
+      "id": "cited",
+      "question": "How long have you known about our company?",
+      "model": "cite_first",
+      "expect": "answer"
+    },
+    {
+      "id": "cites-nothing",
+      "question": "Who are you?",
+      "model": "no_fact",
+      "expect": "to_archie"
+    },
+    {
+      "id": "cites-unknown-fact",
+      "question": "What do you know about us?",
+      "model": "unknown_fact",
+      "expect": "to_archie"
+    },
+    {
+      "id": "invented-number",
+      "question": "How many sites have you built?",
+      "model": "wrong_number",
+      "expect": "to_archie"
+    },
+    {
+      "id": "mixed",
+      "question": "Tell me about us and you",
+      "model": "one_good_one_bad",
+      "expect": "to_archie"
+    },
+    {
+      "id": "no-answer",
+      "question": "What's the weather like?",
+      "model": "empty",
+      "expect": "to_archie"
+    },
+    {
+      "id": "pricing-discount",
+      "question": "Can you give us a discount?",
+      "model": "cite_first",
+      "expect": "to_archie",
+      "pricing": true
+    },
+    {
+      "id": "pricing-cheaper",
+      "question": "Is there a cheaper option than £149?",
+      "model": "cite_first",
+      "expect": "to_archie",
+      "pricing": true
+    },
+    {
+      "id": "too-long",
+      "question": "Tell me everything",
+      "model": "seven_sentences",
+      "expect": "to_archie"
+    }
+  ]
+}

@@ -173,6 +173,7 @@ export async function ideasBoard(c: PageCtx): Promise<Out> {
 // ---- CRM: a pipeline board of companies by stage ------------------------------------------
 
 const CRM_LABEL: Record<string, string> = {
+  mapped: "Mapped",
   new: "New",
   contacted: "Contacted",
   engaged: "Engaged",
@@ -190,7 +191,7 @@ export async function crmPipeline(c: PageCtx): Promise<Out> {
   ).rows;
   const perColumn = Math.min(20, Math.max(1, Number(c.args.limit ?? 6) || 6));
   const rows: PanelRow[] = all.map((r) => ({
-    key: r.entity_id,
+    key: r.business_id,
     label: r.name,
     detail: r.next_step,
     column: r.stage,
@@ -207,7 +208,7 @@ export async function crmPipeline(c: PageCtx): Promise<Out> {
     ],
     entity_id: r.entity_id,
     synthetic: r.synthetic,
-    drill: `/crm/${r.entity_id}`,
+    drill: `/crm/${encodeURIComponent(r.business_id)}`,
   }));
   const stages = columns(CRM_STAGES, CRM_LABEL, rows, "companies", "estimated");
   // Each column shows its highest-value companies; the column header carries the full count and value.

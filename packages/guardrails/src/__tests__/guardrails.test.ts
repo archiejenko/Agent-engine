@@ -1,6 +1,7 @@
 import { loadGuardrailsConfig } from "@ae/config";
 import type { BreakerKind } from "@ae/contracts";
 import { LocalBudgetPort } from "@ae/infra";
+import type { Storage } from "@ae/storage";
 import { openSqliteStorage } from "@ae/storage/sqlite";
 import { describe, expect, it } from "vitest";
 import { applyTrips, evaluateBreakers, type GuardEvent } from "../breakers.ts";
@@ -8,7 +9,35 @@ import { assertBundle, guardrailBundleHash } from "../bundle.ts";
 import { opportunityCapScopes } from "../caps.ts";
 import { inboxDailyLimit, pickInbox } from "../deliverability.ts";
 import { NOW as FIXTURE_NOW, STREAMS } from "../fixtures.ts";
-import { isSuppressed, suppressionKeys, suppressRecipient } from "../suppression.ts";
+import { isSuppressed, suppressionKeys } from "../suppression.ts";
+
+/** Test-only stand-in for the production suppress() (packages/nodes/src/suppress.ts): our list only. */
+async function suppressRecipient(
+  storage: Storage,
+  r: {
+    email: string;
+    business_id?: string | null;
+    source: "opt_out";
+    market: "UK";
+    reason: string;
+  },
+) {
+  await storage.guardrails.suppression.add({
+    key: r.email,
+    reason: r.reason,
+    scope: "address",
+    market: r.market,
+    source: r.source,
+  });
+  if (r.business_id)
+    await storage.guardrails.suppression.add({
+      key: `business:${r.business_id}`,
+      reason: r.reason,
+      scope: "business",
+      market: r.market,
+      source: r.source,
+    });
+}
 
 const NOW = FIXTURE_NOW;
 const g = loadGuardrailsConfig();
@@ -229,6 +258,7 @@ describe("checkSend: suppression read from the list, one audit entry per outcome
   });
   it("syncs packs and rules from config into their tables", async () => {
     const s = await openSqliteStorage(":memory:");
-    expect(await syncGuardrailConfig(s)).toEqual({ packs: 2, rules: 22 });
+    // D10/D11 (2026-12-07): uk@3 and us@3 add 2 packs and 5 rules.
+    expect(await syncGuardrailConfig(s)).toEqual({ packs: 7, rules: 34 }); // uk@1–3, us@1–4 (D10/D11 uk@3, us@3; D12 us@4);
   });
 });

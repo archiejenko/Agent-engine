@@ -105,6 +105,41 @@
     // "1" (with the ANTHROPIC_API_KEY secret) switches the runtime from the fake model to Claude.
     "MODEL_LIVE": "",
     // "1" runs sme_outreach on the graph runtime (GraphRunWorkflow); empty keeps the old runner.
-    "GRAPH_ENGINE_ENABLED": ""
-  }
+    "GRAPH_ENGINE_ENABLED": "",
+    // "1" (with GRAPH_ENGINE_ENABLED) sends email outreach through the signed opportunity's compiled
+    // graph (v4 Phase 4b); empty keeps the hand-built sme_outreach path.
+    "OPPORTUNITY_GRAPH_ENABLED": "",
+    // The public host for checkout pages, e.g. "https://sites.ejtech.co.uk" (live-cutover Stage 6b).
+    // Claim pages answer only there; empty = they answer nowhere. Add the same host to "routes" as a
+    // Custom Domain and give it an Access app with the action Bypass: `pnpm cf:deploy` checks both.
+    "PUBLIC_BASE_URL": "",
+    // Cutover Stage 1b (Archie, 2026-12-12): Cloudflare Secrets Store. Not secret (they name the account
+    // and the store; they grant nothing). Archie replaces both placeholders with the 32-character IDs
+    // (docs/runbooks/outbound-go-live.md A3); `pnpm cf:deploy` refuses to deploy until he has.
+    "CF_ACCOUNT_ID": "PLACEHOLDER_CF_ACCOUNT_ID",
+    "SECRETS_STORE_ID": "PLACEHOLDER_SECRETS_STORE_ID"
+  },
+  // The keys the outbound pilot uses, read from Secrets Store (rule 20: only the tool registry reads them).
+  // store_id must equal vars.SECRETS_STORE_ID. The Keys page saves values under the same secret names.
+  "secrets_store_secrets": [
+    {
+      "binding": "TREG_API_TOKEN",
+      "store_id": "PLACEHOLDER_SECRETS_STORE_ID",
+      "secret_name": "TREG_API_TOKEN"
+    },
+    {
+      "binding": "NEVERBOUNCE_API_KEY",
+      "store_id": "PLACEHOLDER_SECRETS_STORE_ID",
+      "secret_name": "NEVERBOUNCE_API_KEY"
+    },
+    {
+      "binding": "GEMINI_API_KEY",
+      "store_id": "PLACEHOLDER_SECRETS_STORE_ID",
+      "secret_name": "GEMINI_API_KEY"
+    }
+  ],
+  // Public checkout pages: requests per visitor IP (must match sales-link.json public_rate_limit).
+  "ratelimits": [
+    { "name": "CLAIM_RATE_LIMIT", "namespace_id": "4001", "simple": { "limit": 20, "period": 60 } }
+  ]
 }

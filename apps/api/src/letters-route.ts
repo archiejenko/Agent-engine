@@ -15,6 +15,7 @@ import {
   recordDemoTime,
   recordDemoVisit,
   renderPublicPage,
+  type SuppressFn,
   servableDemo,
 } from "@ae/infra";
 import type { Storage } from "@ae/storage";
@@ -39,7 +40,13 @@ export function mountLetters(
   storageFor: (env: unknown) => Storage,
   _decide?: (taskId: string, d: "approve" | "reject", edited: string | null) => Promise<unknown>,
   decisions?: (env: unknown) => DecisionDeps,
+  /** The one suppression function (Archie, 2026-12-02): writes our list and pulls queued leads. */
+  suppressFor?: (env: unknown) => SuppressFn,
 ) {
+  const suppress = (env: unknown) => {
+    if (!suppressFor) throw new Error("no suppression function wired");
+    return suppressFor(env);
+  };
   app.get("/api/letters", async (c) => {
     const s = storageFor(c.env);
     const cfg = loadInfraConfig();
@@ -135,10 +142,12 @@ export function mountLetters(
   app.post("/api/letters/opt-out/:entity", async (c) => {
     const entity = c.req.param("entity").toUpperCase();
     if (!/^[A-Z0-9]{8}$/.test(entity)) return c.json({ error: "bad_company_number" }, 400);
-    await storageFor(c.env).suppressions.add(
-      letterSuppressionKey(entity),
-      "asked for no more letters",
-    );
+    await suppress(c.env)({
+      entity_id: entity,
+      source: "opt_out",
+      reason: "asked for no more letters",
+      market: "UK",
+    });
     return c.json({ ok: true, suppressed: letterSuppressionKey(entity) });
   });
 
@@ -189,6 +198,7 @@ export function mountLetters(
       storageFor(c.env),
       c.req.param("code").toUpperCase(),
       "short URL",
+      suppress(c.env),
     );
     if (!letter) return c.html(SIMPLE("We couldn't find that code."), 404);
     return c.html(SIMPLE("Done: you won't receive any more letters from us."), 200, {

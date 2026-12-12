@@ -25,6 +25,8 @@ const service = new AgentService({
   playbooks: await loadPlaybooks(resolve(root, "playbooks")),
   // Same switch as the Worker's var: "1" turns the task graph layer on (off by default).
   graphEngine: { enabled: process.env.GRAPH_ENGINE_ENABLED === "1" },
+  // v4 Phase 4b: same switch as the Worker's var (needs GRAPH_ENGINE_ENABLED too).
+  opportunityGraph: { enabled: process.env.OPPORTUNITY_GRAPH_ENABLED === "1" },
 });
 const rt: JobRuntime = {
   service,

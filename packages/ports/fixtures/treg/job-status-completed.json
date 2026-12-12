@@ -1,0 +1,22 @@
+{
+  "_note": "Shaped from the provider's documented examples (read 2026-12-05), NOT recorded from a live call: no live call is made before Phase 8. Values are made up. download_urls are signed links: the treg_scrape_job parser drops them.",
+  "status": 200,
+  "headers": {
+    "X-Treg-Call-Id": "call_fixture_status_2"
+  },
+  "body": {
+    "id": "8f2c0000-0000-4000-8000-000000000001",
+    "status": "completed",
+    "progress": 100,
+    "lead_count": 12,
+    "email_count": 7,
+    "downloads": {
+      "csv": true,
+      "xlsx": true
+    },
+    "download_urls": {
+      "csv": "https://files.example.invalid/signed/abc?sig=SECRETSIG",
+      "xlsx": "https://files.example.invalid/signed/abc.xlsx?sig=SECRETSIG"
+    }
+  }
+}

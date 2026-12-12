@@ -1,4 +1,5 @@
 import { loadModelsConfig, loadProductsConfig } from "@ae/config";
+import { recordPayment } from "@ae/opportunity";
 import {
   companyCheck,
   HEADERS,
@@ -100,15 +101,26 @@ export function mountX402(
       const responseHeader = res.headers.get(HEADERS.response);
       if (res.status === 200 && responseHeader) {
         const settled = unb64<SettleResponse>(responseHeader);
-        await s.ledger.record({
-          rail: "x402",
-          reference: settled.transaction,
-          payer: settled.payer ?? null,
-          amount_gbp: cfg.prices_usd[tier] * usdToGbp,
-          currency_amount: `${priceFor(cfg, tier).amount} ${cfg.asset}@${cfg.network}`,
-          dry_run: x.facilitator.dryRun,
-          task_id: null,
-        });
+        // Recorded as a sale too: linked only if sales-link.json lists this endpoint for an
+        // opportunity (none yet). The company checked isn't the buyer, so it names no business.
+        await recordPayment(
+          s,
+          {
+            rail: "x402",
+            reference: settled.transaction,
+            payer: settled.payer ?? null,
+            amount_gbp: cfg.prices_usd[tier] * usdToGbp,
+            currency_amount: `${priceFor(cfg, tier).amount} ${cfg.asset}@${cfg.network}`,
+            dry_run: x.facilitator.dryRun,
+            task_id: null,
+          },
+          {
+            entity_id: null,
+            endpoint: "/x402/check",
+            synthetic: false,
+            at: new Date().toISOString(),
+          },
+        );
         await log("served", {
           payer: settled.payer ?? null,
           tx: settled.transaction,

@@ -19,7 +19,8 @@
     "pdf-lib": "1.17.1",
     "qrcode": "1.5.4",
     "yaml": "2.9.1",
-    "@ae/graph": "workspace:*"
+    "@ae/graph": "workspace:*",
+    "@ae/guardrails": "workspace:*"
   },
   "devDependencies": {
     "@types/qrcode": "1.5.6"

@@ -1,0 +1,18 @@
+{
+  "_note": "How payments are linked to opportunities (Archie's precondition for `distribute`, 2026-12-03). Each route says which rails it sells through and how a buyer reaches a checkout. A sale is attributed by: the checkout's own touch (an offer link), else the paying task's touch, else the business's most recent sent touch within the window. x402 endpoints map to an opportunity only if listed here (none yet).",
+  "attribution_window_days": 90,
+  "offer_link_ttl_days": 30,
+  "public_rate_limit": {
+    "_why": "Checkout pages are public (Archie, 2026-12-04): each visitor IP gets this many requests per period across /claim/* and /public/claim/*. Must match the CLAIM_RATE_LIMIT binding in apps/api/wrangler.jsonc (a test checks). Cloudflare only allows a period of 10 or 60 seconds.",
+    "limit": 20,
+    "period_s": 60
+  },
+  "routes": {
+    "service_retainer": {
+      "rails": ["stripe"],
+      "checkout": "offer_link",
+      "product": "claim_site"
+    }
+  },
+  "x402_endpoints": {}
+}

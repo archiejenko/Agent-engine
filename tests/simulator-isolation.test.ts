@@ -45,7 +45,9 @@ function walk(dir: string): string[] {
 }
 const code = ["apps", "packages", "scripts"]
   .flatMap((d) => walk(join(ROOT, d)))
-  .filter((f) => !/\.test\.tsx?$|__tests__|\.generated\.ts$/.test(f));
+  // `_gate_probe.ts` is planted for a moment by the v4 Phase 2 gate (and removed): when both tests run
+  // at once, it could be listed here and gone before it's read.
+  .filter((f) => !/\.test\.tsx?$|__tests__|\.generated\.ts$|_gate_probe\.ts$/.test(f));
 const loaders = code.filter((f) => LOADERS.some((r) => r.test(f)));
 const NAMES = new RegExp(`["'\`](${PROD_DBS.join("|")})["'\`]`);
 

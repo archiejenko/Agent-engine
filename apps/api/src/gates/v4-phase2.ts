@@ -17,11 +17,11 @@ import {
   isSuppressed,
   opportunityCapScopes,
   packFor,
-  suppressRecipient,
   syncGuardrailConfig,
 } from "@ae/guardrails";
 import { ALSO_FAILS, BREAK, good, NOW, STREAMS } from "@ae/guardrails/fixtures";
 import { LocalBudgetPort } from "@ae/infra";
+import { makeSuppressor } from "@ae/nodes";
 import { migrate, type SqlStorage } from "@ae/storage";
 import { loadMigrations, migrationsDirFor } from "@ae/storage/migrations-fs";
 import { dumpSqlite, openSqliteStorage, sqliteDriver } from "@ae/storage/sqlite";
@@ -119,7 +119,7 @@ export async function runV4Phase2Gate(storage: SqlStorage, root: string) {
   });
 
   // 12. Suppression at every scope, and it only grows.
-  await suppressRecipient(storage, {
+  await makeSuppressor({ storage, api: () => null, dryRun: async () => true })({
     email: "stop@sample.example",
     business_id: "gb-ch:07654321",
     source: "opt_out",
@@ -239,8 +239,8 @@ export async function runV4Phase2Gate(storage: SqlStorage, root: string) {
   criteria.push({
     criterion:
       "Market packs and rules are config (validated on load), synced to their tables, with one bundle hash recorded on every audit entry",
-    status: pass(synced.packs === 2 && synced.rules === cfg.rules.length),
-    evidence: `${synced.packs} packs (uk@1, us@1), ${synced.rules} rules; bundle ${await guardrailBundleHash()}.`,
+    status: pass(synced.packs === cfg.packs.length && synced.rules === cfg.rules.length),
+    evidence: `${synced.packs} packs (${cfg.packs.map((p) => `${p.pack_id}@${p.version}`).join(", ")}), ${synced.rules} rules; bundle ${await guardrailBundleHash()}.`,
   });
 
   return { criteria };

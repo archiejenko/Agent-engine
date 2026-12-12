@@ -10,6 +10,11 @@ per account**.
 
 ## One-off setup
 
+**Done in code for the outbound pilot (2026-12-12):** `apps/api/wrangler.jsonc` now binds
+`TREG_API_TOKEN`, `NEVERBOUNCE_API_KEY` and `GEMINI_API_KEY`, with `CF_ACCOUNT_ID` and `SECRETS_STORE_ID`
+as placeholders. `pnpm cf:deploy` refuses until you fill them in. The exact steps are in
+`docs/runbooks/outbound-go-live.md` → A3. The steps below are the general version.
+
 1. **Create the store.** Cloudflare dashboard → Secrets Store. The first store is created automatically
    when you open it. Or run `npx wrangler secrets-store store create agent-engine --remote`. Copy the
    **store ID**.
@@ -29,14 +34,24 @@ per account**.
   { "binding": "ANTHROPIC_API_KEY",     "store_id": "<STORE_ID>", "secret_name": "ANTHROPIC_API_KEY" },
   { "binding": "CH_API_KEY",            "store_id": "<STORE_ID>", "secret_name": "CH_API_KEY" },
   { "binding": "CH_STREAM_KEY",         "store_id": "<STORE_ID>", "secret_name": "CH_STREAM_KEY" },
-  { "binding": "EMAIL_API_KEY",         "store_id": "<STORE_ID>", "secret_name": "EMAIL_API_KEY" },
+  { "binding": "SMARTLEAD_API_KEY",     "store_id": "<STORE_ID>", "secret_name": "SMARTLEAD_API_KEY" },
   { "binding": "STRIPE_SECRET_KEY",     "store_id": "<STORE_ID>", "secret_name": "STRIPE_SECRET_KEY" },
-  { "binding": "STRIPE_WEBHOOK_SECRET", "store_id": "<STORE_ID>", "secret_name": "STRIPE_WEBHOOK_SECRET" }
+  { "binding": "STRIPE_WEBHOOK_SECRET", "store_id": "<STORE_ID>", "secret_name": "STRIPE_WEBHOOK_SECRET" },
+  // Outbound overhaul, Phase 8 (the paid pilot): add these three before the pilot.
+  { "binding": "TREG_API_TOKEN",        "store_id": "<STORE_ID>", "secret_name": "TREG_API_TOKEN" },
+  { "binding": "NEVERBOUNCE_API_KEY",   "store_id": "<STORE_ID>", "secret_name": "NEVERBOUNCE_API_KEY" },
+  { "binding": "GEMINI_API_KEY",        "store_id": "<STORE_ID>", "secret_name": "GEMINI_API_KEY" }
+  // Integrations (brain/build-reports/integrations-plan.md §7): add each one only when its phase goes
+  // live: EXA_API_KEY (I2), APIFY_TOKEN (I2, only once an Actor is approved), SMARTLEAD_WEBHOOK_SECRET
+  // (I3), GITHUB_AGENT_PAT (I4), CDP_API_KEY_ID, CDP_API_KEY_SECRET, CDP_WALLET_SECRET (I5).
 ]
 ```
 
+   `EMAIL_API_KEY` is now `SMARTLEAD_API_KEY` (2026-12-01). A value saved under the old name is still
+   read (it's an alias in `keys.json`), but save new values under the new name.
+
    Create each secret first: save it once on the Keys page, or use
-   `npx wrangler secrets-store secret create <STORE_ID> --name EMAIL_API_KEY --scopes workers --remote`.
+   `npx wrangler secrets-store secret create <STORE_ID> --name SMARTLEAD_API_KEY --scopes workers --remote`.
    Then deploy. The binding may refuse to deploy if the secret doesn't exist yet. **Verify this at cutover.**
 6. **Check it.** Open Controls → Keys. Each key should show "saved, not used yet", then "working" after
    its first live use.

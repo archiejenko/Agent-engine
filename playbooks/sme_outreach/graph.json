@@ -129,6 +129,17 @@
       }
     },
     {
+      "id": "allocation",
+      "kind": "function",
+      "ref": "allocation_gate",
+      "reads": ["entity_ref"],
+      "writes": ["outreach_allowed"],
+      "budget": {
+        "maxCostGbp": 0,
+        "maxDurationS": 60
+      }
+    },
+    {
       "id": "suppression",
       "kind": "function",
       "ref": "suppression_check",
@@ -207,11 +218,20 @@
     },
     {
       "from": "check_review",
-      "to": "suppression"
+      "to": "allocation"
     },
     {
       "from": "approve",
-      "to": "suppression"
+      "to": "allocation"
+    },
+    {
+      "from": "allocation",
+      "to": "suppression",
+      "when": {
+        "key": "outreach_allowed",
+        "op": "eq",
+        "value": true
+      }
     },
     {
       "from": "suppression",
