@@ -644,3 +644,14 @@ conflict with CLAUDE.md or a rule, or Phase 8/9.
 7. **Real sender and legal details** in `packages/config/src/infra.json` (company number, registered
    office, postal address); placeholders block real sends today.
 8. **US metro choice** (D7).
+
+## 14. Backlog (after Gate A; nothing here is built before it)
+
+Archie, 2026-12-12: no more changes before Gate A. These wait until Gate A has been reported and approved.
+
+1. **An approval step for a new mapping plan (replaces the Phase 8 settings).** After End Phase 8, the
+   current mapping config (its `phase8` block) maps nothing more, even with `market_map` switched back on
+   (decision of 2026-12-09). The next mapping run needs its own plan: cells, budget, per-cell cap,
+   preflight checks and spend tier. It goes to Archie as one Needs-you decision, through the one
+   recorded-approval path (rule 18). Once approved, it replaces the `phase8` block. Nothing maps until
+   then.
