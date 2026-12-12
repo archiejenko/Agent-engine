@@ -18,6 +18,7 @@ import type { ModelClient } from "@ae/ports";
 import type { DecisionOption, Storage } from "@ae/storage";
 import { playbookDailyCap, spendTier, weekStart } from "./budget.ts";
 import { estimatePaid, sendCostGbp } from "./ev.ts";
+import { ideaSubject, syncIdeaTicket } from "./tickets.ts";
 import { writeAgentNote } from "./vault.ts";
 import type { WorkflowDef, WorkflowPort } from "./workflow.ts";
 
@@ -554,6 +555,8 @@ async function storeCard(d: IdeaDeps, c: IdeaCard, synthetic: boolean, _prior: I
     );
     await openIdeaDecision(d, c, synthetic);
   }
+  // Core build Phase 1: the card's ticket (one open ticket per card) is created or moved at once.
+  await syncIdeaTicket(d, { card: c, status, synthetic });
   return { card: c, status, reason };
 }
 
@@ -1174,9 +1177,23 @@ export async function applyBoardOption(d: IdeaDeps, ref: string, option: string,
 
 /** The feed: proposed cards and those waiting on a budget, ranked by expected profit per hour of Archie's time. */
 export async function ideaFeed(storage: Storage, o: { function?: string; market?: string } = {}) {
-  const rows = await storage.ideaCards.list({
-    status: ["proposed", "budget_pending", "testing", "parked"],
+  // Core build Phase 1: the feed is the open idea tickets, each shown with its card's latest version.
+  const tickets = await storage.tickets.list({
+    type: "idea",
+    status: ["proposed", "awaiting_approval", "approved", "in_progress", "blocked"],
+    includeSynthetic: true,
+    limit: 5000,
   });
+  const live = new Set(["proposed", "budget_pending", "testing", "parked"]);
+  const rows = [];
+  for (const t of tickets) {
+    const cardId = t.subject_ref?.startsWith(ideaSubject(""))
+      ? t.subject_ref.slice(ideaSubject("").length)
+      : null;
+    const r = cardId ? await storage.ideaCards.latest(cardId) : null;
+    if (r && live.has(r.status))
+      rows.push({ ...r, ticket_id: t.ticket_id, ticket_status: t.status });
+  }
   return rows
     .map((r) => ({ ...r, card: r.card as IdeaCard }))
     .filter((r) => !o.function || r.card.taxonomy_node === o.function)

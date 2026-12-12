@@ -72,3 +72,9 @@ phase; commit + push per phase with CI green. Branch: `claude/nifty-curie-91l1nq
   - Secrets Store bindings for the three pilot keys; deploy refuses while the IDs are placeholders.
   - Runbook `docs/runbooks/outbound-go-live.md` updated (A → B → C → D).
   - No spend. **Waiting for Archie's setup.**
+- 2026-12-12: **Core build step 0 + Phase 1 (ticket layer):**
+  - The outbound branch was merged in, and the full suite was green.
+  - Tickets and their append-only event log (core 0048), with a state machine that is the only way a status changes.
+  - Approval goes through the existing decisions queue (ticket link, channel, comment).
+  - Idea cards are mirrored as tickets, and the Ideas feed reads them. There are read-only ticket API routes.
+  - Gate: `pnpm gate:core --phase 1` → `docs/gates/core-phase1.md`. No spend. **Waiting for Archie's review.**

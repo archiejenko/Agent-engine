@@ -33,6 +33,7 @@ import { applyPostmasterAnswer } from "./postmaster.ts";
 import { applyPromotionOption } from "./promotion.ts";
 import { runwayFigures } from "./runway.ts";
 import { applySampleAnswer } from "./spot-check.ts";
+import { onDecisionClosed, syncIdeaTickets } from "./tickets.ts";
 import type { WorkflowPort } from "./workflow.ts";
 
 /**
@@ -393,6 +394,8 @@ export async function syncDecisions(d: DecisionDeps): Promise<number> {
 
   opened += await lowRunway(d);
   await supersedeStale(d);
+  // Core build Phase 1: every live idea card has one open ticket that follows it.
+  await syncIdeaTickets(d);
   return opened;
 }
 
@@ -491,6 +494,8 @@ export async function decide(
   option: string,
   by: string,
   payload: { edited_text?: string | null; exclude?: string[]; reason?: string | null } = {},
+  /** Where Archie answered (core build Phase 1). The dashboard is the default; Telegram comes in Phase 3. */
+  via: { channel?: "dashboard" | "telegram"; comment?: string | null } = {},
 ): Promise<DecisionRow> {
   const x = await d.storage.decisions.get(id);
   if (!x) throw new DecisionError("not_found");
@@ -510,6 +515,8 @@ export async function decide(
       chosen_option: option,
       decided_by: by,
       approval_id: approvalId,
+      channel: via.channel ?? "dashboard",
+      comment: via.comment ?? payload.reason ?? null,
     }))
   )
     throw new DecisionError("already_decided");
@@ -519,7 +526,10 @@ export async function decide(
     await d.storage.decisions.setError(x.id, (e as Error).message);
     throw e;
   }
-  return (await d.storage.decisions.get(x.id)) as DecisionRow;
+  const closed = (await d.storage.decisions.get(x.id)) as DecisionRow;
+  // Tickets waiting on this decision move only after its effect applied (core build Phase 1).
+  await onDecisionClosed(d, closed, option, { defaulted: false, approval_id: approvalId, by });
+  return closed;
 }
 
 /** Deadlines that have passed take their safe default. Never an owner approval; recorded as "defaulted". */
@@ -537,6 +547,12 @@ export async function expireDecisions(d: DecisionDeps): Promise<number> {
       continue;
     try {
       await apply(d, x, x.safe_default, { approvalId: null, payload: {}, defaulted: true });
+      // A defaulted decision never approves a ticket (rule 19): it goes back to proposed or is cancelled.
+      await onDecisionClosed(d, x, x.safe_default, {
+        defaulted: true,
+        approval_id: null,
+        by: "default",
+      });
     } catch (e) {
       await d.storage.decisions.setError(x.id, (e as Error).message);
     }
@@ -941,6 +957,9 @@ async function apply(
           true,
           o.defaulted ? "low_runway (default)" : "low_runway",
         );
+      return;
+    case "ticket":
+      // A generic ticket decision has no effect of its own: onDecisionClosed moves the ticket afterwards.
       return;
     default:
       throw new Error(`no handler for decision type ${x.type}`);

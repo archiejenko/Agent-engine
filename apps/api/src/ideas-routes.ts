@@ -51,6 +51,8 @@ export function mountIdeas(
       cards: await Promise.all(
         feed.map(async (r) => ({
           card: r.card,
+          ticket_id: r.ticket_id,
+          ticket_status: r.ticket_status,
           status: r.status,
           status_reason: r.status_reason,
           synthetic: r.synthetic,

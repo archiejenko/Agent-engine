@@ -2349,3 +2349,35 @@ Plan: `brain/build-reports/os-country-aware-plan.md`. Gate: `docs/gates/os-m0b.m
   binding names another store.
 - **Runbook:** the "US first" order is dropped; the order is A → B → C → D.
 - **Who:** Archie decided; Claude implemented.
+
+## 2026-12-12 — Core build: step 0 and Phase 1, the ticket layer (Archie approved the plan A–F)
+
+- **Step 0:** the outbound branch (`claude/outbound-engine-overhaul-gjxc6p` at 3e6151a, one commit newer
+  than the audited cb47f5f: facts migration 0010 and Secrets Store bindings) merged cleanly into this
+  branch. From a clean copy: typecheck passed, lint passed (16 warnings, 0 errors), and 189 test files /
+  1,619 of 1,619 tests passed. Nothing goes to main until Gate A is complete (decision A).
+- **One migration, not three:** the plan listed core 0048–0050 for Phase 1. Phase 1 needs only 0048
+  (`tickets`, `ticket_events`, and three columns on `decisions`). The cost, graph and task columns move
+  to Phase 2, where they are used. Telegram and revenue migrations follow after that.
+- **No second approval record:** a ticket that needs Archie links a decision in the existing queue
+  (rule 18). For an idea, that is the card's own "idea" decision: pass approves, fail cancels, park
+  sends it back. Any other ticket gets a generic "ticket" decision (approve / send back / cancel; safe
+  default send back; 72 h). The `ticket_approvals` view shows the decisions with ticket, channel and
+  comment, so no new approvals table is needed.
+- **Only Archie's decision approves:** moving from awaiting_approval to approved is re-checked against
+  the database: the linked decision must be decided with an approving option, and carry the same
+  owner approval id. A defaulted decision never approves (rule 19). A made-up approval is refused.
+- **One open ticket per subject:** an idea card has at most one open ticket. A closed ticket stays as
+  history, and a card raised again with what changed gets a new one. When a card is revised to a new
+  version, its ticket goes back to proposed and is linked to the new version's decision.
+- **Backfill:** cards that existed before tickets get a ticket at the card's current state, marked
+  `backfilled` and citing the "pass" approval when there was one. The sync runs every tick.
+- **Race-safe moves:** a status move updates the row only from the expected status and stamps it
+  with the move's event id. The event is written only if that stamp is present, so two moves at once
+  can't both log.
+- **Ideas feed** now lists open idea tickets, each shown with its card's latest version, using the same
+  filters and ranking as before.
+- **No Ideas or tickets page yet:** `GET /api/tickets` and `GET /api/tickets/:id` exist (read-only,
+  behind Access). Phase 1 changes no UI.
+- **Backlog #3:** LIA plus a "how we got your details" page, for after Gate A (decision C).
+- **Who:** Archie decided; Claude implemented.

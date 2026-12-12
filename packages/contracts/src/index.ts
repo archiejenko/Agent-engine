@@ -18,4 +18,5 @@ export * from "./panels.ts";
 export * from "./portfolio.ts";
 export * from "./query.ts";
 export * from "./registry.ts";
+export * from "./tickets.ts";
 export * from "./vault.ts";

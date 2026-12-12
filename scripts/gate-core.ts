@@ -1,0 +1,21 @@
+import { writeFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { parseArgs } from "node:util";
+import { gateMarkdown } from "@ae/agent-runner";
+import { openSqliteStorage } from "@ae/storage/sqlite";
+import { runCorePhase1Gate } from "../apps/api/src/gates/core-phase1.ts";
+import { ROOT } from "./lib.ts";
+
+// Core build gates: `pnpm gate:core --phase N` writes docs/gates/core-phaseN.md (core-build-plan.md).
+const { values } = parseArgs({ options: { phase: { type: "string", default: "1" } } });
+const GATES: Record<string, typeof runCorePhase1Gate> = { "1": runCorePhase1Gate };
+const run = GATES[values.phase as string];
+if (!run) throw new Error(`no core build gate ${values.phase}`);
+const storage = await openSqliteStorage(":memory:");
+const r = await run(storage);
+const md = gateMarkdown(`core-phase${values.phase}`, r.criteria, [
+  "Synthetic data on a scratch database, fakes only, dry-run. Nothing external happened.",
+]);
+writeFileSync(resolve(ROOT, `docs/gates/core-phase${values.phase}.md`), md);
+console.log(md);
+await storage.close();

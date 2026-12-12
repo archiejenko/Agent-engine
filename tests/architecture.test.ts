@@ -716,3 +716,28 @@ describe("browser tests are capped, never retried (Archie, 2026-12-07)", () => {
     expect(pkg).not.toMatch(/--retry/);
   });
 });
+
+/**
+ * Core build Phase 1: a ticket's status changes only through the ticket state machine. Only
+ * packages/infra/src/tickets.ts may call `tickets.applyTransition`, and no SQL outside the storage
+ * module for tickets may write the `tickets` table's status.
+ */
+describe("tickets move only through the state machine", () => {
+  const src = files.filter((f) => !/__tests__\/|\.test\.ts$/.test(f));
+  it("only infra/tickets.ts calls applyTransition", () => {
+    const callers = src.filter(
+      (f) =>
+        /tickets\.applyTransition\s*\(/.test(readFileSync(join(ROOT, f), "utf8")) &&
+        f !== "packages/infra/src/tickets.ts",
+    );
+    expect(callers).toEqual([]);
+  });
+  it("no SQL outside storage/tickets.ts writes tickets.status", () => {
+    const writers = src.filter(
+      (f) =>
+        /UPDATE\s+tickets\s+SET[^`"']*\bstatus\s*=/i.test(readFileSync(join(ROOT, f), "utf8")) &&
+        f !== "packages/storage/src/tickets.ts",
+    );
+    expect(writers).toEqual([]);
+  });
+});

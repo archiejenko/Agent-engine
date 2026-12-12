@@ -56,6 +56,7 @@ export * from "./standard-tools.ts";
 export * from "./suppress-port.ts";
 export * from "./tasks.ts";
 export * from "./testing-allocations.ts";
+export * from "./tickets.ts";
 export * from "./tools.ts";
 export * from "./triggers.ts";
 export * from "./vault.ts";

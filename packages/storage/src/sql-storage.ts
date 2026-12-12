@@ -27,6 +27,7 @@ import type {
   UniverseMember,
   UsableClaim,
 } from "./storage.ts";
+import { ticketStorage } from "./tickets.ts";
 import { v2Storage } from "./v2.ts";
 import { v3Storage } from "./v3.ts";
 import { v4Storage } from "./v4.ts";
@@ -185,6 +186,7 @@ export class SqlStorage implements Storage {
       v4P5Storage(db),
       osStorage(db),
       outboundStorage(db),
+      ticketStorage(db),
     );
   }
   declare signals: Storage["signals"];
@@ -258,6 +260,7 @@ export class SqlStorage implements Storage {
   declare portfolio: Storage["portfolio"];
   declare auditLog: Storage["auditLog"];
   declare sectorPlace: Storage["sectorPlace"];
+  declare tickets: Storage["tickets"];
   declare missionReads: Storage["missionReads"];
   declare agentActions: Storage["agentActions"];
   declare guardrails: Storage["guardrails"];

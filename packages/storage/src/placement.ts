@@ -79,6 +79,9 @@ const CORE = [
   "digests",
   "key_registry",
   "external_effects",
+  // core build Phase 1: the ticket layer (core-build-plan.md §4.1)
+  "tickets",
+  "ticket_events",
   // ideas
   "hypotheses",
   "hypothesis_imports",

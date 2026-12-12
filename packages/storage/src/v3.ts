@@ -62,6 +62,10 @@ export interface DecisionRow {
   synthetic: boolean;
   created_at: string;
   decided_at: string | null;
+  /** Core build Phase 1 (0048): the ticket this decision answers, where it was answered, and a note. */
+  ticket_id: string | null;
+  channel: "dashboard" | "telegram" | null;
+  comment: string | null;
 }
 const pj = (v: unknown) => (v === null || v === undefined ? null : JSON.parse(v as string));
 const toDecision = (r: Row): DecisionRow => ({
@@ -84,6 +88,9 @@ const toDecision = (r: Row): DecisionRow => ({
   synthetic: Number(r.synthetic) === 1,
   created_at: r.created_at as string,
   decided_at: (r.decided_at as string | null) ?? null,
+  ticket_id: (r.ticket_id as string | null) ?? null,
+  channel: (r.channel as DecisionRow["channel"]) ?? null,
+  comment: (r.comment as string | null) ?? null,
 });
 
 export interface MailRow {
@@ -230,6 +237,9 @@ export function v3Storage(db: SqlDriver, bodies: Bodies, blobs: BlobStore) {
           | "error"
           | "created_at"
           | "decided_at"
+          | "ticket_id"
+          | "channel"
+          | "comment"
         >,
       ): Promise<DecisionRow> => {
         await db.run(
@@ -300,12 +310,24 @@ export function v3Storage(db: SqlDriver, bodies: Bodies, blobs: BlobStore) {
           chosen_option: string | null;
           decided_by: string;
           approval_id?: string | null;
+          /** Where Archie answered it (core build Phase 1). Null for system closes and defaults. */
+          channel?: "dashboard" | "telegram" | null;
+          comment?: string | null;
         },
       ) =>
         (
           await db.run(
-            "UPDATE decisions SET status = ?, chosen_option = ?, decided_by = ?, approval_id = ?, decided_at = ? WHERE id = ? AND status = 'open'",
-            [c.status, c.chosen_option, c.decided_by, c.approval_id ?? null, nowIso(), id],
+            "UPDATE decisions SET status = ?, chosen_option = ?, decided_by = ?, approval_id = ?, decided_at = ?, channel = ?, comment = ? WHERE id = ? AND status = 'open'",
+            [
+              c.status,
+              c.chosen_option,
+              c.decided_by,
+              c.approval_id ?? null,
+              nowIso(),
+              c.channel ?? null,
+              c.comment ?? null,
+              id,
+            ],
           )
         ).changes === 1,
       setError: async (id: string, error: string) => {

@@ -525,6 +525,56 @@ export function storageSuite(adapter: string, makeHarness: () => Promise<Harness
       expect(await s.margins("2000-01-01")).toEqual([]);
     });
 
+    it("ticket events are append-only; the ticket's status moves only from the expected one", async () => {
+      const at = new Date().toISOString();
+      const { ticket } = await s.tickets.insert({
+        ticket_id: `tk_${crypto.randomUUID()}`,
+        type: "task",
+        title: "t",
+        summary: "",
+        priority: "normal",
+        parent_ticket_id: null,
+        created_by: "test",
+        assigned_agent: null,
+        subject_ref: null,
+        budget_cap_gbp: 0,
+        cost_to_serve_gbp: null,
+        cost_to_serve_basis: null,
+        cost_to_acquire_gbp: null,
+        cost_to_acquire_basis: null,
+        market: null,
+        finding_key: null,
+        synthetic: true,
+        requires_approval: false,
+        at,
+      });
+      const [ev] = await s.tickets.events(ticket.ticket_id);
+      expect(ev?.kind).toBe("created");
+      await expect(
+        h.drivers.core.run("UPDATE ticket_events SET actor = 'x' WHERE event_id = ?", [
+          ev?.event_id as string,
+        ]),
+      ).rejects.toThrow(/append-only/);
+      await expect(
+        h.drivers.core.run("DELETE FROM ticket_events WHERE event_id = ?", [
+          ev?.event_id as string,
+        ]),
+      ).rejects.toThrow(/append-only/);
+      const move = (from: "proposed" | "approved", id: string) =>
+        s.tickets.applyTransition({
+          ticket_id: ticket.ticket_id,
+          from,
+          to: "approved",
+          at,
+          patch: {},
+          event: { event_id: id, ticket_id: ticket.ticket_id, at, actor: "t", kind: "status" },
+        });
+      expect(await move("proposed", "e1")).toBe(true);
+      // A stale "from" moves nothing and writes no event.
+      expect(await move("proposed", "e2")).toBe(false);
+      expect((await s.tickets.events(ticket.ticket_id)).map((e) => e.event_id)).not.toContain("e2");
+    });
+
     it("returns null for unknown rows", async () => {
       expect(await s.claims.get(crypto.randomUUID())).toBeNull();
       expect(await s.facts.getCurrent("99999999", "company_status")).toBeNull();

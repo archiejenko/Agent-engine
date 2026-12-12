@@ -70,6 +70,7 @@ import { claimRateLimit, defaultClaimLimiter, hostGate, type RateLimiter } from 
 import { mountQueue } from "./queue-routes.ts";
 import { mountResearch } from "./research-routes.ts";
 import { mountSources } from "./sources-routes.ts";
+import { mountTickets } from "./tickets-routes.ts";
 import { mountV3 } from "./v3-routes.ts";
 import { mountX402, type X402Deps } from "./x402-route.ts";
 
@@ -670,6 +671,7 @@ export function createApp(deps: AppDeps) {
     deps.keys ?? (() => fallbackKeys),
   );
   mountIdeas(app, deps.storage, decisionDeps, accessUser, deps.ask);
+  mountTickets(app, deps.storage);
   // Cockpit UI (U1): read-only panel queries behind Access; budget and cap panels never cached.
   mountPanels(app, {
     storage: deps.storage,

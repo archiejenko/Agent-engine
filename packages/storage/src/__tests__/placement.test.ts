@@ -118,6 +118,7 @@ describe("placement (data layer plan, step 2)", () => {
         "opportunity_sales",
         "pool_events",
         "revenue_events",
+        "ticket_events",
       ].flatMap((t) => [`${t}_no_delete`, `${t}_no_update`]),
     );
     // Word for word the triggers the single database had (their behaviour is tested in the storage
@@ -137,7 +138,10 @@ describe("placement (data layer plan, step 2)", () => {
         // Added by the outbound overhaul (0042): the lead-burn ledger's event log.
         .filter(
           (t) =>
-            !t.name.startsWith("opportunity_sales_") && !t.name.startsWith("allocation_events_"),
+            !t.name.startsWith("opportunity_sales_") &&
+            !t.name.startsWith("allocation_events_") &&
+            // Added by the core build Phase 1 (0048): the ticket event log.
+            !t.name.startsWith("ticket_events_"),
         )
         .sort((a, b) => a.name.localeCompare(b.name)),
     ).toEqual(await sqlOf(single));
@@ -206,6 +210,8 @@ describe("data layer migrations run up, down and up again", () => {
     ["core", "0046_outbound_address_basis.sql"],
     // Archie, 2026-12-09: End Phase 8 cancels in-flight mapping runs (status 'cancelled')
     ["core", "0047_outbound_run_cancelled.sql"],
+    // core build Phase 1
+    ["core", "0048_tickets.sql"],
     ["facts", "0009_outbound_us_contacts.sql"],
     // go-live (Archie, 2026-12-12): the treg Maps source row, not connected (data only, no schema change)
     ["facts", "0010_treg_source_row.sql"],
