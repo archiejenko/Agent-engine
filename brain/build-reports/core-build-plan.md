@@ -266,6 +266,9 @@ Each one has a recommendation; the ones that need your call are in §10.
 
 ### 4.3 Telegram
 
+> **Superseded by the detailed plan** `brain/build-reports/core-phase3-telegram-plan.md` (2026-12-13,
+> written after reading the Bot API 10.5 docs). The summary below is the original outline.
+
 - **Route.** `POST /webhooks/telegram` on the existing Worker, under `/webhooks/*`, which already
   runs before Access. It needs a confirmation that the Access app bypasses this path, as it does for
   the Smartlead webhooks.
@@ -300,6 +303,8 @@ Each one has a recommendation; the ones that need your call are in §10.
 
 ### 4.5 Watcher and fixer
 
+> This is "Phase 6" in the original prompt's numbering and Phase 5 in the approved order (B).
+
 - **Watcher.** The `watcher` job runs every 15 minutes, gated on the existing `*/5` cron, so there's
   no new trigger. It runs deterministic checks and opens one `incident` ticket per finding, deduped on
   an open finding key, with the evidence rows attached:
@@ -311,9 +316,44 @@ Each one has a recommendation; the ones that need your call are in §10.
   - each action logs a `fix_action` event with before and after state;
   - at most 2 attempts per incident, counted on the incident ticket;
   - anything else escalates to Telegram with no action.
-- **Hard limits (tests).** The fixer's agent entry has no send, budget, approve or guardrail tools.
-  The registry refuses them. An architecture test fails if `fixes.ts` imports anything that can send,
-  approve or raise a tier.
+- **Hard limits: a deny-list at the action layer (Archie, 2026-12-13; required).** Per-agent tool lists
+  were dropped in Phase 2, so the limit can't come from tool lists or prompts. The `watcher` and
+  `fixer` are refused **in code** from:
+  - starting or resuming sends;
+  - creating or launching campaigns;
+  - raising any budget, cap, spend tier, pool or autonomy level;
+  - approving or deciding any ticket or decision;
+  - changing guardrails or any kill switch.
+  How it's enforced:
+  - **Where the list lives.** `packages/guardrails/src/agent-limits.ts` is read-only to agents
+    (rule 14). It holds the deny-list as action classes, and `assertAgentMay(actor, action)`.
+  - **Who calls the check.** Every function that performs one of those actions calls it with the
+    acting identity first, before any side effect:
+    - `decide`, `transitionTicket` (approve), `applyTicketBudget`, `setSpendTier` and the autonomy setters;
+    - `setKillSwitch` and the queue/resume paths;
+    - the campaign create and launch paths, and the send path;
+    - the guardrail config writers.
+    `/resume` and the dashboard pass `archie`. Jobs pass their agent id, which is set by the server
+    from `agents.json`, never by model output.
+  - **The registry too.** `ToolRegistry.call` refuses any tool whose action class is on the
+    deny-list when the task's playbook belongs to the watcher or fixer.
+  - **Tests:**
+    - each denied action, called as `watcher` and as `fixer`, throws and changes nothing;
+    - a static test fails if one of those functions stops calling `assertAgentMay`, or if a new
+      action-performing function is added without being classified;
+    - an architecture test fails if `fixes.ts` or any watcher module imports a send, approve, decide,
+      tier, budget or kill-switch writer;
+    - a fix action that tries one of them at runtime is refused and escalates instead.
+- **Watcher checks are plain database queries (Archie, 2026-12-13; required).** Every 15-minute check
+  is a deterministic SQL/TypeScript query with **no model call**.
+  - A model is called only when a check produces a finding, and only to explain that incident:
+    - one call per new incident (deduplicated on the finding key);
+    - held under the watcher's £1/day cap and the global cap.
+  - If the cap refuses the call, the incident still opens, with a deterministic summary.
+  - The watcher's check modules don't take a `ModelClient` at all (architecture test).
+  - A simulated quiet day (96 ticks, no findings) makes **zero** model calls and writes £0 of watcher
+    cost (test).
+  - A day with three findings makes exactly three calls (test).
 
 ---
 
@@ -514,7 +554,7 @@ No other new keys. I won't create, guess or read any value.
 |---|---|
 | Cloudflare Agents SDK | Read. An agent = a SQLite-backed Durable Object with the SDK Lifecycle; it can be added to an existing Durable Object without subclassing. `AgentWorkflow` (`agents/workflows`) runs Workflows from an agent with RPC back. Needs `nodejs_compat` (already on) |
 | Cloudflare Workflows | Read. Steps: default 5 retries, exponential backoff, 10-minute timeout per attempt (keep timeouts ≤ 30 min); 10,000 steps per instance by default (25,000 max); `waitForEvent` timeout 1 s–365 days (24 h default), and a timed-out wait fails the instance unless caught; step results ≤ 1 MiB; `waiting` instances don't use concurrency; saga-style `rollback` per step is now available; Workflows can carry `schedules` (cron) directly |
-| Telegram Bot API | **Not read: `core.telegram.org` is blocked by this session's network.** I won't write the Telegram adapter from memory. Before Phase 5 the host must be allowed for this environment (docs only), and the adapter is written from the docs then |
+| Telegram Bot API | **Read 2026-12-13** (Bot API 10.5, 22 Nov 2026; Bot FAQ; webhook guide) once Archie allowed core.telegram.org. Facts used and where they apply: `core-phase3-telegram-plan.md` §0 |
 | Exa, Smartlead, treg, NeverBounce, Gemini | Read first-hand by the integrations and outbound sessions (2026-12-01 to 12-07, cited in `PLAN-outbound.md` §0.4 and the decisions log). No new calls to them are planned here. If a phase touches one, its docs are re-read then |
 
 ---
@@ -596,7 +636,7 @@ Everything is dry run (rule 9).
 | 2 Orchestration glue | An approved test ticket runs a two-node graph end to end on the existing runtime, writing runs and costs with ticket and agent; a deliberately low ticket cap refuses the call **before** it runs, blocks the ticket and raises a decision; graph hash on the ticket enforced; `createTask` without a ticket refused | £0 on fakes |
 | 3 Telegram | Webhook refuses a wrong secret, chat or user, a reused nonce and a replayed update (tests); you approve a test campaign ticket from your phone and see it `approved` on the dashboard; Ask round-trip; the 08:00 London digest across the clock change (fixed-clock test); `/pause` sets the kill switch; `/resume` can't turn dry run off | Telegram £0; about 1p per "Ask" answer |
 | 4 Outbound wiring + analytics | Test URL → ICP idea tickets with TAM, cost to serve and cost to acquire (fakes); approving one → campaign ticket → 25-contact list built, enriched and verified → Smartlead campaign created paused → events back (fakes; live = Gate A); spend by agent, provider and ticket, per-ICP rates, the three unit costs, manual revenue; every number traced to rows (test) | £0 on fakes. Live costs are outbound's (Gate A: £49.50 mapping budget) |
-| 5 Watcher + fixer | A simulated high bounce rate pauses the campaign, opens an incident and a fix ticket with before/after, and messages you; a simulated unknown error escalates with no action; a third fix attempt is refused; the fixer can't send, raise caps or approve (registry + static tests) | £0 (cron already runs) |
+| 5 Watcher + fixer | A simulated high bounce rate pauses the campaign, opens an incident and a fix ticket with before/after, and messages you; a simulated unknown error escalates with no action; a third fix attempt is refused; the watcher and fixer are refused, in code, from sending, launching campaigns, raising any budget or cap, approving or deciding anything and changing guardrails or kill switches (deny-list at the action layer; per-action, static and architecture tests); a quiet day of 96 watcher ticks makes zero model calls and costs £0 | £0 (cron already runs); pennies per incident explanation, under the watcher's £1/day cap |
 
 **Total new running cost:** effectively £0. It's existing Workers, D1 and cron, Telegram is free, and
 the only paid item is a few pence of model calls for "Ask" answers and incident explanations, on the

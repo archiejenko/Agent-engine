@@ -2464,3 +2464,26 @@ Plan: `brain/build-reports/os-country-aware-plan.md`. Gate: `docs/gates/os-m0b.m
   a ticket until Phase 4.
 - **Who:** Archie approved the plan; Claude implemented. Gate: `pnpm gate:core --phase 2` →
   `docs/gates/core-phase2.md`. No spend.
+
+## 2026-12-13 — Phase 2 approved; mapping tier £20; watcher and fixer limits; Telegram plan (Archie)
+
+- **Phase 2 approved** as built.
+- **S2 is now £20 a day** (`infra.json` `spend_tiers.S2`, was £25). Only `market_map` uses S2 (its
+  temporary Phase 8 raise), so mapping's daily cap now equals the £20 global cap. The global cap stays
+  £20. The Phase 8 card shows the new number automatically, because it reads the config. The runbook
+  (D5) and the Phase 8 test now say £20.
+- **No subset load.** Archie runs the full Companies House load (Gate A A and B today, the API load
+  overnight).
+- **Smartlead cost:** Archie will confirm the plan and price. No figure is assumed anywhere.
+- **Watcher and fixer limits (required for the watcher/fixer phase):**
+  - a deny-list enforced in code at the action layer, never in prompts: no sends, no campaign
+    create or launch, no raising any budget or cap, no approving or deciding, no guardrail or kill
+    switch changes;
+  - watcher checks are plain database queries with no model calls; a model only explains a finding,
+    under the £1/day cap.
+  Both were written into `brain/build-reports/core-build-plan.md` §4.5 and the phase table, with
+  their tests.
+- **Telegram:** core.telegram.org was added to this environment's allowed hosts, and the Bot API 10.5
+  docs were read. The Phase 3 plan is `brain/build-reports/core-phase3-telegram-plan.md`. No code is
+  written until Archie reviews it.
+

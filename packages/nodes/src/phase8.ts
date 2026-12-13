@@ -261,7 +261,7 @@ export async function phase8Preflight(d: Phase8Deps): Promise<Phase8Preflight> {
 }
 
 /**
- * Opens the temporary-tier card once (Archie, 2026-12-07: market_map's daily cap to £25 for Phase 8
+ * Opens the temporary-tier card once (Archie, 2026-12-07: market_map's daily cap to S2, £20 since 2026-12-13, for Phase 8
  * only). It changes nothing by itself: the raise needs Archie's recorded "raise" (rule 14), the safe
  * default is "keep", and a marker stops it reopening every tick after he decides.
  */

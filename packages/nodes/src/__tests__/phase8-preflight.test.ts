@@ -50,7 +50,7 @@ import {
 /**
  * Outbound Phase 8 preflight (Archie's approval with changes, 2026-12-07):
  * A. 33 standing cells, £49.50; UK cells wait for Companies House data in their borough; US may run first.
- * B. market_map's daily cap to S2 (£25) for Phase 8 only, back to S0 (£5) when it ends; £20 global unchanged.
+ * B. market_map's daily cap to S2 (£20, Archie 2026-12-13) for Phase 8 only, back to S0 (£5) when it ends; £20 global unchanged.
  * Everything here runs on fakes: no network, no key value, no model.
  */
 
@@ -415,7 +415,7 @@ describe("B. market_map at S2 for Phase 8 only, back to S0 when it ends", () => 
       safe_default: "keep",
       status: "open",
     });
-    expect(x?.summary).toMatch(/£25.*£5.*£20 global daily cap is unchanged/);
+    expect(x?.summary).toMatch(/£20.*£5.*£20 global daily cap is unchanged/);
     expect(await openPhase8TierCard({ ...deps(), mapping })).toBeNull();
     expect(await spendTier(storage, MARKET_MAP_PLAYBOOK, NOW)).toBe("S0");
     await decide(deps(), id as string, "keep", "archie");
@@ -434,12 +434,12 @@ describe("B. market_map at S2 for Phase 8 only, back to S0 when it ends", () => 
     expect(await spendTier(storage, MARKET_MAP_PLAYBOOK, NOW)).toBe("S0");
   });
 
-  it("passes: raised by Archie, the cap is £25; recording Phase 8's end puts it back to £5 on the next read", async () => {
+  it("passes: raised by Archie, the cap is £20; recording Phase 8's end puts it back to £5 on the next read", async () => {
     const id = (await openPhase8TierCard({ ...deps(), mapping })) as string;
     await decide(deps(), id, "raise", "archie");
     const tier = await spendTier(storage, MARKET_MAP_PLAYBOOK, NOW);
     expect(tier).toBe("S2");
-    expect(playbookDailyCap(infra, MARKET_MAP_PLAYBOOK, tier)).toBe(25);
+    expect(playbookDailyCap(infra, MARKET_MAP_PLAYBOOK, tier)).toBe(20);
     expect(infra.caps.global_per_day_gbp).toBe(20);
     expect(await storage.controls.get(K.spendTierExpiry(MARKET_MAP_PLAYBOOK))).toEqual({
       reverts_to: "S0",

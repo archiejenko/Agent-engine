@@ -10,7 +10,7 @@
     "_website_ingest_note": "Website extractor (real model spend only; synthetic rehearsals don't count). One call is about 8,500 input + 400 output tokens on claude-opus-5-5 = about £0.033; a normal pilot run of ~100 companies is about £3.30, so £5 leaves about 50% headroom. The full Greater Manchester universe (~10,000 companies, ~£330) needs a recorded spend-tier raise.",
     "exclude_steps": ["print_and_post"],
     "_tiers_note": "S0 = the per-playbook cap above. Raising a playbook to S1-S3 needs Archie's recorded approval. explore_share = most of the weekly budget (global daily cap x 7) that exploratory work (experiments, explore-flagged leads) may use. Each model call holds its own worst case (its max tokens at its model's price) and each paid tool its price or maximum, before it runs (core build Phase 2).",
-    "spend_tiers": { "S1": 10, "S2": 25, "S3": 60 },
+    "spend_tiers": { "S1": 10, "S2": 20, "S3": 60 },
     "explore_share": 0.1
   },
   "owner": {

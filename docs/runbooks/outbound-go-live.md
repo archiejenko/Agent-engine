@@ -477,7 +477,7 @@ No Smartlead key is saved, so no email can go out whatever the switches say.
 ### D5. Approve the S2 card (2 minutes)
 
 Within one scheduled run (a few minutes), **Needs you** shows a **Spend tier** card: "Raise to S2 for
-Phase 8". Choose **Raise to S2 for Phase 8**. Expected: `market_map`'s daily cap shows £25; the global cap
+Phase 8". Choose **Raise to S2 for Phase 8**. Expected: `market_map`'s daily cap shows £20 (S2, set to equal the global cap on 2026-12-13); the global cap
 stays £20.
 
 ### D6. The Map page says "all checks pass"

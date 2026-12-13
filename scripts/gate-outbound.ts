@@ -1008,7 +1008,7 @@ const GATES: Record<string, { files: string[]; checks: Check[]; notes: string[] 
       },
       {
         criterion:
-          "B. market_map's daily cap goes to S2 (£25) for Phase 8 only, by Archie's recorded 'raise'; back to S0 (£5) when Phase 8's end is recorded (30-day backstop); the £20 global daily cap is unchanged",
+          "B. market_map's daily cap goes to S2 (£20) for Phase 8 only, by Archie's recorded 'raise'; back to S0 (£5) when Phase 8's end is recorded (30-day backstop); the £20 global daily cap is unchanged",
         tests: [
           "passes: the card opens once, changes nothing until Archie decides, and keeps S0 by default",
           "passes: the temporary-tier card opens on the first tick even with the kill switch on, and changes nothing",
@@ -1075,7 +1075,7 @@ const GATES: Record<string, { files: string[]; checks: Check[]; notes: string[] 
     notes: [
       "No spend and no live call. The CH check counts entities (facts) per LAD; the tier expiry and the phase end are controls rows. One migration (core 0047, 2026-12-09): market_cell_runs.status gains 'cancelled' (table rebuilt through a copy, every row kept; up/down tested, rehearse:prod run).",
       "Production today (read-only check before this change): facts holds 0 Companies House companies, so all 21 UK cells will show 'waiting for CH data' and the 12 US cells map first.",
-      "At S0 (£5 a day) mapping fits 3 cells a day at £1.50 each; at S2 (£25) 16 a day. The job maps at most 5 cells a tick either way.",
+      "At S0 (£5 a day) mapping fits 3 cells a day at £1.50 each; at S2 (£20) 13 a day. The job maps at most 5 cells a tick either way.",
     ],
   },
   // Go-live gaps (Archie, 2026-12-12): overlap guardrails between the first load and mapping, the treg

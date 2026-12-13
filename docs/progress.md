@@ -86,4 +86,9 @@ phase; commit + push per phase with CI green. Branch: `claude/nifty-curie-91l1nq
   - Every cost row names its ticket, agent and provider.
   - Graphs are pinned to their ticket; run errors are scrubbed.
   - Gate: `pnpm gate:core --phase 2` → `docs/gates/core-phase2.md`. No spend. **Waiting for Archie's review.**
+- 2026-12-13: **Phase 2 approved.**
+  - S2 set to £20 a day (mapping cap = the global cap).
+  - Watcher and fixer deny-list, and no model calls in watcher checks, added to the plan.
+  - Telegram docs read; Phase 3 plan written (`brain/build-reports/core-phase3-telegram-plan.md`).
+  - No spend. **Waiting for Archie's review of the Phase 3 plan.**
 
