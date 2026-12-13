@@ -113,18 +113,13 @@ describe("deployed Worker bundle", () => {
     expect(res.status).toBe(403);
   });
 
-  it("serves the x402 challenge through the official middleware (workerd, nodejs_compat)", async () => {
-    const res = await mf.dispatchFetch("http://localhost/x402/check/01234567");
-    expect(res.status).toBe(402);
-    const header = res.headers.get("PAYMENT-REQUIRED");
-    expect(header).toBeTruthy();
-    const required = JSON.parse(atob(header as string)) as {
-      x402Version: number;
-      accepts: { network: string; payTo: string; amount: string }[];
-    };
-    expect(required.x402Version).toBe(2);
-    expect(required.accepts[0]).toMatchObject({ network: "eip155:84532", amount: "50000" });
-    // Unknown companies are free: no challenge.
-    expect((await mf.dispatchFetch("http://localhost/x402/check/99999999")).status).toBe(404);
+  // Phase 3 follow-up 2 (Archie, 2026-12-13): only the offer pages and their webhooks answer without a
+  // login. x402 (path 2, not in scope) and the dashboard's files now need Access inside the Worker too.
+  // Before x402 is made public again, restore the check that its official middleware answers 402 here.
+  it("x402 and the dashboard's files need Access in the real bundle (fails closed)", async () => {
+    for (const path of ["/x402/check/01234567", "/", "/inbox", "/assets/index.js"]) {
+      const res = await mf.dispatchFetch(`http://localhost${path}`);
+      expect(res.status, path).toBe(403);
+    }
   });
 });

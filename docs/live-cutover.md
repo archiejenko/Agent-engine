@@ -214,7 +214,7 @@ Keys and accounts
 - [ ] **Trading disclosures** in `infra.json` → `sender.legal`: EJTECH's exact registered name, company number and registered office (currently placeholders `00000000` / "Registered office placeholder"). They print on every letter, email footer and demo page; real sends refuse to run and Letters says "Don't print yet" until they're set
 - [ ] Real print and postage costs per letter → `infra.json` → `letters.print_cost_gbp`, `postage_gbp` (placeholders £0.12 + £0.87)
 - [ ] Read the demo-page sector copy in `packages/config/src/sic-sectors.json` (17 sectors + default) and adjust the wording to your voice
-- [ ] Demo host for letters: e.g. `demo.ejtech.co.uk` routed to the Worker for `/demo/*` **and** `/stop/*` (the short opt-out URL printed on every letter), **without** Access; set `letters.demo_base_url` in `infra.json` (QR codes and opt-out URLs point there). Keep it short: it's typed by hand
+- [ ] **(Needs Archie first: since Phase 3 follow-up 2, 2026-12-13, `/demo/*` and `/stop/*` need the Access login. Letters stay off until they are added back to `PUBLIC_ROUTES`.)** Demo host for letters: e.g. `demo.ejtech.co.uk` routed to the Worker for `/demo/*` **and** `/stop/*` (the short opt-out URL printed on every letter), **without** Access; set `letters.demo_base_url` in `infra.json` (QR codes and opt-out URLs point there). Keep it short: it's typed by hand
 
 Verify against current guidance
 - [ ] UK outreach rules (PECR/GDPR, ICO guidance on B2B email to corporate subscribers): the company-type rule and the opt-out wording

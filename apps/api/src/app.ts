@@ -69,7 +69,14 @@ import { mountLive } from "./live-routes.ts";
 import { mountMap } from "./map-routes.ts";
 import { mountPanels } from "./panels.ts";
 import { mountPlan } from "./plan-routes.ts";
-import { claimRateLimit, defaultClaimLimiter, hostGate, type RateLimiter } from "./public-host.ts";
+import {
+  claimRateLimit,
+  defaultClaimLimiter,
+  hostGate,
+  isPublicRoute,
+  type RateLimiter,
+  routeRequest,
+} from "./public-host.ts";
 import { mountQueue } from "./queue-routes.ts";
 import { mountResearch } from "./research-routes.ts";
 import { mountSources } from "./sources-routes.ts";
@@ -83,8 +90,13 @@ export const API_VERSION = "0.2.0";
 export interface AppDeps {
   /** Returns the Storage for this request (D1 on Cloudflare, SQLite file locally). */
   storage: (env: unknown) => Storage;
-  /** Auth for /api/* (Cloudflare Access in deployment; none locally). */
+  /**
+   * Auth (Cloudflare Access in deployment; none locally). Runs on every route except the listed public
+   * routes (`PUBLIC_ROUTES`): /api, the dashboard's files and everything else (Phase 3 follow-up 2).
+   */
   auth?: MiddlewareHandler;
+  /** The dashboard's files (Workers static assets). Served only on the dashboard host, after auth. */
+  assets?: (req: Request, env: unknown) => Promise<Response>;
   runtime: "node" | "worker";
   /** Where the agent runner is in-process (local), decisions apply immediately; otherwise they're queued. */
   decide?: (
@@ -243,7 +255,14 @@ export function createApp(deps: AppDeps) {
   if (deps.hosts) app.use("*", hostGate(deps.hosts.public));
   const fallbackLimiter = defaultClaimLimiter();
   app.use("*", claimRateLimit(deps.claimLimiter ?? (() => fallbackLimiter)));
-  if (deps.auth) app.use("/api/*", deps.auth);
+  // Follow-up 2 (2026-12-13): every route but the listed public ones needs the Access login, the
+  // dashboard's files included. The Worker runs first for every request (run_worker_first: true).
+  if (deps.auth) {
+    const auth = deps.auth;
+    app.use("*", (c, next) =>
+      isPublicRoute(c.req.method, new URL(c.req.url).pathname) ? next() : auth(c, next),
+    );
+  }
   // After auth: only logged-in requests can read a cached answer. Never money caps or Budgets.
   if (deps.cache) for (const r of CACHED_ROUTES) app.use(r, cacheMiddleware(deps.cache));
 
@@ -1088,7 +1107,15 @@ export function createApp(deps: AppDeps) {
     return c.json({ ok: true });
   });
 
-  app.notFound((c) => c.json({ error: "not_found" }, 404));
+  app.notFound(async (c) => {
+    const url = new URL(c.req.url);
+    const where = routeRequest(
+      { host: url.hostname, path: url.pathname, method: c.req.method },
+      deps.hosts?.public ?? null,
+    );
+    if (deps.assets && where === "assets") return deps.assets(c.req.raw, c.env);
+    return c.json({ error: "not_found" }, 404);
+  });
   app.onError((err, c) => {
     console.error(err);
     return c.json({ error: "internal_error" }, 500);

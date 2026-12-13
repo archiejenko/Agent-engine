@@ -52,11 +52,37 @@ if (values.live) {
       `FAIL https://${publicHost}/claim/offer/… answered HTTP ${offer.status}, not the Worker's noindex 404`,
     );
   } else lines.push(`ok   https://${publicHost}/claim/offer/… is public and noindex`);
-  const api = await probe(`https://${publicHost}/api/health`);
-  if (api.status === 200) {
+  // Follow-up 2: nothing but the public routes answers on the public host: not /api, not the dashboard.
+  for (const path of [
+    "/api/health",
+    "/",
+    "/index.html",
+    "/inbox",
+    "/stop/probe",
+    "/x402/check/1",
+  ]) {
+    const r = await probe(`https://${publicHost}${path}`);
+    if (r.status >= 200 && r.status < 300) {
+      ok = false;
+      lines.push(`FAIL https://${publicHost}${path} answered without a login (HTTP ${r.status})`);
+    } else lines.push(`ok   https://${publicHost}${path} doesn't answer (HTTP ${r.status})`);
+  }
+  // Telegram's webhook must reach the Worker (a 401 from the Worker for a missing secret), not Access.
+  const tg = await fetch(`https://${publicHost}/webhooks/telegram`, {
+    method: "POST",
+    redirect: "manual",
+    body: "{}",
+  });
+  const tgLoc = tg.headers.get("location") ?? "";
+  if (tgLoc.includes("cloudflareaccess.com") || tg.status === 403 || tg.status === 302) {
     ok = false;
-    lines.push(`FAIL https://${publicHost}/api/health answered without a login`);
-  } else lines.push(`ok   https://${publicHost}/api/health doesn't answer (HTTP ${api.status})`);
+    lines.push(
+      `FAIL https://${publicHost}/webhooks/telegram sits behind Access (HTTP ${tg.status})`,
+    );
+  } else
+    lines.push(
+      `ok   https://${publicHost}/webhooks/telegram reaches the Worker (HTTP ${tg.status})`,
+    );
   done(ok, lines);
   process.exit(0);
 }

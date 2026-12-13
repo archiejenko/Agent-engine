@@ -17,16 +17,9 @@
     "directory": "../dashboard/dist",
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
-    "run_worker_first": [
-      "/api/*",
-      "/x402/*",
-      "/public/*",
-      "/webhooks/*",
-      "/demo/*",
-      "/stop/*",
-      "/claim/*",
-      "/s/*"
-    ]
+    // Every request runs the Worker first (follow-up 2, 2026-12-13): the public host never serves the
+    // dashboard's files, and the dashboard's files need the Access login inside the Worker as well.
+    "run_worker_first": true
   },
   "d1_databases": [
     {

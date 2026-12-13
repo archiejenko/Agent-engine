@@ -129,6 +129,9 @@ function buildWith(
   // Archie's 4c conditions: claim pages answer only on PUBLIC_BASE_URL's host (an Access Bypass app;
   // checked before every deploy by scripts/check-access.ts), never on engine.ejtech.co.uk. Unset = nowhere.
   const hosts = { public: publicHostOf(vars.PUBLIC_BASE_URL) };
+  // The dashboard's files: the Worker runs first for every request and serves them itself, after the
+  // Access check and only on the dashboard host (follow-up 2, 2026-12-13).
+  const assets = (req: Request, e: unknown) => (e as Env).ASSETS.fetch(req);
   const rl = loadSalesLinkConfig().public_rate_limit;
   const fallbackLimiter = memoryRateLimiter(rl.limit, rl.period_s);
   const claimLimiter = (e: unknown): RateLimiter =>
@@ -148,6 +151,7 @@ function buildWith(
         return { queued: true };
       },
       auth,
+      assets,
       hosts,
       claimLimiter,
       smartlead,
@@ -169,6 +173,7 @@ function buildWith(
       return { queued: true };
     },
     auth,
+    assets,
     hosts,
     claimLimiter,
     smartlead,

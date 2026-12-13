@@ -248,7 +248,7 @@ describe("x402 company check", () => {
     expect(((await ok.json()) as { live_check: string }).live_check).toBe("refreshed");
   });
 
-  it("unknown companies are free (404, no challenge) and the endpoint isn't behind /api auth", async () => {
+  it("unknown companies are free (404, no challenge); since follow-up 2 the endpoint needs Access", async () => {
     expect((await app().request("/x402/check/99999999")).status).toBe(404);
     const withAuth = createApp({
       runtime: "worker",
@@ -256,7 +256,9 @@ describe("x402 company check", () => {
       auth: async (c) => c.json({ error: "blocked" }, 403),
       x402: { facilitator, payTo: PAY_TO },
     });
-    expect((await withAuth.request("/x402/check/01234567")).status).toBe(402);
+    // Archie's Phase 3 follow-up 2 (2026-12-13): only the offer pages and their webhooks are public.
+    // x402 (path 2, not in scope) is private until it is added back to PUBLIC_ROUTES with Archie's say-so.
+    expect((await withAuth.request("/x402/check/01234567")).status).toBe(403);
     expect((await withAuth.request("/api/health")).status).toBe(403);
   });
 });

@@ -4,7 +4,7 @@ import type { Storage } from "@ae/storage";
 import { openSqliteStorage } from "@ae/storage/sqlite";
 import { beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "./app.ts";
-import { isPublicPath } from "./public-host.ts";
+import { isPublicRoute } from "./public-host.ts";
 
 /**
  * Core build Phase 3: POST /webhooks/telegram. The secret header is checked first (401), then the body
@@ -43,7 +43,8 @@ const pause = (id: number) =>
 
 describe("POST /webhooks/telegram", () => {
   it("is a public path (Telegram can't log in to Access)", () => {
-    expect(isPublicPath("/webhooks/telegram")).toBe(true);
+    expect(isPublicRoute("POST", "/webhooks/telegram")).toBe(true);
+    expect(isPublicRoute("GET", "/webhooks/telegram")).toBe(false);
   });
   it("refuses a missing or wrong secret header, and does nothing", async () => {
     expect((await post(app(), pause(1))).status).toBe(401);

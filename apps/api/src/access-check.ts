@@ -1,4 +1,4 @@
-import { CLAIM_PROBE_PATHS } from "./public-host.ts";
+import { CLAIM_PROBE_PATHS, PRIVATE_PROBE_PATHS } from "./public-host.ts";
 
 /**
  * Archie's condition (v4 Phase 4c, 2026-12-04): "add a check that fails if a claim route sits behind
@@ -118,6 +118,20 @@ export function accessVerdict(
       );
     else pass(`${o.publicHost}${path} is public ("${w[0].name}", Bypass)`);
   }
+  // Follow-up 2 (2026-12-13): the Bypass covers only the public routes. Everything else on the public
+  // host (/, the dashboard's files, /api, letters, x402) must sit behind an Access app that isn't a
+  // Bypass, so a whole-host Bypass fails the deploy. The Worker 404s those paths there as well.
+  const wide: string[] = [];
+  for (const path of PRIVATE_PROBE_PATHS) {
+    const w = winners(apps, { host: o.publicHost, path });
+    if (!w) wide.push(`${path} (no Access app)`);
+    else if (w.some(bypassesEveryone)) wide.push(`${path} ("${w.find(bypassesEveryone)?.name}")`);
+  }
+  if (wide.length)
+    fail(
+      `the public host's Bypass is too wide or the rest of the host has no Access app: ${wide.join(", ")}. Bypass only the listed paths and put the whole host behind an Allow app`,
+    );
+  else pass(`${o.publicHost}: everything but the public routes is behind Access`);
   return { ok, lines };
 }
 

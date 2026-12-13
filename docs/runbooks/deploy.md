@@ -169,33 +169,63 @@ var and redeploy.
 - After logging in with your email → the dashboard shows **API health: ok**.
 - `curl https://engine.ejtech.co.uk/api/health` without logging in → blocked.
 
-## Public routes and the public host (needed for checkout links)
+## Public routes and the public host (needed for checkout links and Telegram)
 
-The same Worker also serves public paths (`/x402/*`, `/webhooks/*`, `/demo/*`, `/stop/*`, `/claim/*`,
-`/s/*`, `/public/*`). Behind the domain-wide Access app nobody else can reach them, which is fine while
-everything is in dry-run.
+The Worker answers without a login on **one host only** (the public host) and **only these routes**
+(`PUBLIC_ROUTES` in `apps/api/src/public-host.ts`; Archie's Phase 3 follow-up 2, 2026-12-13):
 
-Checkout links (`/claim/offer/…`) must be public, so they live on their own hostname. Your conditions
-(2026-12-04) are enforced in code:
-- the Worker answers claim pages **only** on the public host, and never answers `/api` there;
-- `pnpm cf:deploy` reads your Access apps before deploying and **stops the deploy** if a claim page would
-  sit behind Access, or if the dashboard's `/api` would be public; after deploying it opens a claim page
-  on the public host and fails if Access answers instead of the Worker;
-- each visitor IP gets 20 requests a minute on claim pages (the `CLAIM_RATE_LIMIT` binding).
+| Route | Why it is public |
+|---|---|
+| `GET /claim/offer/<token>` (+ `/thanks`, `/cancelled`) | the offer page and the pages after checkout |
+| `POST /public/claim/offer/<token>` | the offer page's Buy button |
+| `GET /claim/details/<token>`, `POST /public/claim/details/<token>` | the form linked from the "you've paid" email |
+| `POST /webhooks/stripe` | Stripe confirms an offer page payment (signed) |
+| `POST /webhooks/smartlead` | replies, bounces and opt-outs from Smartlead (signed) |
+| `POST /webhooks/telegram` | your Telegram buttons (secret header) |
 
-Steps (once, about 10 minutes):
+Everything else needs the Access login **inside the Worker as well as at the edge**: `/api`, the
+dashboard's pages and files, and the routes taken off the public host on 2026-12-13 (letters' `/claim/<slug>`,
+`/s/`, `/demo/`, `/stop/`, the human check's `/public/checkout`, x402's `/x402/check/`). On the public host
+those are a 404 whatever Access says. The Worker runs first for every request (`run_worker_first: true`),
+so the public host never serves the dashboard's files. `apps/api/src/access-scope.test.ts` walks every
+route and fails if any non-public one answers without a login.
+
+`pnpm cf:deploy` reads your Access apps before deploying and **stops the deploy** if:
+- an offer page or one of the three webhooks would sit behind Access;
+- the dashboard's `/api` would be public;
+- the public host's Bypass is wider than the paths below, or the rest of the public host has no Access app.
+
+After deploying it probes the live public host (`pnpm check:access --live`): an offer page answers without
+a login; `/`, `/index.html`, `/inbox`, `/api/health`, `/stop/…` and `/x402/…` don't; the Telegram
+webhook reaches the Worker. Each visitor IP gets 20 requests a minute on claim pages.
+
+Steps (once, about 15 minutes):
 1. Pick the host, for example `sites.ejtech.co.uk` (a subdomain that never sends email).
 2. In `apps/api/wrangler.jsonc`: set `"PUBLIC_BASE_URL": "https://sites.ejtech.co.uk"` under `vars`, and
    add `{ "pattern": "sites.ejtech.co.uk", "custom_domain": true }` to `routes`. Also set
    `claim_site.base_url` in `packages/config/src/products.json` to the same URL.
-3. Cloudflare dashboard → **Zero Trust → Access controls → Applications → Add an application →
-   Self-hosted**. Application domain: `sites.ejtech.co.uk` (the whole host, no path). Add a policy with
-   **Action: Bypass**, **Include: Everyone**. Save. The more specific app wins over the wildcard.
-4. Give the deploy token read access to Access: **Account API tokens** → edit the token → add
+3. Cloudflare dashboard → **Zero Trust → Access controls → Applications → Create new application →
+   Self-hosted and private**. Name it `public pages`. Add one public hostname **per path** below (Domain
+   `sites.ejtech.co.uk`, Path as listed), then a policy with **Action: Bypass**, **Include: Everyone**:
+   ```
+   claim/offer/*
+   public/claim/offer/*
+   claim/details/*
+   public/claim/details/*
+   webhooks/stripe
+   webhooks/smartlead
+   webhooks/telegram
+   ```
+   **Don't** add the bare host `sites.ejtech.co.uk` to this app: the deploy refuses a whole-host Bypass.
+4. Make sure the rest of the public host is behind your login. If your `engine` Access app already covers
+   `*.ejtech.co.uk`, nothing to do. If not, add `sites.ejtech.co.uk` (no path) to it. The more specific
+   Bypass paths win over it.
+5. Give the deploy token read access to Access: **Account API tokens** → edit the token → add
    **Account → Access: Apps and Policies → Read**. Without it the deploy stops with a 403 message.
-5. Run the Deploy workflow. The log shows `ok … is public ("…", Bypass)` for each claim path.
+6. Run the Deploy workflow. The log shows `ok … is public ("public pages", Bypass)` for each path and
+   `ok sites.ejtech.co.uk: everything but the public routes is behind Access`.
 
-With `PUBLIC_BASE_URL` empty (today), claim pages answer on no host and the check skips.
+With `PUBLIC_BASE_URL` empty (today), nothing answers on a public host and the check skips.
 
 ## API token (GitHub Actions)
 

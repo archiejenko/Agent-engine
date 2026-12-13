@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 import { type AccessApp, accessVerdict, toAccessApp, wranglerHosts } from "./access-check.ts";
 import { createApp } from "./app.ts";
 import { entity, type Harness, opportunityHarness } from "./gates/opportunity-harness.ts";
-import { memoryRateLimiter } from "./public-host.ts";
+import { memoryRateLimiter, PUBLIC_ACCESS_PATHS } from "./public-host.ts";
 
 /**
  * Archie's conditions for the public checkout page (v4 Phase 4c approval, 2026-12-04), one block each:
@@ -107,10 +107,16 @@ const DOMAIN_WIDE: AccessApp = {
   domains: ["ejtech.co.uk", "*.ejtech.co.uk"],
   policies: [{ decision: "allow", include: [{ email: { email: "owner@example.com" } }] }],
 };
+// Follow-up 2: the Bypass lists only the public routes' paths; the rest of the host is behind Allow.
 const BYPASS: AccessApp = {
   name: "public pages",
-  domains: ["sites.ejtech.co.uk"],
+  domains: PUBLIC_ACCESS_PATHS.map((p) => `sites.ejtech.co.uk${p}`),
   policies: [{ decision: "bypass", include: [{ everyone: {} }] }],
+};
+const WHOLE_HOST_BYPASS: AccessApp = {
+  ...BYPASS,
+  name: "whole host",
+  domains: ["sites.ejtech.co.uk"],
 };
 const hosts = { publicHost: "sites.ejtech.co.uk", dashboardHost: "engine.ejtech.co.uk" };
 
@@ -123,7 +129,31 @@ describe("condition 1: claim pages are on the public Bypass host, never behind A
   it("passes with a Bypass-for-Everyone app on the public host, and the dashboard stays behind Access", () => {
     const v = accessVerdict([DOMAIN_WIDE, BYPASS], hosts);
     expect(v.ok).toBe(true);
-    expect(v.lines.filter((l) => l.startsWith("ok"))).toHaveLength(4);
+    // the dashboard's /api, the 7 public paths, and "everything else is behind Access"
+    expect(v.lines.filter((l) => l.startsWith("ok"))).toHaveLength(9);
+  });
+  it("follow-up 2: a Bypass on the whole public host fails (/, the dashboard's files, /api, letters)", () => {
+    const v = accessVerdict([DOMAIN_WIDE, WHOLE_HOST_BYPASS], hosts);
+    expect(v.ok).toBe(false);
+    const text = v.lines.join("\n");
+    expect(text).toMatch(/Bypass is too wide/);
+    for (const p of ["/ (", "/assets/index.js", "/api/health", "/stop/probe", "/x402/check"])
+      expect(text).toContain(p);
+  });
+  it("follow-up 2: with no Access app over the rest of the public host, the check fails", () => {
+    const onlyDash = { ...DOMAIN_WIDE, domains: ["engine.ejtech.co.uk"] };
+    const v = accessVerdict([onlyDash, BYPASS], hosts);
+    expect(v.ok).toBe(false);
+    expect(v.lines.join("\n")).toMatch(/\/inbox \(no Access app\)/);
+  });
+  it("follow-up 2: a Bypass missing the Telegram webhook fails", () => {
+    const noTg = {
+      ...BYPASS,
+      domains: BYPASS.domains.filter((d) => !d.endsWith("/webhooks/telegram")),
+    };
+    const v = accessVerdict([DOMAIN_WIDE, noTg], hosts);
+    expect(v.ok).toBe(false);
+    expect(v.lines.join("\n")).toMatch(/webhooks\/telegram sits behind Access/);
   });
   it("a Bypass that doesn't include Everyone still counts as behind Access", () => {
     const partial = {
@@ -133,7 +163,10 @@ describe("condition 1: claim pages are on the public Bypass host, never behind A
     expect(accessVerdict([DOMAIN_WIDE, partial], hosts).ok).toBe(false);
   });
   it("a Bypass scoped to /claim alone leaves /public/claim behind Access: fails", () => {
-    const scoped = { ...BYPASS, domains: ["sites.ejtech.co.uk/claim/*"] };
+    const scoped = {
+      ...BYPASS,
+      domains: ["sites.ejtech.co.uk/claim/*", "sites.ejtech.co.uk/webhooks/*"],
+    };
     const v = accessVerdict([DOMAIN_WIDE, scoped], hosts);
     expect(v.ok).toBe(false);
     expect(v.lines.join("\n")).toMatch(/public\/claim\/offer\/probe sits behind Access/);
@@ -141,7 +174,7 @@ describe("condition 1: claim pages are on the public Bypass host, never behind A
   it("an exact-host Access app with a short path vs a wildcard with a longer one: both must agree", () => {
     const wildPath: AccessApp = {
       name: "wild claim lock",
-      domains: ["*.ejtech.co.uk/claim"],
+      domains: ["*.ejtech.co.uk/claim/offer/probe"],
       policies: [{ decision: "allow", include: [{ everyone: {} }] }],
     };
     expect(accessVerdict([DOMAIN_WIDE, BYPASS, wildPath], hosts).ok).toBe(false);
