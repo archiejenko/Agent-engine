@@ -23,6 +23,7 @@ import {
   type GraphNodeJob,
   type LocalWorkflowEngine,
   loadTriggerScope,
+  makeIncidentExplainer,
   meteredModel,
   openBackfillDecision,
   openPostmasterCards,
@@ -36,6 +37,7 @@ import {
   telegramTick,
   transitionTicket,
   type WorkflowPort,
+  watcherTick,
   weeklyAllocation,
 } from "@ae/infra";
 import {
@@ -60,6 +62,7 @@ import {
   openPhase8TierCard,
   phase8Preflight,
   planGenerate,
+  proposeOfferFigures,
   providerSweep,
   pullQueue,
   researchTicket,
@@ -114,6 +117,12 @@ export type Job =
   | { kind: "telegram" }
   /** Core build Phase 3: answer one Ask at once (queued by the webhook when Archie replies). */
   | { kind: "telegram_ask"; prompt_message_id: number }
+  /**
+   * Core build Phase 5: the watcher's model-free checks (every 15 minutes; it skips itself in between),
+   * incidents, the fixer's closed list of fixes, and escalations. A model is called only to explain a
+   * NEW incident, under the watcher's cap.
+   */
+  | { kind: "watcher" }
   /** Task graph runtime (graph plan G2): run one role node, then wake its graph_run. */
   | GraphNodeJob;
 
@@ -166,6 +175,7 @@ export function scheduledJobs(): Job[] {
     { kind: "enrich_queue" },
     { kind: "replies" },
     { kind: "telegram" },
+    { kind: "watcher" },
   ];
 }
 
@@ -249,7 +259,15 @@ export async function handleJob(rt: JobRuntime, job: Job): Promise<unknown> {
         synthetic: rt.service.synthetic,
         dcfg: loadDecisionsConfig(),
       });
-      const out = { plan_id: r.plan_id, campaigns: r.campaigns.length, reason: r.reason };
+      // Decision 1 (2026-12-13): once the offer has 30 days of real sends, raise ONE idea card
+      // proposing updated figures from the ledger. Free (no model call) and idempotent.
+      const figures = await proposeOfferFigures(storage, { now });
+      const out = {
+        plan_id: r.plan_id,
+        campaigns: r.campaigns.length,
+        reason: r.reason,
+        offer_figures: figures.raised ? figures.raised.ticket_id : figures.reason,
+      };
       await storage.runtimeStatus.beat("plan_outbound", out);
       return out;
     }
@@ -412,6 +430,21 @@ export async function handleJob(rt: JobRuntime, job: Job): Promise<unknown> {
         job.text,
         job.by,
       );
+    case "watcher": {
+      const r = await watcherTick({
+        storage,
+        now: () => now,
+        includeSynthetic: rt.service.synthetic,
+        synthetic: rt.service.synthetic,
+        explain: makeIncidentExplainer(storage, rt.service.model, {
+          now: () => now,
+          infra: rt.service.infra,
+          synthetic: rt.service.synthetic,
+        }),
+      });
+      if (!r.skipped) await storage.runtimeStatus.beat("watcher", r);
+      return r;
+    }
     case "telegram":
     case "telegram_ask": {
       const t = rt.telegram;

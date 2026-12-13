@@ -19,6 +19,7 @@ export * from "./market-map-view.ts";
 export * from "./measure.ts";
 export * from "./named-switch.ts";
 export * from "./next-best-offer.ts";
+export * from "./offer-figures.ts";
 export * from "./opportunity-host.ts";
 export * from "./origins.ts";
 export * from "./outbound-analytics.ts";

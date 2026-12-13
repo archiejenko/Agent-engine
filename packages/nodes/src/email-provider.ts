@@ -8,22 +8,24 @@ import {
 import type { GuardrailsConfig, Market } from "@ae/contracts";
 import {
   applyTrips,
+  assertAgentMay,
   evaluateBreakers,
   type GuardEvent,
   inboxDailyLimit,
   isSuppressed,
   pickInbox,
 } from "@ae/guardrails";
-import { type SuppressFn, ToolBlockedError } from "@ae/infra";
+import { raiseIncident, type SuppressFn, ToolBlockedError } from "@ae/infra";
 import {
   type EmailSender,
   type InboundEmail,
   type Inbox,
   type OutboundEmail,
   type SmartleadApi,
+  type SmartleadCampaignState,
   verifyStandardWebhook,
 } from "@ae/ports";
-import type { ProviderLeadRow, Storage } from "@ae/storage";
+import type { ProviderCampaignRow, ProviderLeadRow, Storage } from "@ae/storage";
 import { classifyByRules, countsAsComplaint } from "./handle-reply.ts";
 import { realEvalProblem } from "./real-evals.ts";
 
@@ -57,15 +59,14 @@ export async function sha256Hex(text: string) {
 }
 const recipientHash = (email: string) => sha256Hex(email.trim().toLowerCase());
 
-/** Why a campaign must not be used, or null when it's one step with both tracking flags confirmed. */
-export async function campaignProblem(
-  api: SmartleadApi,
+/** Why a campaign (as read back) must not be used, or null when it's one step with tracking off. */
+export function stateProblem(
+  s: SmartleadCampaignState,
   campaignId: string,
   /** Before a send, a paused or stopped campaign is refused too (it was paused for a reason). */
   o: { forSend?: boolean } = {},
-): Promise<string | null> {
-  const s = await api.campaignState(campaignId);
-  if (o.forSend && ["PAUSED", "STOPPED", "COMPLETED", "ARCHIVED"].includes(s.status))
+): string | null {
+  if (o.forSend && ["PAUSED", "STOPPED", "COMPLETED", "ARCHIVED", "DRAFTED"].includes(s.status))
     return `campaign ${campaignId} is ${s.status.toLowerCase()}`;
   if (s.steps !== 1) return `campaign ${campaignId} has ${s.steps} steps (one only)`;
   for (const flag of SMARTLEAD_TRACKING_OFF)
@@ -74,15 +75,211 @@ export async function campaignProblem(
   return null;
 }
 
+/** Why a campaign must not be used, or null when it's one step with both tracking flags confirmed. */
+export async function campaignProblem(
+  api: SmartleadApi,
+  campaignId: string,
+  o: { forSend?: boolean } = {},
+): Promise<string | null> {
+  return stateProblem(await api.campaignState(campaignId), campaignId, o);
+}
+
 const verified = new Set<string>();
 export const clearVerifiedCampaigns = () => verified.clear();
 
 /**
- * The inbox's standing campaign: created once if missing (one step, tracking off, plain text, stop on
- * reply, our unsubscribe text, the inbox's account only), then READ BACK before first use in this isolate.
- * A campaign that reads back wrong is refused (nothing sends) and stays unused until it's fixed.
+ * Archie's decision 2 (2026-12-13): every new Smartlead campaign is created PAUSED, and the ONLY thing
+ * that may start one is Archie's dashboard launch approval (a `provider_campaign_launch` card; Telegram
+ * can't approve it, telegram.json). Before it starts, the provider sweep re-runs `launchChecks` (sequence
+ * copy, sending inbox, tracking off, daily limit) and those are what the launch card shows.
  */
-export async function ensureCampaign(d: ProviderDeps, inboxId: string): Promise<string> {
+export const LAUNCH_DECISION = "provider_campaign_launch";
+export const launchRef = (campaignId: string) => `provider_launch:${campaignId}`;
+/** Smartlead statuses that mean "not sending". Anything else counts as sending (fail closed). */
+const NOT_SENDING = new Set(["DRAFTED", "PAUSED", "STOPPED", "COMPLETED", "ARCHIVED"]);
+const isSending = (status: string) => !NOT_SENDING.has(status.toUpperCase());
+
+export interface LaunchCheck {
+  name: string;
+  ok: boolean;
+  /** What Archie sees on the card. */
+  shown: string;
+  problem?: string;
+}
+export interface LaunchChecks {
+  ok: boolean;
+  problems: string[];
+  items: LaunchCheck[];
+  at: string;
+}
+
+/** The inbox's daily limit today: the LOWER of our warm-up limit and Smartlead's own (0 when paused). */
+async function inboxLimitToday(d: ProviderDeps, inboxId: string) {
+  const w = (d.guardrails ?? loadGuardrailsConfig()).warmup;
+  const now = d.now().toISOString();
+  const i = (await d.storage.guardrails.inboxes.list()).find((x) => x.inbox_id === inboxId);
+  if (!i) return { inbox: null, ours: 0 };
+  const ours =
+    i.health === "paused"
+      ? 0
+      : inboxDailyLimit(i, { bounce_rate_7d: 0, complaint_rate_7d: 0 }, now, w);
+  return { inbox: i, ours };
+}
+
+/**
+ * Everything checked before a campaign may start, read back from Smartlead (not from what we asked for).
+ * Pure reads: nothing here changes anything.
+ */
+export async function launchChecks(
+  d: ProviderDeps,
+  inboxId: string,
+  campaignId: string,
+): Promise<LaunchChecks> {
+  const api = d.api;
+  const at = d.now().toISOString();
+  if (!api)
+    return {
+      ok: false,
+      problems: ["no Smartlead client (dry run)"],
+      items: [],
+      at,
+    };
+  const t = (d.cfg ?? loadSmartleadConfig()).campaign_template;
+  const s = await api.campaignState(campaignId);
+  const accounts = await api.campaignAccounts(campaignId);
+  const p = await d.storage.inboxProviders.get(inboxId);
+  const { inbox, ours } = await inboxLimitToday(d, inboxId);
+  const items: LaunchCheck[] = [];
+  const add = (name: string, ok: boolean, shown: string, problem: string) =>
+    items.push(ok ? { name, ok, shown } : { name, ok, shown, problem });
+
+  add(
+    "Not sending yet",
+    !isSending(s.status),
+    `Smartlead status: ${s.status}`,
+    `campaign ${campaignId} is already ${s.status} in Smartlead before its launch`,
+  );
+  const want = { subject: `{{${t.subject_field}}}`, body: `{{${t.body_field}}}` };
+  const seq = s.sequence ?? [];
+  const seqOk =
+    s.steps === 1 &&
+    seq.length === 1 &&
+    seq[0]?.subject === want.subject &&
+    seq[0]?.body === want.body;
+  add(
+    "Sequence copy",
+    seqOk,
+    `${s.steps} step(s): subject "${seq[0]?.subject ?? "?"}", body "${seq[0]?.body ?? "?"}". Each email's own subject and body are filled in per lead, only after the checker has passed them.`,
+    `the sequence isn't exactly one step of ${want.subject} / ${want.body}`,
+  );
+  add(
+    "Plain text, stop on reply, opt-out line",
+    s.send_as_plain_text === true &&
+      s.stop_lead_settings === t.stop_lead_settings &&
+      s.unsubscribe_text === t.unsubscribe_text,
+    `plain text: ${s.send_as_plain_text ?? "?"}; stops on: ${s.stop_lead_settings ?? "?"}; opt-out line: "${s.unsubscribe_text ?? "?"}"`,
+    "plain text, stop-on-reply or the opt-out line didn't read back as set",
+  );
+  const trackOk = SMARTLEAD_TRACKING_OFF.every((f) => s.track_settings.includes(f));
+  add(
+    "Tracking off",
+    trackOk,
+    `tracking settings: ${s.track_settings.join(", ") || "none"}`,
+    "open and click tracking aren't both off",
+  );
+  const acc = accounts[0];
+  const domain = (acc?.from_email.split("@")[1] ?? "").toLowerCase();
+  add(
+    "Sending inbox",
+    accounts.length === 1 &&
+      !!p?.account_id &&
+      acc?.id === p.account_id &&
+      !!inbox &&
+      domain === inbox.domain,
+    accounts.length
+      ? `${accounts.map((a) => a.from_email).join(", ")} (inbox ${inboxId}, domain ${inbox?.domain ?? "?"})`
+      : "no inbox attached",
+    `the campaign must send from exactly inbox ${inboxId}'s own account on ${inbox?.domain ?? "its domain"}`,
+  );
+  const theirs = acc?.message_per_day ?? 0;
+  const limit = Math.min(ours, theirs);
+  add(
+    "Daily send limit",
+    limit > 0,
+    `${limit} a day (our warm-up limit ${ours}, Smartlead's ${theirs}; the lower one applies)`,
+    `the daily limit is ${limit}: nothing could send`,
+  );
+  const problems = items.filter((i) => !i.ok).map((i) => i.problem as string);
+  return { ok: problems.length === 0, problems, items, at };
+}
+
+/** One launch card per campaign while it's open. Launch is dashboard-only; the safe default stays paused. */
+async function openLaunchCard(d: ProviderDeps, inboxId: string, campaignId: string) {
+  const ref = launchRef(campaignId);
+  const open = await d.storage.decisions.openFor(LAUNCH_DECISION, ref);
+  if (open) return open.id;
+  let checks: LaunchChecks;
+  try {
+    checks = await launchChecks(d, inboxId, campaignId);
+  } catch (e) {
+    checks = {
+      ok: false,
+      problems: [`couldn't read the campaign back (${(e as Error).message.slice(0, 200)})`],
+      items: [],
+      at: d.now().toISOString(),
+    };
+  }
+  await d.storage.providerCampaigns.setChecks(campaignId, checks, d.now().toISOString());
+  const lines = checks.items.map((i) => `${i.ok ? "OK" : "PROBLEM"} · ${i.name}: ${i.shown}`);
+  const hours = loadDecisionsConfig().deadline_hours[LAUNCH_DECISION] ?? 72;
+  const x = await d.storage.decisions.open({
+    type: LAUNCH_DECISION,
+    source_ref: ref,
+    summary: `Launch Smartlead campaign ${campaignId} (inbox ${inboxId})? It was created PAUSED and nothing sends from it until you launch it here. ${
+      checks.ok
+        ? "All checks passed:"
+        : `It can't launch yet: ${checks.problems.join("; ")}. Fix it in Smartlead; a new card opens at the next send.`
+    }\n${lines.join("\n")}\nThe engine re-runs every check just before it starts the campaign.`,
+    money_at_stake_gbp: 0,
+    money_kind: "none",
+    options: [
+      ...(checks.ok
+        ? [
+            {
+              key: "launch",
+              label: "Launch it",
+              effect:
+                "Dashboard only. The engine re-checks the sequence copy, inbox, tracking and daily limit, then starts the campaign in Smartlead.",
+            },
+          ]
+        : []),
+      {
+        key: "stay_paused",
+        label: "Keep it paused",
+        effect: "Nothing sends from this inbox's campaign.",
+      },
+    ],
+    recommended: checks.ok ? "launch" : "stay_paused",
+    safe_default: "stay_paused",
+    deadline: new Date(d.now().getTime() + hours * 3_600_000).toISOString(),
+    context: { campaign_id: campaignId, inbox_id: inboxId, checks },
+    synthetic: d.synthetic,
+  });
+  return x.id;
+}
+
+/**
+ * The inbox's standing campaign. Created once if missing (one step, tracking off, plain text, stop on
+ * reply, our opt-out line, the inbox's account only) and left PAUSED, with a launch card for Archie.
+ * Until Archie launches it from the dashboard (and the sweep has re-checked and started it), every send
+ * through it is refused. A launched campaign is still READ BACK before first use in this isolate.
+ */
+export async function ensureCampaign(
+  d: ProviderDeps,
+  inboxId: string,
+  /** Who is asking (the send path). The watcher and fixer may never create a campaign (Phase 5). */
+  actor = "send_email",
+): Promise<string> {
   const api = d.api;
   if (!api) throw new ToolBlockedError("send_email", "no provider client on a live call");
   const cfg = d.cfg ?? loadSmartleadConfig();
@@ -90,9 +287,27 @@ export async function ensureCampaign(d: ProviderDeps, inboxId: string): Promise<
   if (!p?.account_id)
     throw new ToolBlockedError("send_email", `inbox ${inboxId} has no Smartlead account`);
   let campaignId = p.campaign_id;
+  const at = d.now().toISOString();
   if (!campaignId) {
+    assertAgentMay(actor, "campaign_create");
     const t = cfg.campaign_template;
     campaignId = await api.createCampaign(`engine-${inboxId}`);
+    // Recorded at once, so a failure part-way can never leave an unrecorded campaign behind.
+    await d.storage.inboxProviders.set(inboxId, {
+      account_id: p.account_id,
+      campaign_id: campaignId,
+      daily_limit: p.daily_limit,
+    });
+    await d.storage.providerCampaigns.create({
+      campaign_id: campaignId,
+      provider: PROVIDER,
+      inbox_id: inboxId,
+      engine_status: "awaiting_launch",
+      observed_status: null,
+      reason: "created paused; waiting for Archie's launch approval",
+      synthetic: d.synthetic,
+      at,
+    });
     await api.updateSettings(campaignId, {
       track_settings: [...t.track_settings],
       stop_lead_settings: t.stop_lead_settings,
@@ -101,15 +316,42 @@ export async function ensureCampaign(d: ProviderDeps, inboxId: string): Promise<
     });
     await api.saveOneStepSequence(campaignId, `{{${t.subject_field}}}`, `{{${t.body_field}}}`);
     await api.addEmailAccount(campaignId, p.account_id);
-    await d.storage.inboxProviders.set(inboxId, {
-      account_id: p.account_id,
+    // Created PAUSED (Archie's decision 2). Smartlead creates campaigns as DRAFTED, which doesn't send
+    // either; we pause it explicitly and then read the status back.
+    try {
+      await api.setCampaignStatus(campaignId, "PAUSED");
+    } catch {
+      // A draft may refuse a pause; the read-back below decides.
+    }
+    const s = await api.campaignState(campaignId);
+    await d.storage.providerCampaigns.observe(campaignId, s.status, at);
+    if (isSending(s.status))
+      throw new ToolBlockedError(
+        "send_email",
+        `new campaign ${campaignId} reads back as ${s.status}, not paused: refused`,
+      );
+  }
+  let row = await d.storage.providerCampaigns.get(campaignId);
+  if (!row)
+    // A campaign from before this rule: it must be launched by Archie like a new one.
+    row = await d.storage.providerCampaigns.create({
       campaign_id: campaignId,
-      daily_limit: p.daily_limit,
+      provider: PROVIDER,
+      inbox_id: inboxId,
+      engine_status: "paused",
+      observed_status: null,
+      reason: "existed before launch approvals; needs Archie's launch approval",
+      synthetic: d.synthetic,
+      at,
     });
-    const problem = await campaignProblem(api, campaignId);
-    if (problem) throw new ToolBlockedError("send_email", problem);
-    await api.setCampaignStatus(campaignId, "START");
-    verified.add(campaignId);
+  if (row.engine_status !== "active") {
+    if (row.engine_status !== "launch_approved") await openLaunchCard(d, inboxId, campaignId);
+    throw new ToolBlockedError(
+      "send_email",
+      row.engine_status === "launch_approved"
+        ? `campaign ${campaignId} is approved and starts at the next provider sweep`
+        : `campaign ${campaignId} is paused until you launch it on the dashboard`,
+    );
   }
   if (!verified.has(campaignId)) {
     const problem = await campaignProblem(api, campaignId, { forSend: true });
@@ -117,6 +359,172 @@ export async function ensureCampaign(d: ProviderDeps, inboxId: string): Promise<
     verified.add(campaignId);
   }
   return campaignId;
+}
+
+/**
+ * Whether a launch decision is a real dashboard approval by Archie for exactly this campaign: decided
+ * (not defaulted) with "launch", answered on the dashboard, with its owner approval on record.
+ */
+async function validLaunchApproval(
+  d: ProviderDeps,
+  row: ProviderCampaignRow,
+): Promise<string | null> {
+  if (!row.launch_decision_id || !row.approval_id) return "no launch approval recorded";
+  const x = await d.storage.decisions.get(row.launch_decision_id);
+  const ctx = (x?.context ?? {}) as { campaign_id?: string };
+  if (!x || x.type !== LAUNCH_DECISION || ctx.campaign_id !== row.campaign_id)
+    return "the launch approval is for a different campaign";
+  if (x.status !== "decided" || x.chosen_option !== "launch")
+    return "the launch card wasn't approved";
+  if (x.channel !== "dashboard") return "a launch can only be approved on the dashboard";
+  if (x.approval_id !== row.approval_id || !(await d.storage.ownerApprovals.get(row.approval_id)))
+    return "no owner approval on record for this launch";
+  return null;
+}
+
+async function pauseRow(
+  d: ProviderDeps,
+  row: ProviderCampaignRow,
+  reason: string,
+  actor = "provider_sweep",
+) {
+  verified.delete(row.campaign_id);
+  for (const from of ["active", "launch_approved", "awaiting_launch"] as const)
+    if (row.engine_status === from)
+      await d.storage.providerCampaigns.setStatus({
+        campaign_id: row.campaign_id,
+        from,
+        to: "paused",
+        actor,
+        reason,
+        at: d.now().toISOString(),
+      });
+}
+
+/**
+ * The ONLY place a campaign is started (a static test checks no other code sends the start status). For each
+ * campaign Archie approved on the dashboard: check the approval again, use it up (one approval, one
+ * start), re-run every launch check, then START and read the status back.
+ */
+export async function launchApprovedCampaigns(d: ProviderDeps, actor = "provider_sweep") {
+  const started: string[] = [];
+  const refused: { campaign_id: string; why: string }[] = [];
+  if (!d.api) return { started, refused };
+  for (const row of await d.storage.providerCampaigns.list()) {
+    if (row.engine_status !== "launch_approved") continue;
+    assertAgentMay(actor, "campaign_launch");
+    const at = d.now().toISOString();
+    const bad = await validLaunchApproval(d, row);
+    let checks: LaunchChecks | null = null;
+    let why = bad;
+    if (!why) {
+      try {
+        checks = await launchChecks(d, row.inbox_id, row.campaign_id);
+        if (!checks.ok) why = checks.problems.join("; ");
+      } catch (e) {
+        why = `couldn't read the campaign back (${(e as Error).message.slice(0, 200)})`;
+      }
+    }
+    if (!why && !(await d.storage.ownerApprovals.use(row.approval_id as string)))
+      why = "that launch approval was already used";
+    if (why) {
+      await d.storage.providerCampaigns.addEvent({
+        campaign_id: row.campaign_id,
+        at,
+        kind: "check_failed",
+        from_status: row.engine_status,
+        to_status: "paused",
+        observed_status: row.observed_status,
+        actor,
+        detail: { why, checks },
+      });
+      await pauseRow(d, row, `launch refused: ${why}`, actor);
+      await pauseUnsafeCampaign(d, row.inbox_id, row.campaign_id, `launch refused: ${why}`);
+      refused.push({ campaign_id: row.campaign_id, why });
+      continue;
+    }
+    await d.api.setCampaignStatus(row.campaign_id, "START");
+    const s = await d.api.campaignState(row.campaign_id);
+    await d.storage.providerCampaigns.observe(row.campaign_id, s.status, at);
+    if (s.status.toUpperCase() !== "ACTIVE") {
+      await pauseRow(d, row, `started, but Smartlead reports ${s.status}`, actor);
+      refused.push({ campaign_id: row.campaign_id, why: `Smartlead reports ${s.status}` });
+      continue;
+    }
+    await d.storage.providerCampaigns.setStatus({
+      campaign_id: row.campaign_id,
+      from: "launch_approved",
+      to: "active",
+      actor,
+      reason: `launched with Archie's approval ${row.approval_id}`,
+      at,
+      checks,
+    });
+    verified.add(row.campaign_id);
+    started.push(row.campaign_id);
+  }
+  return { started, refused };
+}
+
+/**
+ * Archie's decision 2: the engine's status and Smartlead's must always match. Any difference is put
+ * right towards NOT sending (Smartlead is paused, or the engine stops using the campaign), recorded as a
+ * mismatch, and raised as one incident.
+ */
+async function reconcileStatus(d: ProviderDeps, row: ProviderCampaignRow, observed: string) {
+  const at = d.now().toISOString();
+  await d.storage.providerCampaigns.observe(row.campaign_id, observed, at);
+  const engineSends = row.engine_status === "active";
+  const providerSends = isSending(observed);
+  if (engineSends === providerSends && (!engineSends || observed.toUpperCase() === "ACTIVE"))
+    return null;
+  let paused = true;
+  if (providerSends)
+    try {
+      await d.api?.setCampaignStatus(row.campaign_id, "PAUSED");
+    } catch {
+      paused = false;
+    }
+  const what = `the engine has campaign ${row.campaign_id} as ${row.engine_status} but Smartlead reports ${observed}`;
+  await d.storage.providerCampaigns.addEvent({
+    campaign_id: row.campaign_id,
+    at,
+    kind: "mismatch",
+    from_status: row.engine_status,
+    to_status: "paused",
+    observed_status: observed,
+    actor: "provider_sweep",
+    detail: { paused_at_smartlead: providerSends ? paused : null },
+  });
+  await pauseRow(d, row, `status mismatch: ${what}`);
+  await raiseIncident(
+    { storage: d.storage, now: d.now },
+    {
+      key: `campaign_status_mismatch:${row.campaign_id}`,
+      check: "campaign_status_mismatch",
+      title: `Smartlead campaign ${row.campaign_id} status mismatch`,
+      summary: `${what}. ${
+        providerSends
+          ? paused
+            ? "It's paused in Smartlead now."
+            : "Pausing it in Smartlead FAILED: pause it there now."
+          : "The engine stopped using it."
+      } Nothing sends from it until you launch it again on the dashboard.`,
+      evidence: [
+        {
+          campaign_id: row.campaign_id,
+          inbox_id: row.inbox_id,
+          engine_status: row.engine_status,
+          smartlead_status: observed,
+          at,
+        },
+      ],
+      priority: "urgent",
+      synthetic: d.synthetic,
+    },
+    "provider_sweep",
+  );
+  return what;
 }
 
 /** Each inbox's limit today: the LOWER of our warm-up limit and Smartlead's own; and what it's used. */
@@ -160,10 +568,14 @@ export class SmartleadEmailSender implements EmailSender {
      * pass a stand-in (and a test proves the default refuses).
      */
     private readonly evalGate: () => string | null = () => realEvalProblem(),
+    /** Who sends (Phase 5): the tool registry already refuses the watcher's and fixer's playbooks. */
+    private readonly actor = "send_email",
   ) {}
 
   async send(msg: OutboundEmail, dryRun: boolean, keys?: Record<string, string>) {
     if (dryRun) return { id: `dry-${crypto.randomUUID()}`, delivered: false };
+    // Phase 5 deny-list: a live send by the watcher or the fixer is refused before anything happens.
+    assertAgentMay(this.actor, "send_start");
     const notYet = this.evalGate();
     if (notYet) throw new ToolBlockedError("send_email", notYet);
     if (!keys?.SMARTLEAD_API_KEY)
@@ -317,28 +729,44 @@ async function pauseCampaignAndAsk(d: ProviderDeps, l: ProviderLeadRow) {
  * 1. Archie's addition 2 (2026-12-02): every inbox's campaign is RE-READ from Smartlead. One with
  *    tracking on or more than one step (changed behind our back) is paused at once and one card opens;
  *    the next send re-reads it too, so nothing goes out until it's fixed.
- * 2. A backstop only: any queued lead now covered by the suppression list is pulled. Every suppression
+ * 2. Archie's decision 2 (2026-12-13): the engine's status and Smartlead's are compared; any mismatch is
+ *    put right towards not sending and raised as an incident. Then any campaign Archie launched on the
+ *    dashboard is re-checked and started (the only place a campaign is ever started).
+ * 3. A backstop only: any queued lead now covered by the suppression list is pulled. Every suppression
  *    already pulls at once through `suppress()`; this catches one whose pull failed or raced a send.
  */
 export async function providerSweep(d: ProviderDeps, o: { dryRun: boolean }) {
   let pulled = 0;
   const unsafe: string[] = [];
+  const mismatches: string[] = [];
+  let launched: Awaited<ReturnType<typeof launchApprovedCampaigns>> = { started: [], refused: [] };
   // Reading is harmless, but a dry run never touches Smartlead at all (no client is built for one).
-  if (!o.dryRun && d.api)
+  if (!o.dryRun && d.api) {
     for (const p of await d.storage.inboxProviders.list()) {
       if (!p.campaign_id) continue;
       let problem: string | null;
+      let state: SmartleadCampaignState | null = null;
       try {
-        problem = await campaignProblem(d.api, p.campaign_id);
+        state = await d.api.campaignState(p.campaign_id);
+        problem = stateProblem(state, p.campaign_id);
       } catch (e) {
         // Can't read it back: treat it as unsafe (fail closed), like a wrong setting.
         problem = `campaign ${p.campaign_id} couldn't be read back (${(e as Error).message})`;
       }
+      const row = await d.storage.providerCampaigns.get(p.campaign_id);
+      if (row && state) {
+        const m = await reconcileStatus(d, row, state.status);
+        if (m) mismatches.push(p.campaign_id);
+      }
       if (!problem) continue;
       unsafe.push(p.campaign_id);
       verified.delete(p.campaign_id);
+      const fresh = await d.storage.providerCampaigns.get(p.campaign_id);
+      if (fresh) await pauseRow(d, fresh, problem);
       await pauseUnsafeCampaign(d, p.inbox_id, p.campaign_id, problem);
     }
+    launched = await launchApprovedCampaigns(d);
+  }
   const at = d.now().toISOString();
   for (const l of await d.storage.providerLeads.queued(PROVIDER)) {
     if (await isSuppressed(d.storage, { email: l.recipient, business_id: l.business_id }, at)) {
@@ -346,7 +774,13 @@ export async function providerSweep(d: ProviderDeps, o: { dryRun: boolean }) {
       pulled += r.withdrawn + r.unknown;
     }
   }
-  return { pulled, unsafe_campaigns: unsafe };
+  return {
+    pulled,
+    unsafe_campaigns: unsafe,
+    mismatches,
+    launched: launched.started,
+    launch_refused: launched.refused,
+  };
 }
 
 async function pauseUnsafeCampaign(

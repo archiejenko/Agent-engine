@@ -89,6 +89,9 @@ const CORE = [
   "telegram_asks",
   "telegram_approvals",
   "manual_revenue",
+  // Archie's decision 2 (2026-12-13): engine view of provider campaigns
+  "provider_campaigns",
+  "provider_campaign_events",
   // ideas
   "hypotheses",
   "hypothesis_imports",

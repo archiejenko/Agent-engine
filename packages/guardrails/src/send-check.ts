@@ -1,5 +1,6 @@
 import { configVersion, loadGuardrailsConfig, loadMarketPacksConfig } from "@ae/config";
 import type { Storage } from "@ae/storage";
+import { assertAgentMay } from "./agent-limits.ts";
 import { recordAudit } from "./audit.ts";
 import { guardrailBundleHash } from "./bundle.ts";
 import { type ComplyInput, type ComplyResult, comply } from "./comply.ts";
@@ -54,7 +55,10 @@ export async function checkSend(
 /** Copy the packs and rules from config into their tables (config is the truth; the tables are for views). */
 export async function syncGuardrailConfig(
   storage: Storage,
+  /** Who syncs (Phase 5): the watcher and fixer may never write guardrail config. */
+  by = "system",
 ): Promise<{ packs: number; rules: number }> {
+  assertAgentMay(by, "guardrail_change");
   const cfg = loadMarketPacksConfig();
   loadGuardrailsConfig(); // validates; refuses to run on a broken file
   const packs = await Promise.all(

@@ -1,7 +1,12 @@
 import type { AgentsConfig, InfraConfig } from "@ae/config";
 import { agentForPlaybook, loadAgentsConfig, loadModelsConfig, tagCost } from "@ae/config";
 import { type Role, ToolRegistration } from "@ae/contracts";
-import { canonicalBusinessId, checkAllocation } from "@ae/guardrails";
+import {
+  canonicalBusinessId,
+  checkAllocation,
+  deniedToolAction,
+  isLimitedPlaybook,
+} from "@ae/guardrails";
 import type { CostMeter } from "@ae/ports";
 import type { Storage, StoredTask } from "@ae/storage";
 import { type BudgetPort, releaseStep, reserveForStep, settleStep } from "./budget.ts";
@@ -150,6 +155,13 @@ export class ToolRegistry {
     };
     if (!t) return refuse("not registered", true);
     const { reg } = t;
+    // Phase 5 deny-list: a task under the watcher's or fixer's playbook may not call any tool that acts
+    // externally or performs a deny-listed action (send, charge…), whatever the step lists.
+    const denied =
+      deniedToolAction(ctx.task.playbook, name) ??
+      (isLimitedPlaybook(ctx.task.playbook) && reg.external ? "send_start" : null);
+    if (denied)
+      await refuse(`the ${ctx.task.playbook} playbook may not ${denied.replace(/_/g, " ")}`, true);
     if (!ctx.step_tools.includes(name)) await refuse("not listed for this playbook step", true);
     if (!reg.allowed_roles.includes(ctx.role))
       await refuse(`role ${ctx.role} may not call it`, true);

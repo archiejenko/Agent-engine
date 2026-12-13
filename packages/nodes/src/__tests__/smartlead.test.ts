@@ -1,9 +1,17 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { type InfraConfig, loadInfraConfig, loadSmartleadConfig } from "@ae/config";
+import {
+  type InfraConfig,
+  loadDecisionsConfig,
+  loadInfraConfig,
+  loadSmartleadConfig,
+} from "@ae/config";
+import { AgentLimitError } from "@ae/guardrails";
 import {
   allocateForTest,
   createTask,
+  decide,
+  expireDecisions,
   KeyRing,
   parsePlaybook,
   processInbox,
@@ -26,6 +34,9 @@ import {
   ensureCampaign,
   handleSmartleadWebhook,
   inboxLimits,
+  LAUNCH_DECISION,
+  launchApprovedCampaigns,
+  launchRef,
   type ProviderDeps,
   providerSweep,
   SmartleadEmailSender,
@@ -76,7 +87,32 @@ const entityFor = (to: string) => {
   for (const ch of to) h = (h * 31 + ch.charCodeAt(0)) % 100_000_000;
   return String(h).padStart(8, "0");
 };
-const send = async (to: string, attempt = 1) => {
+/**
+ * Archie's decision 2: a new campaign is created PAUSED. This goes through the real path: the first
+ * attempt creates it and opens the launch card; Archie approves it on the dashboard; the sweep re-checks
+ * and starts it. Returns the campaign id (or null if the card can't offer "launch").
+ */
+const launchInbox = async (): Promise<string | null> => {
+  const p = await storage.inboxProviders.get("inbox_a");
+  const row = p?.campaign_id ? await storage.providerCampaigns.get(p.campaign_id) : null;
+  if (row?.engine_status === "active") return row.campaign_id;
+  await ensureCampaign(deps, "inbox_a").catch(() => null);
+  const id = (await storage.inboxProviders.get("inbox_a"))?.campaign_id as string;
+  const card = await storage.decisions.openFor(LAUNCH_DECISION, launchRef(id));
+  if (!card?.options.some((o) => o.key === "launch")) return null;
+  await decide(
+    { storage, cfg, dcfg: loadDecisionsConfig(), now: () => new Date() },
+    card.id,
+    "launch",
+    "archie",
+    {},
+    { channel: "dashboard" },
+  );
+  await providerSweep(deps, { dryRun: false });
+  return id;
+};
+const send = async (to: string, attempt = 1, o: { launch?: boolean } = {}) => {
+  if (o.launch !== false) await launchInbox();
   // Since outbound Phase 3 a send needs an approved campaign allocation (PLAN-outbound.md §7).
   const entity = entityFor(to);
   if (!(await storage.campaignAllocations.forBusiness(`gb-ch:${entity}`)).length)
@@ -199,13 +235,19 @@ describe("campaigns: created one-step with tracking off, read back before use", 
     expect(c?.track).toEqual(["DONT_TRACK_EMAIL_OPEN", "DONT_TRACK_LINK_CLICK"]);
     expect(c?.accounts).toEqual(["1"]);
   });
-  it("a campaign whose tracking doesn't read back off is refused, and nothing is queued", async () => {
+  it("a campaign whose tracking doesn't read back off can't be launched, and nothing is queued", async () => {
     api.ignoreTrackingSettings = true;
-    await expect(send("info@acme.example")).rejects.toThrow(/tracking must stay off/);
+    expect(await launchInbox()).toBeNull();
+    const id = (await storage.inboxProviders.get("inbox_a"))?.campaign_id as string;
+    const card = await storage.decisions.openFor(LAUNCH_DECISION, launchRef(id));
+    expect(card?.summary).toMatch(/open and click tracking aren't both off/);
+    expect(card?.options.map((o) => o.key)).toEqual(["stay_paused"]);
+    await expect(send("info@acme.example")).rejects.toThrow(/paused until you launch it/);
     expect([...api.leads.values()]).toHaveLength(0);
+    expect(api.statusHistory.some((h) => h.status === "ACTIVE")).toBe(false);
   });
   it("a campaign changed to two steps behind our back is refused on read-back", async () => {
-    const id = await ensureCampaign(deps, "inbox_a");
+    const id = (await launchInbox()) as string;
     clearVerifiedCampaigns();
     const c = api.campaigns.get(id);
     if (c) c.steps = 2;
@@ -365,7 +407,7 @@ describe("bounces feed the breaker", () => {
 describe("sending through Smartlead, under every existing check", () => {
   it("dry run never builds the client or touches Smartlead", async () => {
     await setKillSwitch(storage, "global", true, "test");
-    const r = await send("info@acme.example");
+    const r = await send("info@acme.example", 1, { launch: false });
     expect(r.dry_run).toBe(true);
     expect(made).toBe(0);
     expect(api.calls).toEqual([]);
@@ -556,5 +598,258 @@ describe("v4 Phase 4, addition 4: no live send before the real-model evals pass"
       /missing b$/,
     );
     expect(realEvalProblem(["a", "b"], manifest, [])).toMatch(/missing a, b$/);
+  });
+});
+
+describe("Archie's decision 2 (2026-12-13): campaigns are created PAUSED; only a dashboard launch starts one", () => {
+  const ddeps = (now = () => new Date()) => ({
+    storage,
+    cfg,
+    dcfg: loadDecisionsConfig(),
+    now,
+  });
+  const campaignId = async () =>
+    (await storage.inboxProviders.get("inbox_a"))?.campaign_id as string;
+  const card = async () =>
+    storage.decisions.openFor(LAUNCH_DECISION, launchRef(await campaignId()));
+  const everActive = () => api.statusHistory.some((h) => h.status === "ACTIVE");
+  /** Smartlead changes a campaign's status on its side (not through our API calls). */
+  const smartleadSets = (id: string, status: string) => {
+    const c = api.campaigns.get(id);
+    if (c) c.status = status;
+  };
+
+  it("a new campaign is created paused, a launch card shows the checks, and the send is refused", async () => {
+    await expect(ensureCampaign(deps, "inbox_a")).rejects.toThrow(/paused until you launch it/);
+    const id = await campaignId();
+    expect(api.statusHistory.filter((h) => h.id === id).map((h) => h.status)).toEqual([
+      "DRAFTED",
+      "PAUSED",
+    ]);
+    expect((await storage.providerCampaigns.get(id))?.engine_status).toBe("awaiting_launch");
+    const c = await card();
+    expect(c?.options.map((o) => o.key)).toEqual(["launch", "stay_paused"]);
+    expect(c?.safe_default).toBe("stay_paused");
+    // What Archie sees: the sequence copy, the sending inbox, tracking off and the daily limit.
+    expect(c?.summary).toMatch(
+      /Sequence copy: 1 step\(s\): subject "\{\{subject\}\}", body "\{\{body\}\}"/,
+    );
+    expect(c?.summary).toMatch(/Sending inbox: hello@sender\.example \(inbox inbox_a/);
+    expect(c?.summary).toMatch(
+      /Tracking off: tracking settings: DONT_TRACK_EMAIL_OPEN, DONT_TRACK_LINK_CLICK/,
+    );
+    expect(c?.summary).toMatch(/Daily send limit: 30 a day \(our warm-up limit 40, Smartlead's 30/);
+    // A second attempt never stacks a second card.
+    await expect(ensureCampaign(deps, "inbox_a")).rejects.toThrow(/paused/);
+    expect(await storage.decisions.list({ type: LAUNCH_DECISION, limit: 10 })).toHaveLength(1);
+    expect(everActive()).toBe(false);
+  });
+
+  it("without an approval, sweeps never start it", async () => {
+    await ensureCampaign(deps, "inbox_a").catch(() => null);
+    for (let i = 0; i < 3; i++) await providerSweep(deps, { dryRun: false });
+    expect(everActive()).toBe(false);
+    expect([...api.leads.values()]).toHaveLength(0);
+  });
+
+  it("a defaulted launch card (no answer by the deadline) starts nothing", async () => {
+    await ensureCampaign(deps, "inbox_a").catch(() => null);
+    const late = new Date(Date.now() + 30 * 86_400_000);
+    await expireDecisions(ddeps(() => late));
+    const c = await storage.decisions.get(
+      (await storage.decisions.list({ type: LAUNCH_DECISION, limit: 1 }))[0]?.id as string,
+    );
+    expect(c?.status).toBe("defaulted");
+    await providerSweep(deps, { dryRun: false });
+    expect(everActive()).toBe(false);
+    expect((await storage.providerCampaigns.get(await campaignId()))?.engine_status).toBe(
+      "awaiting_launch",
+    );
+  });
+
+  it("a launch can't be approved from Telegram", async () => {
+    await ensureCampaign(deps, "inbox_a").catch(() => null);
+    const c = await card();
+    await expect(
+      decide(ddeps(), c?.id as string, "launch", "archie (telegram)", {}, { channel: "telegram" }),
+    ).rejects.toThrow(/telegram_refused/);
+    await providerSweep(deps, { dryRun: false });
+    expect(everActive()).toBe(false);
+  });
+
+  it("Archie's dashboard launch: the sweep re-checks, starts it once, and both sides say active", async () => {
+    await ensureCampaign(deps, "inbox_a").catch(() => null);
+    const c = await card();
+    const id = await campaignId();
+    await decide(ddeps(), c?.id as string, "launch", "archie", {}, { channel: "dashboard" });
+    expect((await storage.providerCampaigns.get(id))?.engine_status).toBe("launch_approved");
+    expect(everActive()).toBe(false); // nothing starts in decide(): only the sweep starts it
+    const r = await providerSweep(deps, { dryRun: false });
+    expect(r.launched).toEqual([id]);
+    const row = await storage.providerCampaigns.get(id);
+    expect(row?.engine_status).toBe("active");
+    expect(row?.observed_status).toBe("ACTIVE");
+    expect(
+      api.calls.filter(
+        (x) => x.op === "setCampaignStatus" && (x.args as { status: string }).status === "START",
+      ),
+    ).toHaveLength(1);
+    // A later sweep finds them matching: no mismatch, no incident, no second start.
+    const again = await providerSweep(deps, { dryRun: false });
+    expect(again.mismatches).toEqual([]);
+    expect(again.launched).toEqual([]);
+    expect(await storage.tickets.list({ type: "incident", includeSynthetic: true })).toHaveLength(
+      0,
+    );
+    await send("info@acme.example");
+    expect([...api.leads.values()]).toHaveLength(1);
+  });
+
+  it("a check that fails between approval and start stops the launch (stays paused, one card)", async () => {
+    await ensureCampaign(deps, "inbox_a").catch(() => null);
+    const id = await campaignId();
+    await decide(
+      ddeps(),
+      (await card())?.id as string,
+      "launch",
+      "archie",
+      {},
+      { channel: "dashboard" },
+    );
+    const c = api.campaigns.get(id);
+    if (c) c.track = ["DONT_TRACK_LINK_CLICK"]; // open tracking switched on behind our back
+    const r = await providerSweep(deps, { dryRun: false });
+    expect(r.launched).toEqual([]);
+    expect(everActive()).toBe(false);
+    expect((await storage.providerCampaigns.get(id))?.engine_status).toBe("paused");
+    expect(
+      await storage.decisions.list({ type: "provider_campaign_unsafe", limit: 10 }),
+    ).toHaveLength(1);
+  });
+
+  it("a forged or reused approval never starts a campaign", async () => {
+    await ensureCampaign(deps, "inbox_a").catch(() => null);
+    const id = await campaignId();
+    // Forged: the row says approved, but there is no dashboard decision behind it.
+    await storage.providerCampaigns.setStatus({
+      campaign_id: id,
+      from: "awaiting_launch",
+      to: "launch_approved",
+      actor: "someone",
+      reason: "forged",
+      at: new Date().toISOString(),
+      launch: { decision_id: "dec_fake", approval_id: "appr_fake" },
+    });
+    expect((await providerSweep(deps, { dryRun: false })).launch_refused[0]?.why).toMatch(
+      /different campaign|no owner approval/,
+    );
+    expect(everActive()).toBe(false);
+    // Reused: a real approval, used once, then copied back onto the row.
+    expect(
+      await storage.providerCampaigns.events({ campaign_id: id, kind: "check_failed" }),
+    ).toHaveLength(1);
+    // The original launch card is still open; Archie approves it for real.
+    const c = await card();
+    await decide(ddeps(), c?.id as string, "launch", "archie", {}, { channel: "dashboard" });
+    await providerSweep(deps, { dryRun: false });
+    expect((await storage.providerCampaigns.get(id))?.engine_status).toBe("active");
+    const used = (await storage.providerCampaigns.get(id)) as {
+      launch_decision_id: string;
+      approval_id: string;
+    };
+    smartleadSets(id, "PAUSED"); // Smartlead paused it: the engine follows (mismatch)
+    await providerSweep(deps, { dryRun: false });
+    expect((await storage.providerCampaigns.get(id))?.engine_status).toBe("paused");
+    await storage.providerCampaigns.setStatus({
+      campaign_id: id,
+      from: "paused",
+      to: "launch_approved",
+      actor: "someone",
+      reason: "replayed",
+      at: new Date().toISOString(),
+      launch: { decision_id: used.launch_decision_id, approval_id: used.approval_id },
+    });
+    const starts = () =>
+      api.calls.filter(
+        (x) => x.op === "setCampaignStatus" && (x.args as { status: string }).status === "START",
+      ).length;
+    const before = starts();
+    const r = await providerSweep(deps, { dryRun: false });
+    expect(r.launch_refused[0]?.why).toMatch(/already used/);
+    expect(starts()).toBe(before);
+  });
+
+  it("started in Smartlead behind our back: paused at once, recorded, ONE incident", async () => {
+    await ensureCampaign(deps, "inbox_a").catch(() => null);
+    const id = await campaignId();
+    await api.setCampaignStatus(id, "START"); // someone pressed start in Smartlead
+    const r = await providerSweep(deps, { dryRun: false });
+    expect(r.mismatches).toEqual([id]);
+    expect(api.campaigns.get(id)?.status).toBe("PAUSED");
+    expect((await storage.providerCampaigns.get(id))?.engine_status).toBe("paused");
+    await api.setCampaignStatus(id, "START");
+    await providerSweep(deps, { dryRun: false });
+    const incidents = await storage.tickets.list({ type: "incident", includeSynthetic: true });
+    expect(incidents).toHaveLength(1); // deduped on the finding key while open
+    expect(incidents[0]?.finding_key).toBe(`campaign_status_mismatch:${id}`);
+    expect(incidents[0]?.status).toBe("in_progress");
+    const ev = await storage.tickets.events(incidents[0]?.ticket_id as string);
+    expect(ev.filter((e) => e.kind === "comment").length).toBeGreaterThanOrEqual(2);
+    expect((await storage.alerts.list({ limit: 10 })).some((a) => a.kind === "watcher")).toBe(true);
+    expect(
+      await storage.providerCampaigns.events({ campaign_id: id, kind: "mismatch" }),
+    ).toHaveLength(2);
+  });
+
+  it("paused in Smartlead while the engine had it active: the engine stops using it and asks again", async () => {
+    const id = (await launchInbox()) as string;
+    smartleadSets(id, "PAUSED");
+    const r = await providerSweep(deps, { dryRun: false });
+    expect(r.mismatches).toEqual([id]);
+    expect((await storage.providerCampaigns.get(id))?.engine_status).toBe("paused");
+    await expect(send("info@acme.example", 1, { launch: false })).rejects.toThrow(
+      /paused until you launch it/,
+    );
+    expect(await card()).not.toBeNull(); // a fresh launch card
+  });
+
+  it("the watcher and the fixer can never create or launch a campaign", async () => {
+    await expect(ensureCampaign(deps, "inbox_a", "watcher")).rejects.toThrow(AgentLimitError);
+    expect(api.calls.filter((c) => c.op === "createCampaign")).toHaveLength(0);
+    await ensureCampaign(deps, "inbox_a").catch(() => null);
+    await decide(
+      ddeps(),
+      (await card())?.id as string,
+      "launch",
+      "archie",
+      {},
+      { channel: "dashboard" },
+    );
+    await expect(launchApprovedCampaigns(deps, "fixer")).rejects.toThrow(AgentLimitError);
+    expect(everActive()).toBe(false);
+  });
+
+  it("START is sent from one place only: launchApprovedCampaigns", () => {
+    const hits: string[] = [];
+    const walk = (dir: string) => {
+      for (const e of readdirSync(dir, { withFileTypes: true })) {
+        const p = join(dir, e.name);
+        if (e.isDirectory()) {
+          if (["node_modules", "__tests__", "dist", ".git", "data"].includes(e.name)) continue;
+          walk(p);
+        } else if (/\.tsx?$/.test(e.name) && !/\.test\.tsx?$/.test(e.name)) {
+          const text = readFileSync(p, "utf8");
+          if (/\.setCampaignStatus\([^)]*"START"/.test(text)) hits.push(p.slice(ROOT.length + 1));
+        }
+      }
+    };
+    walk(join(ROOT, "packages"));
+    walk(join(ROOT, "apps"));
+    expect(hits).toEqual(["packages/nodes/src/email-provider.ts"]);
+    const src = readFileSync(join(ROOT, "packages/nodes/src/email-provider.ts"), "utf8");
+    const fn = src.slice(src.indexOf("export async function launchApprovedCampaigns"));
+    const body = fn.slice(0, fn.indexOf("\n}\n"));
+    expect(src.match(/"START"/g)).toHaveLength(1);
+    expect(body).toMatch(/"START"/);
   });
 });

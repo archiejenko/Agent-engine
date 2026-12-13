@@ -12,6 +12,7 @@ import {
   type TicketStatus,
   type TicketType,
 } from "@ae/contracts";
+import { assertAgentMay } from "@ae/guardrails";
 import type { DecisionRow, Storage, TicketRow } from "@ae/storage";
 
 /**
@@ -96,6 +97,49 @@ export async function createTicket(
 }
 
 /**
+ * Core build Phase 5: an incident (the watcher found something) or a fix (the fixer's child ticket). They
+ * are open work from the moment they exist, so they start "in_progress": there is nothing to approve,
+ * and the watcher and fixer may never approve anything (agent deny-list). Deduped on `finding_key`
+ * while open (the database's unique index, and `subject_ref` = "finding:<key>" / "fix:<key>:<n>").
+ */
+export async function openFindingTicket(
+  d: TicketDeps,
+  input: {
+    type: "incident" | "fix";
+    title: string;
+    summary: string;
+    created_by: string;
+    finding_key: string | null;
+    subject_ref: string;
+    parent_ticket_id?: string | null;
+    priority?: TicketRow["priority"];
+    market?: "UK" | "US" | null;
+    synthetic: boolean;
+  },
+): Promise<{ ticket: TicketRow; created: boolean }> {
+  const t = NewTicket.parse({
+    type: input.type,
+    title: input.title.slice(0, 200),
+    summary: input.summary,
+    priority: input.priority ?? "high",
+    parent_ticket_id: input.parent_ticket_id ?? null,
+    created_by: input.created_by,
+    assigned_agent: input.type === "incident" ? "watcher" : "fixer",
+    subject_ref: input.subject_ref,
+    market: input.market ?? null,
+    finding_key: input.finding_key,
+    synthetic: input.synthetic,
+  });
+  return d.storage.tickets.insert({
+    ...t,
+    ticket_id: `tk_${crypto.randomUUID()}`,
+    requires_approval: false,
+    at: nowIso(d),
+    initial_status: "in_progress",
+  });
+}
+
+/**
  * The ONLY way a ticket's status changes. Checks the move against the contract's table and the rules
  * above, then writes the status and its event in one batch.
  *
@@ -132,6 +176,8 @@ export async function transitionTicket(
 
   let approvedPatch: { approved_at: string; approval_id: string } | null = null;
   if (to === "approved") {
+    // Phase 5 deny-list: the watcher and fixer never approve anything.
+    assertAgentMay(o.actor, "ticket_approve");
     if (from === "proposed" && t.requires_approval)
       throw new TicketError("needs_approval", `${t.type} tickets go through awaiting_approval`);
     if (from === "awaiting_approval") {
@@ -656,6 +702,8 @@ export async function applyTicketBudget(
   const t = ctx?.ticket_id ? await d.storage.tickets.get(ctx.ticket_id) : null;
   if (!t) return;
   if (option === "top_up" && !o.defaulted) {
+    // Phase 5 deny-list: the watcher and fixer never raise a budget.
+    assertAgentMay(o.by, "budget_raise");
     if (!o.approval_id || !(await d.storage.ownerApprovals.get(o.approval_id)))
       throw new TicketError("not_approved", "a top-up needs Archie's recorded approval");
     const cap = t.budget_cap_gbp + Math.max(0, ctx?.top_up_gbp ?? 0);

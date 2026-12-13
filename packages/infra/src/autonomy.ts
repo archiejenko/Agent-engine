@@ -1,5 +1,6 @@
 import type { InfraConfig } from "@ae/config";
 import type { Autonomy } from "@ae/contracts";
+import { assertAgentMay } from "@ae/guardrails";
 import type { Storage } from "@ae/storage";
 import { K, playbookAutonomy } from "./controls.ts";
 
@@ -49,6 +50,8 @@ export async function promotePlaybook(
   /** Required to reach L3 (fully automatic): Archie's recorded approval for this playbook (rule 14). */
   approvalId?: string,
 ) {
+  // Phase 5 deny-list: the watcher and fixer never raise an autonomy level.
+  assertAgentMay(by, "autonomy_raise");
   const s = await playbookStats(storage, playbook, cfg);
   const a = cfg.autonomy;
   const problems = [

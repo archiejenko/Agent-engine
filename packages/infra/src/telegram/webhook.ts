@@ -2,7 +2,7 @@ import { loadAgentsConfig, loadTelegramConfig, type TelegramConfig } from "@ae/c
 import { rollingSince, telegramMayDecide } from "@ae/guardrails";
 import type { TelegramApi, TelegramButton } from "@ae/ports";
 import type { DecisionRow, Storage } from "@ae/storage";
-import { K, setKillSwitch } from "../controls.ts";
+import { K, setKillSwitch, setQueuePaused } from "../controls.ts";
 import { type DecisionDeps, DecisionError, decide, effectiveDeadline } from "../decisions.ts";
 import { createTicket, requestApproval } from "../tickets.ts";
 import { dashboardLink, decidedLine, esc, londonTime, safe } from "./format.ts";
@@ -419,7 +419,7 @@ async function onCommand(
       return "command:pause";
     case "resume":
       // Un-pauses the task queue ONLY. It never touches the kill switch or dry run (decision T2).
-      await s.controls.set(K.queuePaused, false, "archie (telegram)");
+      await setQueuePaused(s, false, "archie (telegram)");
       await say(
         d,
         api,

@@ -5,6 +5,7 @@ import {
   loadAgentsConfig,
 } from "@ae/config";
 import { CLOSED_STATUSES } from "@ae/contracts";
+import { assertAgentMay } from "@ae/guardrails";
 import type { Storage, StoredTask } from "@ae/storage";
 import { K, phaseEnded, SpendCapError } from "./controls.ts";
 import { blockTicketForBudget } from "./tickets.ts";
@@ -198,6 +199,8 @@ export async function setSpendTier(
 ) {
   const current = await spendTier(storage, playbook, o.temporary?.at);
   if (TIERS.indexOf(tier) > TIERS.indexOf(current)) {
+    // Phase 5 deny-list: the watcher and fixer never raise a spend tier.
+    assertAgentMay(o.by, "spend_tier_raise");
     const a = o.approvalId ? await storage.ownerApprovals.get(o.approvalId) : null;
     const value = a?.value as { tier?: string; type?: string; option?: string } | undefined;
     // v3: the approval is a recorded decision for exactly this playbook and tier (or a v2 tier approval).

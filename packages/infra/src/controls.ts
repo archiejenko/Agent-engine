@@ -1,5 +1,6 @@
 import type { InfraConfig } from "@ae/config";
 import type { Autonomy } from "@ae/contracts";
+import { assertAgentMay } from "@ae/guardrails";
 import type { Storage } from "@ae/storage";
 import { dailyCapProblems } from "@ae/verification";
 
@@ -70,6 +71,8 @@ export async function setKillSwitch(
   on: boolean,
   by: string,
 ) {
+  // Phase 5 deny-list: the watcher and fixer never touch a kill switch (either way).
+  assertAgentMay(by, "kill_switch_change");
   const key = scope === "global" ? K.global : K.playbook(scope.playbook);
   await storage.controls.set(key, on, by);
   await storage.alerts.raise(
@@ -79,6 +82,16 @@ export async function setKillSwitch(
       : `${scope.playbook}: own switch ${on ? "stopped" : "turned on"} by ${by}`,
     { by },
   );
+}
+
+/**
+ * Pauses or resumes the task queue. Pausing is always allowed (it stops work); resuming is on the
+ * Phase 5 deny-list, so the watcher and fixer can never resume it. The one writer for routes and
+ * Telegram's /resume.
+ */
+export async function setQueuePaused(storage: Storage, paused: boolean, by: string) {
+  if (!paused) assertAgentMay(by, "queue_resume");
+  await storage.controls.set(K.queuePaused, paused, by);
 }
 
 export async function queuePaused(storage: Storage): Promise<boolean> {

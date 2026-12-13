@@ -4,6 +4,7 @@ import type { GraphStorage } from "./graph.ts";
 import type { IdeaMatrixStorage } from "./idea-matrix.ts";
 import type { IdeasStorage } from "./ideas.ts";
 import type { LettersStorage } from "./letters.ts";
+import type { OfferFigureStorage } from "./offer-figures.ts";
 import type { OsStorage } from "./os.ts";
 import type { OutboundStorage } from "./outbound.ts";
 import type { OutboundAnalyticsStorage } from "./outbound-analytics.ts";
@@ -11,6 +12,7 @@ import type { Phase2Storage } from "./phase2.ts";
 import type { Phase3Storage } from "./phase3.ts";
 import type { Phase4Storage } from "./phase4.ts";
 import type { Phase5Storage } from "./phase5.ts";
+import type { ProviderCampaignStorage } from "./provider-campaigns.ts";
 import type { RuntimeStorage } from "./runtime.ts";
 import type { TelegramStorage } from "./telegram.ts";
 import type { TicketStorage } from "./tickets.ts";
@@ -20,6 +22,7 @@ import type { V4Storage } from "./v4.ts";
 import type { V4P3Storage } from "./v4p3.ts";
 import type { V4P5Storage } from "./v4p5.ts";
 import type { V4SalesStorage } from "./v4sales.ts";
+import type { WatcherReadStorage } from "./watcher-reads.ts";
 
 export type RunStatus = "running" | "succeeded" | "failed" | "rolled_back";
 
@@ -108,7 +111,10 @@ export interface Storage
     OutboundStorage,
     TicketStorage,
     TelegramStorage,
-    OutboundAnalyticsStorage {
+    OutboundAnalyticsStorage,
+    ProviderCampaignStorage,
+    WatcherReadStorage,
+    OfferFigureStorage {
   runs: {
     start(input: { kind: string; config_versions?: Record<string, string> }): Promise<Run>;
     finish(runId: string, status: Exclude<RunStatus, "running">): Promise<void>;

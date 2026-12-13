@@ -20,6 +20,20 @@ export interface SmartleadCampaignState {
   status: string;
   track_settings: string[];
   steps: number;
+  /**
+   * Archie's decision 2 (2026-12-13): what the launch card shows and the launch checks compare. Read back
+   * from GET /campaigns/{id} and GET /campaigns/{id}/sequences (openapi/core.json, read 2026-12-13).
+   */
+  sequence?: { subject: string; body: string }[];
+  send_as_plain_text?: boolean;
+  unsubscribe_text?: string;
+  stop_lead_settings?: string;
+}
+/** An inbox attached to a campaign: only id, address and daily limit are kept (never passwords). */
+export interface SmartleadCampaignAccount {
+  id: string;
+  from_email: string;
+  message_per_day: number;
 }
 export interface SmartleadApi {
   readonly name: string;
@@ -29,6 +43,8 @@ export interface SmartleadApi {
   addEmailAccount(campaignId: string, accountId: string): Promise<void>;
   setCampaignStatus(campaignId: string, status: "START" | "PAUSED"): Promise<void>;
   campaignState(campaignId: string): Promise<SmartleadCampaignState>;
+  /** The inboxes attached to a campaign (GET /campaigns/{id}/email-accounts). */
+  campaignAccounts(campaignId: string): Promise<SmartleadCampaignAccount[]>;
   addLead(
     campaignId: string,
     lead: { email: string; custom_fields: Record<string, string> },
@@ -118,17 +134,41 @@ export class HttpSmartleadApi implements SmartleadApi {
     await this.req("POST", `/campaigns/${id}/status`, { status });
   }
   async campaignState(id: string): Promise<SmartleadCampaignState> {
-    const c = await this.req<{ id: number; status: string; track_settings?: string[] }>(
+    const c = await this.req<{
+      id: number;
+      status: string;
+      track_settings?: string[];
+      send_as_plain_text?: boolean;
+      unsubscribe_text?: string;
+      stop_lead_settings?: string;
+    }>("GET", `/campaigns/${id}`);
+    const seq = await this.req<{ subject?: string; email_body?: string }[]>(
       "GET",
-      `/campaigns/${id}`,
+      `/campaigns/${id}/sequences`,
     );
-    const seq = await this.req<unknown[]>("GET", `/campaigns/${id}/sequences`);
+    const steps = Array.isArray(seq) ? seq : [];
     return {
       id: String(c.id),
       status: c.status,
       track_settings: c.track_settings ?? [],
-      steps: Array.isArray(seq) ? seq.length : 0,
+      steps: steps.length,
+      sequence: steps.map((x) => ({ subject: x.subject ?? "", body: x.email_body ?? "" })),
+      ...(c.send_as_plain_text === undefined ? {} : { send_as_plain_text: c.send_as_plain_text }),
+      ...(c.unsubscribe_text === undefined ? {} : { unsubscribe_text: c.unsubscribe_text }),
+      ...(c.stop_lead_settings === undefined ? {} : { stop_lead_settings: c.stop_lead_settings }),
     };
+  }
+  async campaignAccounts(id: string): Promise<SmartleadCampaignAccount[]> {
+    const rows = await this.req<Record<string, unknown>[]>(
+      "GET",
+      `/campaigns/${id}/email-accounts`,
+    );
+    // Keep only what the checks need; passwords and hosts are dropped here.
+    return (Array.isArray(rows) ? rows : []).map((a) => ({
+      id: String(a.id),
+      from_email: String(a.from_email ?? ""),
+      message_per_day: Number(a.message_per_day ?? 0),
+    }));
   }
   async addLead(id: string, lead: { email: string; custom_fields: Record<string, string> }) {
     const r = await this.req<{
@@ -192,8 +232,17 @@ export class FakeSmartleadApi implements SmartleadApi {
   calls: { op: string; args: unknown }[] = [];
   campaigns = new Map<
     string,
-    { status: string; track: string[]; steps: number; accounts: string[] }
+    {
+      status: string;
+      track: string[];
+      steps: number;
+      accounts: string[];
+      sequence: { subject: string; body: string }[];
+      settings: Record<string, unknown>;
+    }
   >();
+  /** Every status the fake ever reported for each campaign, in order (tests prove it never went ACTIVE early). */
+  statusHistory: { id: string; status: string }[] = [];
   leads = new Map<
     string,
     {
@@ -215,18 +264,30 @@ export class FakeSmartleadApi implements SmartleadApi {
   async createCampaign(name: string) {
     this.log("createCampaign", { name });
     const id = String(1000 + this.campaigns.size);
-    this.campaigns.set(id, { status: "DRAFTED", track: [], steps: 0, accounts: [] });
+    this.campaigns.set(id, {
+      status: "DRAFTED",
+      track: [],
+      steps: 0,
+      accounts: [],
+      sequence: [],
+      settings: {},
+    });
+    this.statusHistory.push({ id, status: "DRAFTED" });
     return id;
   }
   async updateSettings(id: string, s: Record<string, unknown>) {
     this.log("updateSettings", { id, s });
     const c = this.campaigns.get(id);
     if (c && !this.ignoreTrackingSettings) c.track = [...((s.track_settings as string[]) ?? [])];
+    if (c) c.settings = { ...c.settings, ...s };
   }
   async saveOneStepSequence(id: string, subject: string, body: string) {
     this.log("saveOneStepSequence", { id, subject, body });
     const c = this.campaigns.get(id);
-    if (c) c.steps = 1;
+    if (c) {
+      c.steps = 1;
+      c.sequence = [{ subject, body }];
+    }
   }
   async addEmailAccount(id: string, accountId: string) {
     this.log("addEmailAccount", { id, accountId });
@@ -235,12 +296,36 @@ export class FakeSmartleadApi implements SmartleadApi {
   async setCampaignStatus(id: string, status: "START" | "PAUSED") {
     this.log("setCampaignStatus", { id, status });
     const c = this.campaigns.get(id);
-    if (c) c.status = status === "START" ? "ACTIVE" : "PAUSED";
+    if (c) {
+      c.status = status === "START" ? "ACTIVE" : "PAUSED";
+      this.statusHistory.push({ id, status: c.status });
+    }
   }
   async campaignState(id: string) {
     const c = this.campaigns.get(id);
     if (!c) throw new SmartleadHttpError(404, "no campaign");
-    return { id, status: c.status, track_settings: [...c.track], steps: c.steps };
+    return {
+      id,
+      status: c.status,
+      track_settings: [...c.track],
+      steps: c.steps,
+      sequence: c.sequence.map((x) => ({ ...x })),
+      send_as_plain_text: c.settings.send_as_plain_text as boolean | undefined,
+      unsubscribe_text: c.settings.unsubscribe_text as string | undefined,
+      stop_lead_settings: c.settings.stop_lead_settings as string | undefined,
+    };
+  }
+  async campaignAccounts(id: string) {
+    const c = this.campaigns.get(id);
+    if (!c) throw new SmartleadHttpError(404, "no campaign");
+    return c.accounts.map((a) => {
+      const acc = this.accountsList.find((x) => x.id === a);
+      return {
+        id: a,
+        from_email: acc?.from_email ?? "",
+        message_per_day: acc?.message_per_day ?? 0,
+      };
+    });
   }
   async addLead(id: string, lead: { email: string; custom_fields: Record<string, string> }) {
     this.log("addLead", { id, email: lead.email });

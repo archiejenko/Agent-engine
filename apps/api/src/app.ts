@@ -29,6 +29,7 @@ import {
   recordOutcome,
   requestAndDecide,
   setKillSwitch,
+  setQueuePaused,
   setSpendTier,
   spendTier,
   unitEconomics,
@@ -950,7 +951,7 @@ export function createApp(deps: AppDeps) {
   app.post("/api/controls/queue", async (c) => {
     const b = z.object({ paused: z.boolean() }).safeParse(await c.req.json().catch(() => null));
     if (!b.success) return c.json({ error: "bad_request" }, 400);
-    await deps.storage(c.env).controls.set(K.queuePaused, b.data.paused, "archie (dashboard)");
+    await setQueuePaused(deps.storage(c.env), b.data.paused, "archie (dashboard)");
     return c.json({ ok: true });
   });
 

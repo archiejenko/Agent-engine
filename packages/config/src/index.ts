@@ -48,6 +48,7 @@ import ticketRoutingJson from "./ticket-routing.json" with { type: "json" };
 import triggersJson from "./triggers.json" with { type: "json" };
 import universeJson from "./universe.lead_gen.json" with { type: "json" };
 import verificationJson from "./verification.json" with { type: "json" };
+import watcherJson from "./watcher.json" with { type: "json" };
 
 /**
  * Config is data, not code. Each file is validated on load; an invalid file stops the program
@@ -463,6 +464,7 @@ export const rawConfig = {
   triggers: triggersJson,
   decisions: decisionsJson,
   agents: agentsJson,
+  watcher: watcherJson,
   ticket_routing: ticketRoutingJson,
   keys: keysJson,
   idea_categories: ideaCategoriesJson,
@@ -800,6 +802,45 @@ export const AgentsConfig = z
       }
   });
 export type AgentsConfig = z.infer<typeof AgentsConfig>;
+
+/** Core build Phase 5: the watcher's thresholds (watcher.json). All assumed until Archie confirms them. */
+export const WatcherConfig = z.object({
+  _note: z.string().optional(),
+  _record_only_note: z.string().optional(),
+  _explain_note: z.string().optional(),
+  assumed: z.boolean(),
+  every_minutes: z.number().int().min(5).max(60),
+  stalled_runs: z.object({
+    median_multiple: z.number().positive(),
+    min_minutes: z.number().positive(),
+  }),
+  failed_runs: z.object({ lookback_hours: z.number().positive() }),
+  sends_lookback_days: z.number().positive(),
+  negative_trend: z.object({
+    window: z.number().int().min(10),
+    rise_points: z.number().positive(),
+    classes: z.array(z.string()).min(1),
+  }),
+  spend_velocity: z.object({
+    multiple: z.number().min(1),
+    min_gbp: z.number().nonnegative(),
+    trailing_days: z.number().int().min(1),
+  }),
+  blocked_tickets: z.object({ hours: z.number().positive() }),
+  record_only_from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  record_only_days: z.number().int().min(0),
+  record_only_checks: z.array(z.string()),
+  // The 2-attempt limit is Archie's rule; the config can lower it, never raise it.
+  fixes: z.object({ max_attempts: z.number().int().min(0).max(2) }),
+  explain: z.object({
+    max_tokens: z.number().int().min(50).max(1000),
+    estimate_gbp: z.number().positive(),
+  }),
+});
+export type WatcherConfig = z.infer<typeof WatcherConfig>;
+export function loadWatcherConfig(raw: unknown = watcherJson): WatcherConfig {
+  return WatcherConfig.parse(raw);
+}
 export type AgentDef = AgentsConfig["agents"][number];
 
 /** Loads the agents. With `infra`, refuses any agent whose daily cap is above the global daily cap. */

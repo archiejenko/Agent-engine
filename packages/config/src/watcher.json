@@ -1,0 +1,18 @@
+{
+  "_note": "Core build Phase 5: the watcher's own thresholds (breaker thresholds stay in guardrails.json; bounce 3% per campaign is guardrails.json bounce_spike.max_rate). ASSUMED (rule 23): these are the plan's decision-F defaults, not measured figures, until Archie confirms or changes them. Agents can never change this file (rule 14, CODEOWNERS).",
+  "assumed": true,
+  "every_minutes": 15,
+  "stalled_runs": { "median_multiple": 3, "min_minutes": 30 },
+  "failed_runs": { "lookback_hours": 24 },
+  "sends_lookback_days": 14,
+  "negative_trend": { "window": 50, "rise_points": 10, "classes": ["opt_out", "complaint"] },
+  "spend_velocity": { "multiple": 2.5, "min_gbp": 2, "trailing_days": 7 },
+  "blocked_tickets": { "hours": 24 },
+  "_record_only_note": "Plan risk 7: a NEW rule starts record-only (incident tickets, no Telegram message) for record_only_days from record_only_from, then alerts. Breaker-based checks and integration errors alert at once.",
+  "record_only_from": "2026-12-13",
+  "record_only_days": 7,
+  "record_only_checks": ["stalled_run", "negative_trend", "spend_velocity", "blocked_ticket"],
+  "fixes": { "max_attempts": 2 },
+  "_explain_note": "One model call per NEW incident (the 'explainer' role's model, models.json), to explain it in plain English; under the watcher's daily cap (agents.json) and the global cap. Refused or failing: the deterministic summary stands.",
+  "explain": { "max_tokens": 300, "estimate_gbp": 0.01 }
+}

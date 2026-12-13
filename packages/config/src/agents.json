@@ -55,15 +55,15 @@
       "id": "watcher",
       "title": "Watcher",
       "purpose": "Deterministic health checks that open incident tickets (core build Phase 5)",
-      "playbooks": [],
-      "model": null,
+      "playbooks": ["_watcher"],
+      "model": "claude-haiku-5-5",
       "daily_cap_gbp": 1
     },
     {
       "id": "fixer",
       "title": "Fixer",
       "purpose": "Reversible fixes from a closed list (core build Phase 5); can't send, raise caps or approve",
-      "playbooks": [],
+      "playbooks": ["_fixer"],
       "model": null,
       "daily_cap_gbp": 1
     }

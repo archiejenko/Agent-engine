@@ -61,6 +61,7 @@
     "schema_drift": { "stay_paused": "no" },
     "provider_pull_failed": { "stay_paused": "no" },
     "provider_campaign_unsafe": { "stay_paused": "no" },
+    "provider_campaign_launch": { "launch": "dashboard", "stay_paused": "no" },
     "postmaster_spam_rate": {
       "pause": "no",
       "stay_paused": "no",

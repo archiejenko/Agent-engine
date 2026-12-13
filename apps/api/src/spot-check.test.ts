@@ -138,7 +138,9 @@ describe("the 20% post-send spot-check", () => {
       ],
       recommended: "skip",
       safe_default: "skip",
-      deadline: new Date(h.clock.t - 1000).toISOString(),
+      // Noon UTC yesterday: already past, and never inside the night window (22:00-07:00 London),
+      // which would move the deadline to 09:00 (decision T3) and make this test depend on the hour.
+      deadline: `${new Date(h.clock.t - 86_400_000).toISOString().slice(0, 10)}T12:00:00.000Z`,
       context: { opportunity_id: OPP, version: 1, touch_id: "none", task_id: "none" },
       synthetic: true,
     });

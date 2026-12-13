@@ -24,6 +24,7 @@ export type * from "./idea-matrix.ts";
 export type * from "./ideas.ts";
 export type * from "./letters.ts";
 export { type Migration, migrate, rollback, splitSqlStatements } from "./migrate.ts";
+export type * from "./offer-figures.ts";
 export type {
   CandidateIcpRow,
   CellDefinition,
@@ -53,6 +54,7 @@ export {
   storeOf,
   tablesIn,
 } from "./placement.ts";
+export type * from "./provider-campaigns.ts";
 export {
   type NodeFinish,
   RUN_STORE_SCHEMA,
@@ -71,6 +73,7 @@ export type * from "./telegram.ts";
 export type * from "./tickets.ts";
 export type * from "./v2.ts";
 export type * from "./v3.ts";
+export type * from "./watcher-reads.ts";
 
 import { type R2Like, r2BlobStore } from "./blobs.ts";
 import { type D1Like, d1Driver } from "./d1.ts";

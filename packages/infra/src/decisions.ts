@@ -5,7 +5,7 @@ import {
   loadTelegramConfig as tcfg,
 } from "@ae/config";
 import type { PlanCampaign } from "@ae/contracts";
-import { rollingSince, telegramMayDecide } from "@ae/guardrails";
+import { assertAgentMay, rollingSince, telegramMayDecide } from "@ae/guardrails";
 import type { DecisionOption, DecisionRow, Storage } from "@ae/storage";
 import { defaultContext, resolveConflict, type VerificationContext } from "@ae/verification";
 import { applyAllocationAnswer } from "./allocation.ts";
@@ -518,6 +518,8 @@ export async function decide(
   /** Where Archie answered (core build Phase 1). The dashboard is the default; Telegram comes in Phase 3. */
   via: { channel?: "dashboard" | "telegram"; comment?: string | null } = {},
 ): Promise<DecisionRow> {
+  // Phase 5 deny-list: the watcher and the fixer never decide anything (checked before any read).
+  assertAgentMay(by, "decide");
   const x = await d.storage.decisions.get(id);
   if (!x) throw new DecisionError("not_found");
   if (x.status !== "open") throw new DecisionError(`already_${x.status}`);
@@ -916,6 +918,28 @@ async function apply(
           // The send path recomputes the day's limit from warm-up; a resumed inbox restarts under it.
           await storage.guardrails.inboxes.setHealth(i.inbox_id, "ok", 0);
       await storage.guardrails.breakers.resolve(id, (d.now?.() ?? new Date()).toISOString());
+      return;
+    }
+    case "provider_campaign_launch": {
+      // Archie's decision 2 (2026-12-13): source_ref "provider_launch:<campaign_id>". Only Archie's own
+      // dashboard "launch" records the approval; the provider sweep then re-checks and starts it. A
+      // default (or "stay_paused") leaves it paused. Telegram can't reach here (telegram.json: dashboard).
+      if (option !== "launch" || o.defaulted || !o.approvalId) return;
+      const campaignId = (x.context as { campaign_id?: string } | null)?.campaign_id;
+      if (!campaignId) throw new Error("launch card has no campaign");
+      const row = await storage.providerCampaigns.get(campaignId);
+      if (!row) throw new Error(`no engine record for campaign ${campaignId}`);
+      if (row.engine_status !== "awaiting_launch" && row.engine_status !== "paused")
+        throw new Error(`campaign ${campaignId} is ${row.engine_status}; it can't be launched now`);
+      await storage.providerCampaigns.setStatus({
+        campaign_id: campaignId,
+        from: row.engine_status,
+        to: "launch_approved",
+        actor: o.by ?? "archie",
+        reason: "Archie approved the launch on the dashboard",
+        at: (d.now?.() ?? new Date()).toISOString(),
+        launch: { decision_id: x.id, approval_id: o.approvalId },
+      });
       return;
     }
     // Acknowledge-only cards: the thing stays paused until it's fixed where it lives (rule 19).

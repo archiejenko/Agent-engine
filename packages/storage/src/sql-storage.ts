@@ -7,6 +7,7 @@ import { graphStorage } from "./graph.ts";
 import { ideaMatrixStorage } from "./idea-matrix.ts";
 import { ideasStorage } from "./ideas.ts";
 import { lettersStorage } from "./letters.ts";
+import { offerFigureStorage } from "./offer-figures.ts";
 import { osStorage } from "./os.ts";
 import { outboundStorage } from "./outbound.ts";
 import { outboundAnalyticsStorage } from "./outbound-analytics.ts";
@@ -15,6 +16,7 @@ import { phase3 } from "./phase3.ts";
 import { phase4 } from "./phase4.ts";
 import { phase5 } from "./phase5.ts";
 import { storeOf } from "./placement.ts";
+import { providerCampaignStorage } from "./provider-campaigns.ts";
 import { runtimeStorage } from "./runtime.ts";
 import type {
   EntityRow,
@@ -36,6 +38,7 @@ import { v4Storage } from "./v4.ts";
 import { v4p3Storage } from "./v4p3.ts";
 import { v4P5Storage } from "./v4p5.ts";
 import { v4SalesStorage } from "./v4sales.ts";
+import { watcherReadStorage } from "./watcher-reads.ts";
 
 type Row = Record<string, unknown>;
 
@@ -191,6 +194,9 @@ export class SqlStorage implements Storage {
       ticketStorage(db),
       telegramStorage(db),
       outboundAnalyticsStorage(db),
+      providerCampaignStorage(db),
+      watcherReadStorage(db),
+      offerFigureStorage(db),
     );
   }
   declare signals: Storage["signals"];
@@ -268,6 +274,9 @@ export class SqlStorage implements Storage {
   declare telegram: Storage["telegram"];
   declare outboundAnalytics: Storage["outboundAnalytics"];
   declare manualRevenue: Storage["manualRevenue"];
+  declare providerCampaigns: Storage["providerCampaigns"];
+  declare watcherReads: Storage["watcherReads"];
+  declare offerFigures: Storage["offerFigures"];
   declare missionReads: Storage["missionReads"];
   declare agentActions: Storage["agentActions"];
   declare guardrails: Storage["guardrails"];
