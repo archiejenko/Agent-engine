@@ -30,6 +30,12 @@ export interface FixAction {
   run(storage: Storage, target: FixTarget): Promise<FixResult>;
   /** Whether the state this fix leaves is still in place (read-only). A fix that holds isn't re-run. */
   holds(storage: Storage, target: FixTarget): Promise<boolean>;
+  /**
+   * A wide fix stops more than one campaign or inbox (the whole queue, every inbox on a domain).
+   * Archie (2026-12-13): a wide fix sends him an urgent Telegram alert at once, every time, even
+   * while its check is still in its record-only week.
+   */
+  wide?: boolean;
 }
 
 /** The task queue's pause flag (the same key infra's controls use). Pausing only; never un-pausing. */
@@ -78,6 +84,7 @@ export const FIXES: Readonly<Record<string, FixAction>> = {
   pause_domain_inboxes: {
     id: "pause_domain_inboxes",
     describe: "Pause every inbox on the sending domain.",
+    wide: true,
     async run(storage, t) {
       const list = (await storage.guardrails.inboxes.list()).filter((x) => x.domain === t.domain);
       if (!list.length) throw new Error(`no inbox on ${t.domain}`);
@@ -99,6 +106,7 @@ export const FIXES: Readonly<Record<string, FixAction>> = {
   pause_queue: {
     id: "pause_queue",
     describe: "Pause the task queue so no new paid work starts (Archie resumes it).",
+    wide: true,
     async run(storage) {
       const before = (await storage.controls.get<boolean>(QUEUE_PAUSED)) ?? false;
       if (!before) await storage.controls.set(QUEUE_PAUSED, true, "fixer");

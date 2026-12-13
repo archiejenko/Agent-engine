@@ -1,6 +1,6 @@
 # Phase core-phase5 gate report
 
-Generated 2026-12-13T21:41:33.089Z on SYNTHETIC data with fake external systems.
+Generated 2026-12-13T22:30:47.723Z on SYNTHETIC data with fake external systems.
 
 | Criterion | Status | Evidence |
 |---|---|---|
@@ -39,6 +39,9 @@ Generated 2026-12-13T21:41:33.089Z on SYNTHETIC data with fake external systems.
 | watcher + fixer: architecture: the watcher's checks and the fixer's list can't reach a writer or a model packages/infra/src/watcher/checks.ts imports no writer and no ModelClient | passed (synthetic) | packages/infra/src/__tests__/watcher.test.ts passed |
 | watcher + fixer: architecture: the watcher's checks and the fixer's list can't reach a writer or a model the runner imports only the ticket writers it needs (open a fix ticket, close it) and no model | passed (synthetic) | packages/infra/src/__tests__/watcher.test.ts passed |
 | watcher + fixer: architecture: the watcher's checks and the fixer's list can't reach a writer or a model only explain.ts takes a ModelClient, and the checks module takes none | passed (synthetic) | packages/infra/src/__tests__/watcher.test.ts passed |
+| wide fix → urgent Telegram: a wide fix messages Archie on Telegram at once (Archie, 2026-12-13) only the two wide fixes are marked wide: pause the queue, pause a domain's inboxes | passed (synthetic) | apps/api/src/watcher-urgent.test.ts passed |
+| wide fix → urgent Telegram: a wide fix messages Archie on Telegram at once (Archie, 2026-12-13) spending runs away in the record-only week: the queue is paused and Telegram gets an urgent alert in the same run | passed (synthetic) | apps/api/src/watcher-urgent.test.ts passed |
+| wide fix → urgent Telegram: a wide fix messages Archie on Telegram at once (Archie, 2026-12-13) a narrow fix in the record-only week still sends nothing (unchanged) | passed (synthetic) | apps/api/src/watcher-urgent.test.ts passed |
 | Smartlead (fake): config: one step, tracking off (Archie, 2026-12-01) the shipped template loads with both DONT_TRACK flags and one step | passed (synthetic) | packages/nodes/src/__tests__/smartlead.test.ts passed |
 | Smartlead (fake): config: one step, tracking off (Archie, 2026-12-01) a two-step sequence or tracking left on is refused | passed (synthetic) | packages/nodes/src/__tests__/smartlead.test.ts passed |
 | Smartlead (fake): campaigns: created one-step with tracking off, read back before use the first send sets up the inbox's campaign, and it reads back right | passed (synthetic) | packages/nodes/src/__tests__/smartlead.test.ts passed |

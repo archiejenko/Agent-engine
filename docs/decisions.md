@@ -2682,3 +2682,16 @@ Plan: `brain/build-reports/os-country-aware-plan.md`. Gate: `docs/gates/os-m0b.m
   - The four new rules (stalled, trend, spend, blocked) record incidents without messaging Archie for 7
     days from 2026-12-13.
   - The breaker-based checks and integration errors alert at once.
+
+## 2026-12-13 — Phase 5 approved; wide fixes alert at once; go-live runbook
+
+- Archie approved Phase 5 with the default watcher thresholds. They stay labelled assumed.
+- **Wide fixes alert at once.** When the fixer pauses the whole queue or every inbox on a domain, Archie
+  gets an urgent Telegram alert immediately:
+  - on the first attempt, not only after 2 failed ones;
+  - even during a check's record-only week;
+  - sent by the watcher job itself, not left for the next Telegram tick.
+
+  Fixes on one campaign or one inbox are unchanged.
+- **The go-live runbook is written** (`docs/runbooks/go-live.md`): from "Gate A complete" to the first
+  campaign launch card. No new features after this (Archie).

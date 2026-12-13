@@ -52,6 +52,8 @@ export interface WatcherTickResult {
   fixes: { incident: string; fix_ticket: string; action: string; ok: boolean }[];
   escalated: { incident: string; why: string }[];
   explained: number;
+  /** Urgent alerts raised this tick for a wide fix: the job sends them to Telegram straight away. */
+  urgent_alerts: number;
 }
 
 /** Whether 15 minutes have passed since the last tick (the cron runs every 5). */
@@ -151,7 +153,21 @@ async function attemptFix(
       actor: FIXER,
       reason: `${r.action} applied`,
     });
-    if (finding.alert !== false)
+    if (fix.wide) {
+      // Archie (2026-12-13): pausing the whole queue or a whole domain is told to him at once, as an
+      // urgent alert, every time; the record-only week doesn't hold it back.
+      await d.storage.alerts.raise(
+        "watcher",
+        `URGENT, fixer acted: ${fix.describe} Reason: ${finding.title}. Nothing more is sent or started there until you resume it from the dashboard.`,
+        {
+          ticket_id: incident.ticket_id,
+          fix_ticket_id: fixTicket.ticket_id,
+          action: r.action,
+          wide: true,
+        },
+      );
+      out.urgent_alerts++;
+    } else if (finding.alert !== false)
       await d.storage.alerts.raise(
         "watcher",
         `Fixed: ${finding.title}. ${fix.describe} (attempt ${attempt} of ${cfg.fixes.max_attempts}). Undo it from the dashboard when you're ready.`,
@@ -205,6 +221,7 @@ export async function watcherTick(d: WatcherDeps): Promise<WatcherTickResult> {
     fixes: [],
     escalated: [],
     explained: 0,
+    urgent_alerts: 0,
   };
   if (!(await watcherDue(d.storage, now, cfg))) return { ...out, skipped: "not due" };
   await d.storage.controls.set(LAST_TICK, now.toISOString(), WATCHER);

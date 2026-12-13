@@ -125,5 +125,8 @@ phase; commit + push per phase with CI green. Branch: `claude/nifty-curie-91l1nq
   - The deny-list is enforced in code.
   - Each new incident gets one capped model call to explain it.
   - Core migration 0053 (provider campaigns).
-  - Gate: `pnpm gate:core --phase 5` → `docs/gates/core-phase5.md` (83 lines, one per test). Fakes only,
+  - Gate: `pnpm gate:core --phase 5` → `docs/gates/core-phase5.md` (86 lines, one per test). Fakes only,
     no spend. **Waiting for Archie's review.**
+- 2026-12-13: **Phase 5 approved.** Wide fixes (the whole queue, a whole domain) now send an urgent
+  Telegram alert at once. Go-live runbook: `docs/runbooks/go-live.md`. **No new features; next is
+  Archie's go-live.**

@@ -13,6 +13,7 @@ import { vitestGate } from "./vitest-gate.ts";
  */
 const FILES = [
   { file: "packages/infra/src/__tests__/watcher.test.ts", what: "watcher + fixer" },
+  { file: "apps/api/src/watcher-urgent.test.ts", what: "wide fix → urgent Telegram" },
   { file: "packages/nodes/src/__tests__/smartlead.test.ts", what: "Smartlead (fake)" },
   { file: "packages/nodes/src/__tests__/offer-figures.test.ts", what: "offer figures" },
   { file: "packages/storage/src/__tests__/offer-figures.test.ts", what: "offer figures evidence" },

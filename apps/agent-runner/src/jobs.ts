@@ -443,6 +443,9 @@ export async function handleJob(rt: JobRuntime, job: Job): Promise<unknown> {
         }),
       });
       if (!r.skipped) await storage.runtimeStatus.beat("watcher", r);
+      // A wide fix (the whole queue or a whole domain paused): send its urgent alert to Telegram now,
+      // not at the next Telegram tick. Safe to repeat: each alert is sent once (recorded by its id).
+      if (r.urgent_alerts > 0 && rt.telegram) await handleJob(rt, { kind: "telegram" });
       return r;
     }
     case "telegram":
