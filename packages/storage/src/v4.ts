@@ -178,6 +178,21 @@ export function v4Storage(db: SqlDriver, bodies: Bodies) {
               [origin, o.limit ?? 5000],
             )
           ).map((r) => r.business_id),
+        /**
+         * Core build Phase 4: businesses one source found, e.g. "icp:<segment id>" for an ICP's list.
+         * Paged in code by callers that need more than `limit`.
+         */
+        withSource: async (
+          sourceId: string,
+          o: { includeSynthetic?: boolean; limit?: number } = {},
+        ): Promise<string[]> =>
+          (
+            await db.all<{ business_id: string }>(
+              `SELECT DISTINCT business_id FROM business_origins WHERE source_id = ?${o.includeSynthetic ? "" : " AND synthetic = 0"}
+               ORDER BY business_id LIMIT ?`,
+              [sourceId, o.limit ?? 5000],
+            )
+          ).map((r) => r.business_id),
         forBusiness: async (id: string): Promise<BusinessOrigin[]> =>
           (
             await db.all("SELECT * FROM business_origins WHERE business_id = ? ORDER BY origin", [

@@ -222,6 +222,8 @@ describe("data layer migrations run up, down and up again", () => {
     ["core", "0049_ticket_work.sql"],
     // core build Phase 3
     ["core", "0050_telegram.sql"],
+    ["core", "0051_telegram_approvals.sql"],
+    ["core", "0052_outbound_analytics.sql"],
     ["facts", "0009_outbound_us_contacts.sql"],
     // go-live (Archie, 2026-12-12): the treg Maps source row, not connected (data only, no schema change)
     ["facts", "0010_treg_source_row.sql"],

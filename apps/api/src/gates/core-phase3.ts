@@ -217,6 +217,7 @@ export async function runCorePhase3Gate(storage: Storage, _root: string) {
       campaignAllocations: {
         forOpportunity: async () => [{ state: sent ? "sent" : "approved", synthetic: false }],
       },
+      telegram: { approvals: { totalSince: async () => 0 } },
       tickets: { get: async () => null },
     }) as unknown as Storage;
   const plan = (gbp: number) => row("outbound_plan", ["approve", "reject"], gbp, { plan_id: "p" });

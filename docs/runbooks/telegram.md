@@ -2,21 +2,46 @@
 
 Core build Phase 3. Your phone gets the decisions queue, alerts and an 08:00 digest. Buttons can say no
 to anything, approve spends up to £50, and approve later send batches of a campaign that is already
-sending (up to £50 and 100 contacts). Going live, first launches, budget raises (even small top-ups),
+sending (up to £50 and 100 contacts). In total, approvals from Telegram can't pass £100 in any rolling 24
+hours (assumed figure, set in `telegram.json`). After that, Telegram can still say no; approvals go to the
+dashboard. Going live, first launches, budget raises (even small top-ups),
 spend tiers and autonomy stay on the dashboard. The full rules are in
 `brain/build-reports/core-phase3-telegram-plan.md` and `packages/config/src/telegram.json`.
 
 **Time needed:** about 15 minutes. **Cost:** £0 (Telegram's Bot API is free; an Ask costs about 1p).
 
-## Before you start
+## Before you start: what you can do now, and what waits for the deploy
 
-- **Phase 3 must be deployed** (the GitHub "Deploy" workflow after you merge it, or `pnpm cf:deploy` on
-  your laptop). The deploy applies migration 0050.
-- **The public host must be live.** This is the `PUBLIC_BASE_URL` host (the offer-page hostname, with an
-  Access **Bypass** app). Telegram can't log in to Cloudflare Access, so its webhook has to reach
-  `https://<public host>/webhooks/telegram`. `engine.ejtech.co.uk` won't work: Access is in front of it.
-  Until the public host is live you can do steps 1 to 5. Step 6 waits for it.
-- Your laptop, in the repo folder, with `pnpm install` done.
+Decision A stands: nothing reaches `main` until Gate A is done. You do **not** need to merge anything to
+start.
+
+| Steps | When | Why |
+|---|---|---|
+| 1–4 (create the bot, save the token, make the secret, find your ids) | **Now** | Only Telegram and your laptop. Nothing touches Cloudflare or `main`. |
+| 5 (give the four values to Cloudflare) | **With the post-Gate-A deploy** (recommended) | `wrangler secret put` redeploys the live Worker at once (same code, plus the secret). The live code ignores these names, so it's harmless, but it is still a change to production. Do it the same day as the deploy. |
+| 6–8 (point Telegram at the engine, switch on, test) | **After the post-Gate-A deploy, once the public host is live** | The webhook route and migrations 0050/0051 only exist after the deploy, and Telegram needs the public host (below). |
+
+Steps 2 and 4 use scripts that are only on the build branch for now. To run them **without merging**,
+check the branch out on your laptop, then switch back:
+
+```bash
+git fetch origin claude/agent-engine-core-bx9mjs
+git switch claude/agent-engine-core-bx9mjs
+pnpm install
+# ... steps 2 and 4 ...
+git switch main
+```
+
+`.dev.vars` is git-ignored, so the token and secret stay put when you switch back.
+
+**The public host** (needed from step 6). This is the `PUBLIC_BASE_URL` host (the offer-page
+hostname). Telegram can't log in to Cloudflare Access, so `https://<public host>/webhooks/telegram`
+must be on the Access **Bypass** app. Since follow-up 2 (2026-12-13) that Bypass lists **paths only** (the
+offer pages and three webhooks). Never bypass the whole host: the deploy refuses it. Setup steps:
+`docs/runbooks/deploy.md` → "Public routes and the public host". `engine.ejtech.co.uk` won't work: Access is
+in front of it.
+
+You need your laptop, in the repo folder.
 
 ## Step 1: create the bot (in Telegram)
 
@@ -64,7 +89,7 @@ chat id 123456789 (private) · user id 123456789  ← use these two
 In a private chat the two numbers are usually the same. Use the line marked `← use these two`. If it
 says "No messages yet", do step 3 again and wait a few seconds.
 
-## Step 5: give the four values to Cloudflare (laptop)
+## Step 5: give the four values to Cloudflare (laptop, with the post-Gate-A deploy)
 
 From the repo root:
 
@@ -82,7 +107,7 @@ cd ../..
 - The chat and user ids are Worker secrets, so they stay out of git.
 - The Worker picks up new values within a minute.
 
-## Step 6: point Telegram at the engine (laptop)
+## Step 6: point Telegram at the engine (laptop, after the deploy)
 
 Use your public host (the `PUBLIC_BASE_URL` value):
 
@@ -140,6 +165,7 @@ switch (decision T2): `/pause` stops sending, but it doesn't silence Telegram.
 - **You think the token leaked.** In @BotFather send `/revoke` and pick your bot. Then redo steps 2, 5
   and 6 with the new token. The old token stops working at once.
 - **You lost your phone.** Turn Telegram off in Controls. Anyone holding your phone can, at most, approve
-  up to £50 per decision. They can never go live, raise a budget or change autonomy.
+  up to £50 per decision and £100 in total over 24 hours. They can never go live, raise a budget or
+  change autonomy.
 - **You want to stop Telegram completely.** Turn it off in Controls (nothing is sent and buttons do
   nothing). To cut the bot off for good, send `/revoke` (or `/deletebot`) to @BotFather.

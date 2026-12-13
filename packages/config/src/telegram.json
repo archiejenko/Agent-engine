@@ -2,6 +2,8 @@
   "_note": "Core build Phase 3 (Archie's decisions T1-T3, 2026-12-13). What Telegram may decide, when it is quiet and how fast it may send. Read by packages/guardrails/src/telegram-policy.ts (the policy) and packages/infra/src/telegram/ (the sender). Changing a class here changes what your phone can approve; agents can never change this file (rule 14, CODEOWNERS).",
   "_limits_note": "T1: a spend-only approval from Telegram is allowed up to max_gbp. A send batch for a campaign that is ALREADY live is allowed up to max_gbp AND max_contacts. Everything above, and every first launch, is dashboard-only.",
   "limits": { "max_gbp": 50, "max_contacts": 100 },
+  "_rolling_note": "Follow-up 3 (Archie, 2026-12-13): the total value approved from Telegram in any rolling 24 hours is capped at rolling_24h_max_gbp. Once it's reached, Telegram can still say no, but every approval goes to the dashboard until older approvals drop out of the window. ASSUMED: £100 is Archie's starting default, not a measured figure (rule 23).",
+  "rolling_24h": { "max_gbp": 100, "window_hours": 24, "assumed": true },
   "_quiet_note": "T3: decision cards and the digest arrive without a sound between start_hour and end_hour (Europe/London). Urgent alerts always make a sound.",
   "quiet_hours": { "time_zone": "Europe/London", "start_hour": 22, "end_hour": 7 },
   "digest_hour_london": 8,

@@ -28,6 +28,7 @@ import {
   decisionText,
   esc,
   handleTelegramUpdate,
+  newCode,
   redact,
   type TelegramDeps,
   telegramTick,
@@ -147,12 +148,13 @@ function outboundStub(o: { sent: string[]; campaigns: { id: string; n: number }[
           ? [{ state: "sent", synthetic: false }]
           : [{ state: "approved", synthetic: false }],
     },
+    telegram: { approvals: { totalSince: async () => 0 } },
     tickets: { get: async () => null },
   } as unknown as Storage;
 }
 
 /** A campaign ticket awaiting Archie's approval, with its "ticket" decision. */
-async function ticketAwaiting(cap: number) {
+async function ticketAwaiting(cap: number, tag = "") {
   const t = await createTicket(
     { storage },
     {
@@ -161,7 +163,7 @@ async function ticketAwaiting(cap: number) {
       summary: "test",
       created_by: "archie",
       budget_cap_gbp: cap,
-      subject_ref: `test:t${cap}`,
+      subject_ref: `test:t${cap}${tag}`,
     },
   );
   await requestApproval({ storage, now: () => clock }, t.ticket_id, { actor: "test" });
@@ -808,5 +810,127 @@ describe("Ask", () => {
       0,
     );
     expect(await storage.controls.get(K.queuePaused)).not.toBe(true);
+  });
+});
+
+describe("follow-up 3: a rolling 24-hour cap on what Telegram approves (£100, assumed)", () => {
+  const tg = (id: string, option = "approve") =>
+    decide(decisions(), id, option, "archie (telegram)", {}, { channel: "telegram" });
+
+  it("the cap is config, £100 over 24 hours, and labelled assumed (rule 23)", () => {
+    expect(cfg.rolling_24h).toEqual({ max_gbp: 100, window_hours: 24, assumed: true });
+  });
+
+  it("approvals add up; the one that would pass £100 goes to the dashboard, and saying no still works", async () => {
+    const a = await ticketAwaiting(40);
+    const b = await ticketAwaiting(45);
+    const c = await ticketAwaiting(30);
+    await tg(a.decision.id);
+    await tg(b.decision.id); // £85 so far
+    const v = await telegramMayDecide(storage, c.decision, "approve", cfg, clock);
+    expect(v).toMatchObject({ ok: false });
+    expect(v.ok ? "" : v.reason).toMatch(
+      /£85\.00 in the last 24 hours.*£100\.00 total \(assumed\)/,
+    );
+    await expect(tg(c.decision.id)).rejects.toThrow(/telegram_refused/);
+    expect((await storage.decisions.get(c.decision.id))?.status).toBe("open");
+    // Saying no is never capped and adds nothing.
+    await tg(c.decision.id, "send_back");
+    expect((await storage.decisions.get(c.decision.id))?.chosen_option).toBe("send_back");
+    expect(await storage.telegram.approvals.totalSince("2000-01-01T00:00:00.000Z")).toBe(85);
+  });
+
+  it("the dashboard is never capped by it", async () => {
+    const a = await ticketAwaiting(50);
+    const b = await ticketAwaiting(50, "b");
+    const c = await ticketAwaiting(10);
+    await tg(a.decision.id);
+    await tg(b.decision.id); // £100: the cap exactly (allowed)
+    await expect(tg(c.decision.id)).rejects.toThrow(/telegram_refused/);
+    await decide(decisions(), c.decision.id, "approve", "archie", {}, { channel: "dashboard" });
+    expect((await storage.decisions.get(c.decision.id))?.status).toBe("decided");
+  });
+
+  it("it is rolling: an approval drops out after 24 hours, not at midnight", async () => {
+    const a = await ticketAwaiting(50);
+    const b = await ticketAwaiting(50, "b");
+    await tg(a.decision.id);
+    setClock(new Date(clock.getTime() + 2 * 3_600_000)); // 09:30Z
+    await tg(b.decision.id);
+    const c = await ticketAwaiting(20);
+    // Next day 07:29Z: the first is still inside the window.
+    setClock(new Date("2026-12-15T07:29:00.000Z"));
+    await expect(tg(c.decision.id)).rejects.toThrow(/telegram_refused/);
+    // 07:31Z: the first (07:30Z yesterday) has dropped out; £50 used, £20 fits.
+    setClock(new Date("2026-12-15T07:31:00.000Z"));
+    await tg(c.decision.id);
+    expect((await storage.decisions.get(c.decision.id))?.status).toBe("decided");
+  });
+
+  it("two approvals at the same moment can't both squeeze under the cap (one statement, compare-and-set)", async () => {
+    const at = clock.toISOString();
+    const since = new Date(clock.getTime() - 86_400_000).toISOString();
+    const hold = (id: string) =>
+      storage.telegram.approvals.reserve({
+        decision_id: id,
+        option: "approve",
+        class: "spend",
+        amount_gbp: 60,
+        at,
+        since,
+        max_gbp: 100,
+      });
+    const results = await Promise.all([hold("dec_a"), hold("dec_b"), hold("dec_c")]);
+    expect(results.filter(Boolean)).toHaveLength(1);
+    expect(await storage.telegram.approvals.totalSince(since)).toBe(60);
+  });
+
+  it("an approval that loses the race to another decider doesn't count against the cap", async () => {
+    const a = await ticketAwaiting(40);
+    // Someone else decides it between the policy check and the close: simulate by closing first.
+    const real = storage.decisions.close.bind(storage.decisions);
+    storage.decisions.close = (async () => false) as typeof storage.decisions.close;
+    await expect(tg(a.decision.id)).rejects.toThrow(/already_decided/);
+    storage.decisions.close = real;
+    expect(await storage.telegram.approvals.totalSince("2000-01-01T00:00:00.000Z")).toBe(0);
+  });
+
+  it("a button pressed after the cap is reached is refused with the reason; the card offers no approve after it", async () => {
+    const a = await ticketAwaiting(50);
+    const b = await ticketAwaiting(50, "b");
+    await tg(a.decision.id);
+    await tg(b.decision.id);
+    const c = await ticketAwaiting(5);
+    await telegramTick({ ...deps(), infra, sleep: async () => {} });
+    // The card for c is sent without an Approve button (no code is made for it) ...
+    const codes = await storage.telegram.codes.forDecision(c.decision.id);
+    expect(codes.map((k) => k.option)).not.toContain("approve");
+    expect(codes.map((k) => k.option)).toEqual(expect.arrayContaining(["send_back", "cancel"]));
+    // ... and a button made before the cap was hit is refused at press time, with the reason.
+    const { code } = await (async () => {
+      const k = newCode("d");
+      await storage.telegram.codes.add([
+        {
+          code: k,
+          decision_id: c.decision.id,
+          option: "approve",
+          created_at: clock.toISOString(),
+          expires_at: new Date(clock.getTime() + 86_400_000).toISOString(),
+        },
+      ]);
+      return { code: k };
+    })();
+    expect(await handleTelegramUpdate(deps(), press(code))).toBe("refused:policy");
+    expect(api.answers.at(-1)?.text).toMatch(/£100\.00 total/);
+    expect((await storage.decisions.get(c.decision.id))?.status).toBe("open");
+  });
+
+  it("/spend shows the rolling total", async () => {
+    const a = await ticketAwaiting(30);
+    await tg(a.decision.id);
+    await handleTelegramUpdate(deps(), text("/spend"));
+    expect(api.sent.at(-1)?.text).toMatch(
+      /Approved from Telegram, last 24h: £30\.00 of £100\.00 \(assumed\)/,
+    );
   });
 });

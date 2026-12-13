@@ -11,6 +11,7 @@ import type { Phase3Storage } from "./phase3.ts";
 import type { Phase4Storage } from "./phase4.ts";
 import type { Phase5Storage } from "./phase5.ts";
 import type { RuntimeStorage } from "./runtime.ts";
+import type { OutboundAnalyticsStorage } from "./outbound-analytics.ts";
 import type { TelegramStorage } from "./telegram.ts";
 import type { TicketStorage } from "./tickets.ts";
 import type { V2Storage } from "./v2.ts";
@@ -106,7 +107,8 @@ export interface Storage
     OsStorage,
     OutboundStorage,
     TicketStorage,
-    TelegramStorage {
+    TelegramStorage,
+    OutboundAnalyticsStorage {
   runs: {
     start(input: { kind: string; config_versions?: Record<string, string> }): Promise<Run>;
     finish(runId: string, status: Exclude<RunStatus, "running">): Promise<void>;

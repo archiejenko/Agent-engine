@@ -10,6 +10,8 @@ import type { DecisionRow, Storage } from "@ae/storage";
  * - For anything that sends email: the FIRST launch of a campaign is dashboard-only. A later send
  *   batch for a campaign that has already sent is allowed up to £50 AND up to 100 contacts.
  * - Going live, spend tiers, autonomy and every budget raise (even a £5 top-up) are dashboard-only.
+ * - Follow-up 3 (2026-12-13): approvals from Telegram add up to at most £100 (assumed) in any rolling
+ *   24 hours. Past that, Telegram can still say no; every approval goes to the dashboard.
  * - Anything not classified in packages/config/src/telegram.json is dashboard-only (fail closed).
  *
  * This is enforced in code, not prompts: decide() calls `telegramMayDecide` for every Telegram answer
@@ -18,7 +20,8 @@ import type { DecisionRow, Storage } from "@ae/storage";
  */
 
 export type TelegramVerdict =
-  | { ok: true; class: TelegramClass }
+  /** amount_gbp: what this approval counts towards the rolling total (0 for saying no). */
+  | { ok: true; class: TelegramClass; amount_gbp: number }
   | { ok: false; class: TelegramClass; reason: string };
 
 /** Allocation states that mean the campaign has already sent at least once. */
@@ -91,12 +94,13 @@ export async function telegramMayDecide(
   x: DecisionRow,
   option: string,
   cfg: TelegramConfig = loadTelegramConfig(),
+  now: Date = new Date(),
 ): Promise<TelegramVerdict> {
   const cls = telegramClassOf(x.type, option, x.safe_default, cfg);
   const no = (reason: string): TelegramVerdict => ({ ok: false, class: cls, reason });
   if (!x.options.some((o) => o.key === option))
     return no("that isn't one of this decision's options");
-  if (cls === "no") return { ok: true, class: cls };
+  if (cls === "no") return { ok: true, class: cls, amount_gbp: 0 };
   if (cls === "dashboard")
     return no("this can only be decided on the dashboard (going live, budgets, tiers or autonomy)");
   const max = cfg.limits.max_gbp;
@@ -112,7 +116,14 @@ export async function telegramMayDecide(
     amount = Math.max(amount, t.budget_cap_gbp);
   }
   if (amount > max) return no(`${gbp(amount)} is above the ${gbp(max)} Telegram limit`);
-  if (cls === "spend") return { ok: true, class: cls };
+  // Follow-up 3: the rolling total. decide() re-checks this atomically when it records the approval.
+  const roll = cfg.rolling_24h;
+  const used = await storage.telegram.approvals.totalSince(rollingSince(now, cfg));
+  if (used + amount > roll.max_gbp)
+    return no(
+      `Telegram has approved ${gbp(used)} in the last ${roll.window_hours} hours; ${gbp(amount)} more would pass the ${gbp(roll.max_gbp)} total${roll.assumed ? " (assumed)" : ""}: approve it on the dashboard`,
+    );
+  if (cls === "spend") return { ok: true, class: cls, amount_gbp: amount };
   // cls === "send"
   const scope = await sendScope(storage, x);
   if ("unknown" in scope) return no(`${scope.unknown}: decide it on the dashboard`);
@@ -124,5 +135,9 @@ export async function telegramMayDecide(
     return no(
       `${scope.contacts} contacts is above the ${cfg.limits.max_contacts}-contact Telegram limit`,
     );
-  return { ok: true, class: cls };
+  return { ok: true, class: cls, amount_gbp: amount };
 }
+
+/** The start of the rolling window that ends at `now`. */
+export const rollingSince = (now: Date, cfg: TelegramConfig = loadTelegramConfig()) =>
+  new Date(now.getTime() - cfg.rolling_24h.window_hours * 3_600_000).toISOString();

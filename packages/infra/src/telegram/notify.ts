@@ -210,7 +210,7 @@ async function sendCard(
 ): Promise<boolean> {
   const allowed: string[] = [];
   for (const o of x.options)
-    if ((await telegramMayDecide(d.storage, x, o.key, cfg)).ok) allowed.push(o.key);
+    if ((await telegramMayDecide(d.storage, x, o.key, cfg, now)).ok) allowed.push(o.key);
   const expires = new Date(now.getTime() + cfg.code_ttl_days * 86_400_000).toISOString();
   const codes = [
     ...allowed.map((option) => ({ code: newCode("d"), option })),

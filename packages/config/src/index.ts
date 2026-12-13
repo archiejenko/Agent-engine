@@ -588,6 +588,12 @@ export const TelegramConfig = z.object({
     max_gbp: z.number().nonnegative().max(1000),
     max_contacts: z.number().int().nonnegative().max(10_000),
   }),
+  /** Follow-up 3: the most Telegram may approve in total over any rolling window (assumed £100). */
+  rolling_24h: z.object({
+    max_gbp: z.number().nonnegative().max(10_000),
+    window_hours: z.number().positive().max(168),
+    assumed: z.boolean(),
+  }),
   quiet_hours: z.object({
     time_zone: z.string().min(1),
     start_hour: z.number().int().min(0).max(23),

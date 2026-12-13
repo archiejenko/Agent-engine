@@ -238,6 +238,55 @@ export function telegramStorage(db: SqlDriver) {
             )
           ).map(toAsk),
       },
+      /**
+       * Follow-up 3: the rolling 24-hour total approved from Telegram (migration 0051). Saying no is
+       * never recorded: it spends and sends nothing.
+       */
+      approvals: {
+        /** The total approved from Telegram at or after `since`. */
+        totalSince: async (since: string): Promise<number> => {
+          const [r] = await db.all(
+            "SELECT COALESCE(SUM(amount_gbp), 0) AS t FROM telegram_approvals WHERE approved_at >= ?",
+            [since],
+          );
+          return Number((r as { t?: number } | undefined)?.t ?? 0);
+        },
+        /**
+         * Records an approval only if the total since `since` plus this amount stays within `max`, in
+         * one statement (compare-and-set), so two approvals racing can't both fit under the cap. True
+         * when recorded; false when it would go over (or this decision is already recorded).
+         */
+        reserve: async (o: {
+          decision_id: string;
+          option: string;
+          class: "spend" | "send";
+          amount_gbp: number;
+          at: string;
+          since: string;
+          max_gbp: number;
+        }): Promise<boolean> =>
+          (
+            await db.run(
+              `INSERT OR IGNORE INTO telegram_approvals (decision_id, option, class, amount_gbp, approved_at)
+               SELECT ?, ?, ?, ?, ?
+               WHERE (SELECT COALESCE(SUM(amount_gbp), 0) FROM telegram_approvals WHERE approved_at >= ?) + ? <= ?`,
+              [
+                o.decision_id,
+                o.option,
+                o.class,
+                o.amount_gbp,
+                o.at,
+                o.since,
+                o.amount_gbp,
+                o.max_gbp,
+              ],
+            )
+          ).changes === 1,
+        /** Undoes a reservation whose decision then didn't go through (someone decided it first). */
+        release: async (decisionId: string): Promise<void> => {
+          await db.run("DELETE FROM telegram_approvals WHERE decision_id = ?", [decisionId]);
+        },
+      },
     },
   };
 }

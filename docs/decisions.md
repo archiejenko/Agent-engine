@@ -2538,3 +2538,41 @@ Plan: `brain/build-reports/os-country-aware-plan.md`. Gate: `docs/gates/os-m0b.m
 - **Chat and user ids** are Worker secrets (`wrangler secret put`), not vars, so they stay out of git.
   `DASHBOARD_URL` (for links) is a var.
 - Runbook: `docs/runbooks/telegram.md`. Gate: `pnpm gate:core --phase 3` → `docs/gates/core-phase3.md`.
+
+## 2026-12-13 — Core build Phase 3 approved; three follow-ups before Phase 4 (Archie)
+
+- **1. Deploy order (decision A stands).** Nothing reaches `main` until Gate A is done. Bot steps 1–4
+  (create the bot, token, webhook secret, ids) can be done now from a local checkout of the build branch;
+  nothing touches Cloudflare or `main`. Step 5 (`wrangler secret put`) redeploys the live Worker at once
+  (same code plus the secret, per Cloudflare's docs), so the runbook puts it with the post-Gate-A deploy.
+  Steps 6–8 wait for that deploy and the public host. Runbook: `docs/runbooks/telegram.md`.
+- **2. Access Bypass scope.** Found wider than asked, and narrowed:
+  - **Before:** the deploy runbook told Archie to Bypass the *whole* public host; the Worker let 7
+    prefixes through there (`/x402/ /public/ /webhooks/ /demo/ /stop/ /claim/ /s/`); and the dashboard's
+    files (`/`, `/assets/*`, any SPA path) were served by the static-asset layer before the Worker ran,
+    so a whole-host Bypass would have shown the dashboard shell (not its data: `/api` was already a 404
+    there) without a login. No public host is live yet (`PUBLIC_BASE_URL` empty), so nothing was exposed.
+  - **After:** the public host answers only 9 exact routes (`PUBLIC_ROUTES`): the offer page (+ thanks,
+    cancelled, Buy), the details form after payment, and `POST /webhooks/{stripe,smartlead,telegram}`.
+    Stripe and Smartlead are kept because the offer page can't confirm a payment without Stripe's
+    webhook, and Phase 4 needs Smartlead's replies, bounces and opt-outs; both are signature-checked.
+    Everything else needs the Access login **inside the Worker** too (every route, not just `/api`), and
+    the dashboard's files are served by the Worker after that check (`run_worker_first: true`).
+  - **Taken off the public host** (still on the dashboard host behind Access): letters' `/claim/<slug>`,
+    `/s/`, `/demo/`, `/stop/`, the human check's `/public/checkout`, x402's `/x402/check/`. Re-adding one
+    is a one-line change plus a Bypass path, and needs Archie's say-so. The live-cutover letters item
+    now says so.
+  - **Checks:** `apps/api/src/access-scope.test.ts` walks every registered route and fails if any
+    non-public one answers without a login (dashboard host: 403; public host: 404) or if the dashboard's
+    files are served on the public host. The pre-deploy Access check now fails on a whole-host Bypass, on
+    a public host with no Access app over the rest of it, or a Bypass missing a webhook; the post-deploy
+    probe checks `/`, `/index.html`, `/inbox`, `/api/health`, `/stop/…` and `/x402/…` don't answer and
+    the Telegram webhook reaches the Worker.
+  - **Could not verify the live Access apps from this session** (the connected Cloudflare token can't
+    list them). The deploy's own check reads them with the deploy token.
+- **3. Telegram rolling cap.** Approvals from Telegram can't pass **£100 in any rolling 24 hours**
+  (`telegram.json` `rolling_24h`, **assumed**, rule 23). Saying no is never capped. Checked in
+  `telegramMayDecide` (same layer as T1) and recorded in `decide()` by one compare-and-set insert into
+  `telegram_approvals` (core migration 0051), so two taps at once can't both fit; an approval that loses
+  to another decider is released. The dashboard is never capped by it. Cards made after the cap is hit
+  carry no Approve button; an older button is refused with the reason. `/spend` shows the 24-hour total.

@@ -1,5 +1,5 @@
 import { loadAgentsConfig, loadTelegramConfig, type TelegramConfig } from "@ae/config";
-import { telegramMayDecide } from "@ae/guardrails";
+import { rollingSince, telegramMayDecide } from "@ae/guardrails";
 import type { TelegramApi, TelegramButton } from "@ae/ports";
 import type { DecisionRow, Storage } from "@ae/storage";
 import { K, setKillSwitch } from "../controls.ts";
@@ -211,7 +211,7 @@ async function onButton(
     return "refused:closed";
   }
   // The policy, at today's figures, before the code is spent (decide() checks it again).
-  const v = await telegramMayDecide(d.storage, x, row.option, cfg);
+  const v = await telegramMayDecide(d.storage, x, row.option, cfg, new Date(now));
   if (!v.ok) {
     await answer(`Not from Telegram: ${v.reason}.`);
     return "refused:policy";
@@ -401,6 +401,9 @@ async function onCommand(
         [
           `<b>Spend today</b>: ${g(total)} of ${g(d.decisions.cfg.caps.global_per_day_gbp)}`,
           ...rows.map((r) => `${safe(r.agent)}: ${g(r.spent)} of ${g(r.cap)}`),
+          `Approved from Telegram, last ${cfg.rolling_24h.window_hours}h: ${g(
+            await s.telegram.approvals.totalSince(rollingSince(now, cfg)),
+          )} of ${g(cfg.rolling_24h.max_gbp)}${cfg.rolling_24h.assumed ? " (assumed)" : ""}`,
         ].join("\n"),
       );
       return "command:spend";

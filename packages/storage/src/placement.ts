@@ -87,6 +87,8 @@ const CORE = [
   "telegram_codes",
   "telegram_messages",
   "telegram_asks",
+  "telegram_approvals",
+  "manual_revenue",
   // ideas
   "hypotheses",
   "hypothesis_imports",

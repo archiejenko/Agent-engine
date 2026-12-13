@@ -1,5 +1,10 @@
-import { type DecisionsConfig, type InfraConfig, nightSafeDeadline } from "@ae/config";
-import { telegramMayDecide } from "@ae/guardrails";
+import {
+  type DecisionsConfig,
+  type InfraConfig,
+  nightSafeDeadline,
+  loadTelegramConfig as tcfg,
+} from "@ae/config";
+import { rollingSince, telegramMayDecide } from "@ae/guardrails";
 import type { DecisionOption, DecisionRow, Storage } from "@ae/storage";
 import { defaultContext, resolveConflict, type VerificationContext } from "@ae/verification";
 import { applyAllocationAnswer } from "./allocation.ts";
@@ -515,14 +520,35 @@ export async function decide(
   if (!x) throw new DecisionError("not_found");
   if (x.status !== "open") throw new DecisionError(`already_${x.status}`);
   if (!x.options.some((o) => o.key === option)) throw new DecisionError("unknown_option");
+  let telegramHeld = false;
   if (via.channel === "telegram") {
     // Core build Phase 3 (Archie's decision T1): Telegram may only say no, approve small spends and
     // approve later batches of a campaign that is already sending. Enforced here, on the one decisions
     // path, so no route or job can get round it. Telegram carries no edits (no typed payloads).
     if (payload.edited_text != null || (payload.exclude?.length ?? 0) > 0)
       throw new DecisionError("telegram_refused: edits can only be made on the dashboard");
-    const v = await telegramMayDecide(d.storage, x, option);
+    const now = new Date();
+    const v = await telegramMayDecide(d.storage, x, option, tcfg(), now);
     if (!v.ok) throw new DecisionError(`telegram_refused: ${v.reason}`);
+    // Follow-up 3: record the approval against the rolling total in one compare-and-set, so two taps
+    // at once can't both fit under the cap. Saying no records nothing.
+    if (v.class !== "no") {
+      const roll = tcfg().rolling_24h;
+      const held = await d.storage.telegram.approvals.reserve({
+        decision_id: x.id,
+        option,
+        class: v.class === "send" ? "send" : "spend",
+        amount_gbp: v.amount_gbp,
+        at: now.toISOString(),
+        since: rollingSince(now, tcfg()),
+        max_gbp: roll.max_gbp,
+      });
+      if (!held)
+        throw new DecisionError(
+          `telegram_refused: this would pass the £${roll.max_gbp.toFixed(2)} Telegram total for ${roll.window_hours} hours: approve it on the dashboard`,
+        );
+      telegramHeld = true;
+    }
   }
   const approvalId = await d.storage.ownerApprovals.add({
     kind: "decision",
@@ -541,8 +567,11 @@ export async function decide(
       channel: via.channel ?? "dashboard",
       comment: via.comment ?? payload.reason ?? null,
     }))
-  )
+  ) {
+    // Someone decided it first: this Telegram approval didn't happen, so it doesn't count.
+    if (telegramHeld) await d.storage.telegram.approvals.release(x.id);
     throw new DecisionError("already_decided");
+  }
   try {
     await apply(d, x, option, { approvalId, payload, defaulted: false, by });
   } catch (e) {
