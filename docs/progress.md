@@ -92,3 +92,13 @@ phase; commit + push per phase with CI green. Branch: `claude/nifty-curie-91l1nq
   - Telegram docs read; Phase 3 plan written (`brain/build-reports/core-phase3-telegram-plan.md`).
   - No spend. **Waiting for Archie's review of the Phase 3 plan.**
 
+- 2026-12-13: **Core build Phase 3 (Telegram approvals):**
+  - Decision cards, alerts and an 08:00 London digest go to Archie's chat. Buttons decide through the
+    one decisions path, under the T1 policy enforced in `decide()`.
+  - Commands: `/status /pending /spend /pause /resume /test /help`. Ask is answered by a metered,
+    capped model call.
+  - Quiet 22:00-07:00 London. Night deadlines move to 09:00 London.
+  - Telegram has its own Controls switch, off by default. Migration core 0050.
+  - Setup scripts and runbook: `docs/runbooks/telegram.md`.
+  - Gate: `pnpm gate:core --phase 3` → `docs/gates/core-phase3.md`. Fakes only, no spend.
+  - **Waiting for Archie's review, then Archie creates the bot.**

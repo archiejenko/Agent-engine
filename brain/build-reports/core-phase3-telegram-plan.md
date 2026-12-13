@@ -1,7 +1,7 @@
 ---
 title: Core build Phase 3 — Telegram approvals (plan)
 date: 2026-12-13
-status: waiting for Archie's review (no code written)
+status: approved 2026-12-13 with T1-T3; built (gate docs/gates/core-phase3.md); waiting for Archie's review
 ---
 
 # Core build Phase 3: Telegram approvals — plan

@@ -5,6 +5,7 @@ import { gateMarkdown } from "@ae/agent-runner";
 import { openSqliteStorage } from "@ae/storage/sqlite";
 import { runCorePhase1Gate } from "../apps/api/src/gates/core-phase1.ts";
 import { runCorePhase2Gate } from "../apps/api/src/gates/core-phase2.ts";
+import { runCorePhase3Gate } from "../apps/api/src/gates/core-phase3.ts";
 import { ROOT } from "./lib.ts";
 
 // Core build gates: `pnpm gate:core --phase N` writes docs/gates/core-phaseN.md (core-build-plan.md).
@@ -18,6 +19,7 @@ const GATES: Record<
 > = {
   "1": (s) => runCorePhase1Gate(s),
   "2": runCorePhase2Gate,
+  "3": runCorePhase3Gate,
 };
 const run = GATES[values.phase as string];
 if (!run) throw new Error(`no core build gate ${values.phase}`);
@@ -25,6 +27,11 @@ const storage = await openSqliteStorage(":memory:");
 const r = await run(storage, ROOT);
 const md = gateMarkdown(`core-phase${values.phase}`, r.criteria, [
   "Synthetic data on a scratch database, fakes only, dry-run. Nothing external happened.",
+  ...(values.phase === "3"
+    ? [
+        "Telegram: the fake client only. The real bot is created and connected by Archie (docs/runbooks/telegram.md).",
+      ]
+    : []),
 ]);
 writeFileSync(resolve(ROOT, `docs/gates/core-phase${values.phase}.md`), md);
 console.log(md);

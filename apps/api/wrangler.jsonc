@@ -113,6 +113,10 @@
     // Claim pages answer only there; empty = they answer nowhere. Add the same host to "routes" as a
     // Custom Domain and give it an Access app with the action Bypass: `pnpm cf:deploy` checks both.
     "PUBLIC_BASE_URL": "",
+    // Core build Phase 3: links in Telegram messages point here. Archie's chat and user ids are NOT
+    // vars (kept out of git): `wrangler secret put TELEGRAM_CHAT_ID` / `TELEGRAM_USER_ID`
+    // (docs/runbooks/telegram.md).
+    "DASHBOARD_URL": "https://engine.ejtech.co.uk",
     // Cutover Stage 1b (Archie, 2026-12-12): Cloudflare Secrets Store. Not secret (they name the account
     // and the store; they grant nothing). Archie replaces both placeholders with the 32-character IDs
     // (docs/runbooks/outbound-go-live.md A3); `pnpm cf:deploy` refuses to deploy until he has.

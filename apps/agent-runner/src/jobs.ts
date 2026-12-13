@@ -8,6 +8,8 @@ import {
   type TriggersConfig,
 } from "@ae/config";
 import {
+  answerAsk,
+  answerWaitingAsks,
   askQuestion,
   autonomyLadderTick,
   type CompanyEvent,
@@ -29,6 +31,7 @@ import {
   runGraphNodeJob,
   runModelBatches,
   syncDecisions,
+  telegramTick,
   type WorkflowPort,
   weeklyAllocation,
 } from "@ae/infra";
@@ -56,7 +59,7 @@ import {
   runQueue,
 } from "@ae/nodes";
 import { explainOpportunity } from "@ae/opportunity";
-import type { ModelClient, SmartleadApi, WebFetcher } from "@ae/ports";
+import type { ModelClient, SmartleadApi, TelegramApi, WebFetcher } from "@ae/ports";
 import type { Storage } from "@ae/storage";
 import type { AgentService } from "./service.ts";
 
@@ -96,6 +99,13 @@ export type Job =
   | { kind: "replies" }
   /** v3 Phase 6: the planner answers Archie's question on an idea card. */
   | { kind: "idea_question"; card_id: string; text: string; by: string }
+  /**
+   * Core build Phase 3: Telegram. Sends new decision cards, alerts and the 08:00 London digest, removes
+   * buttons from cards decided elsewhere, then answers waiting Asks. Off until Archie turns it on.
+   */
+  | { kind: "telegram" }
+  /** Core build Phase 3: answer one Ask at once (queued by the webhook when Archie replies). */
+  | { kind: "telegram_ask"; prompt_message_id: number }
   /** Task graph runtime (graph plan G2): run one role node, then wake its graph_run. */
   | GraphNodeJob;
 
@@ -121,6 +131,16 @@ export interface JobRuntime {
   gemini?: (model: string) => ModelClient | null | Promise<ModelClient | null>;
   /** The page fetcher icp_research checks evidence quotes against. */
   web?: WebFetcher;
+  /**
+   * Core build Phase 3: the Telegram bot client and Archie's chat (from the key ring and vars). Absent
+   * or null: Telegram stays silent.
+   */
+  telegram?: {
+    api: TelegramApi;
+    chatId: string;
+    userId: string | null;
+    dashboardUrl: string | null;
+  } | null;
 }
 
 /** What the scheduled trigger enqueues on each run. */
@@ -137,6 +157,7 @@ export function scheduledJobs(): Job[] {
     { kind: "origins" },
     { kind: "enrich_queue" },
     { kind: "replies" },
+    { kind: "telegram" },
   ];
 }
 
@@ -318,6 +339,34 @@ export async function handleJob(rt: JobRuntime, job: Job): Promise<unknown> {
         job.text,
         job.by,
       );
+    case "telegram":
+    case "telegram_ask": {
+      const t = rt.telegram;
+      if (!t) return { skipped: "no_bot" };
+      const ask = {
+        storage,
+        api: t.api,
+        chatId: t.chatId,
+        infra: rt.service.infra,
+        model: rt.service.model,
+        budget: rt.service.tools.budget ?? null,
+        now: () => now,
+      };
+      if (job.kind === "telegram_ask") return answerAsk(ask, job.prompt_message_id);
+      const r = await telegramTick({
+        storage,
+        api: t.api,
+        chatId: t.chatId,
+        userId: t.userId,
+        dashboardUrl: t.dashboardUrl,
+        decisions: { storage, cfg: rt.service.infra, dcfg: loadDecisionsConfig(), now: () => now },
+        infra: rt.service.infra,
+        now: () => now,
+      });
+      const asks = r.skipped ? 0 : await answerWaitingAsks(ask);
+      await storage.runtimeStatus.beat("telegram", { ...r, asks });
+      return { ...r, asks };
+    }
     case "decisions": {
       // Sync the Needs-you queue, apply safe defaults to expired decisions, build yesterday's digest.
       const d = {

@@ -22,6 +22,7 @@ import {
   queue,
   scheduled,
   storageOf,
+  telegramParts,
   workerKeyStore,
 } from "./runtime-worker.ts";
 
@@ -44,7 +45,15 @@ async function build(env: Env) {
     await keyFor(ring, "SMARTLEAD_API_KEY"),
     await keyFor(ring, "SMARTLEAD_WEBHOOK_SECRET"),
   ];
-  const app = buildWith(env, { stripeKey, webhookSecret, chKey, smartleadKey, smartleadSecret });
+  const telegram = await telegramParts(env, ring);
+  const app = buildWith(env, {
+    stripeKey,
+    webhookSecret,
+    chKey,
+    smartleadKey,
+    smartleadSecret,
+    telegram,
+  });
   cached = { app, at: Date.now() };
   return app;
 }
@@ -57,8 +66,17 @@ function buildWith(
     chKey: string | null;
     smartleadKey: string | null;
     smartleadSecret: string | null;
+    telegram: Awaited<ReturnType<typeof telegramParts>>;
   },
 ) {
+  // Core build Phase 3: Telegram's webhook. Refused (401) until the webhook secret is set; an Ask
+  // reply is answered in the queue consumer at once.
+  const telegram = {
+    ...k.telegram,
+    enqueueAsk: (e: unknown) => async (prompt_message_id: number) => {
+      await (e as Env).JOBS.send({ kind: "telegram_ask", prompt_message_id });
+    },
+  };
   // v4 Phase 3: Smartlead's webhooks. The route refuses every delivery until the signing secret is set;
   // the client exists only with a key (pulls and block-list pushes, live only).
   const smartlead = {
@@ -133,6 +151,7 @@ function buildWith(
       hosts,
       claimLimiter,
       smartlead,
+      telegram,
       ...(payments ? { payments } : {}),
     });
   }
@@ -153,6 +172,7 @@ function buildWith(
     hosts,
     claimLimiter,
     smartlead,
+    telegram,
     ...(payments ? { payments } : {}),
     x402: {
       facilitator: guardedFacilitator(new HttpX402Facilitator(facilitatorUrl), () =>

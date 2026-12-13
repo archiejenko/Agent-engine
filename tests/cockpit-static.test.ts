@@ -61,6 +61,9 @@ const DECIDE = "/api/decisions/:x/decide";
 const NOT_APPROVALS = new Set([
   "/api/controls/kill",
   "/api/controls/queue",
+  // Core build Phase 3 (decision T2): Telegram's own on/off switch. It approves nothing: Telegram only
+  // shows cards and passes Archie's taps to the one decisions path, under the Telegram policy.
+  "/api/controls/telegram",
   "/api/alerts/:x/ack",
   "/api/golden/:x",
   "/api/ideas/:x/:x",

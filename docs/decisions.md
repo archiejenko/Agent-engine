@@ -2487,3 +2487,54 @@ Plan: `brain/build-reports/os-country-aware-plan.md`. Gate: `docs/gates/os-m0b.m
   docs were read. The Phase 3 plan is `brain/build-reports/core-phase3-telegram-plan.md`. No code is
   written until Archie reviews it.
 
+
+## 2026-12-13 — Core build Phase 3: Telegram approvals (Archie approved the plan with T1-T3)
+
+- **T1, what a phone may decide, enforced in code** (`packages/guardrails/src/telegram-policy.ts`,
+  classes in `packages/config/src/telegram.json`). `decide()` checks it for every answer with
+  channel `telegram`, so no route or job can get round it. The webhook checks it again before spending
+  the button's code.
+  - Saying no (any option that spends and sends nothing) is always allowed.
+  - Spend-only approvals are allowed up to £50. A ticket approval counts the larger of the money at stake
+    and the ticket's cap.
+  - Anything that sends: a campaign's first launch is dashboard-only. A later batch is allowed only if
+    every campaign in it has already sent (an allocation in sent, cooling or exhausted), up to £50 AND
+    100 contacts. One-off drafts outside a campaign are dashboard-only.
+  - Going live, spend tiers, autonomy and every budget raise (ticket top-ups even under £50, idea
+    budgets, pool top-ups, budget splits, keep-running) are dashboard-only. So are data and forensic
+    answers (conflicts, quarantine, uncertain effects) and anything that needs typed edits.
+  - A type or option missing from the config is dashboard-only, unless it is the decision's safe
+    default (rule 19 says that spends and sends nothing). A test fails if a decision type isn't
+    classified.
+  - Telegram passes no edits (no edited text, no excluded campaigns).
+- **T2:** Telegram has its own switch on Controls (`telegram:enabled`), off by default. It isn't under
+  the kill switch. `/pause` turns the global kill switch on. `/resume` only un-pauses the task queue and
+  never turns sending or dry run off.
+- **T3:**
+  - Cards and the digest are silent from 22:00 to 07:00 London. Urgent alerts and urgent decision types
+    always make a sound.
+  - **Any decision deadline that falls between 22:00 and 07:00 London moves to 09:00 London.** This
+    applies centrally:
+    - decisions opened in `decisions.ts` store the moved deadline;
+    - `expireDecisions` never defaults one before its moved deadline, which covers decisions opened
+      elsewhere and older rows;
+    - Needs you shows the moved deadline.
+  - Config: `decisions.json` `night_deadlines`.
+- **Security:**
+  - secret header compared in constant time (401 otherwise);
+  - body at most 64 KB;
+  - every update_id recorded first, so a repeat does nothing;
+  - only Archie's user id in Archie's private chat (anything else is ignored and never answered);
+  - buttons carry single-use 128-bit codes that expire after 7 days, spent compare-and-set before
+    deciding;
+  - the token is scrubbed from every error (it is part of the URL).
+- **Ask:** one model call, held on the hard budget first (the open ticket, the agent's day and the global
+  day), metered with the ticket and agent. A refusal says "can't answer: budget", costs nothing and
+  never pauses the queue. The ticket's history goes to the model as data.
+- **Added beyond the plan:** `/test` opens one £0 test ticket a day for the live check, because the
+  dashboard has no way to make one. Approving it starts nothing.
+- **Webhook host:** Telegram can't pass Access, so the webhook must be on the public (Bypass) host:
+  `PUBLIC_BASE_URL/webhooks/telegram`. Setup waits for that host (the live cutover's offer-page hostname).
+- **Chat and user ids** are Worker secrets (`wrangler secret put`), not vars, so they stay out of git.
+  `DASHBOARD_URL` (for links) is a var.
+- Runbook: `docs/runbooks/telegram.md`. Gate: `pnpm gate:core --phase 3` → `docs/gates/core-phase3.md`.

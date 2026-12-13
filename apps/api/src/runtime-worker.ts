@@ -19,6 +19,7 @@ import {
   loadModelsConfig,
   loadProductsConfig,
   loadSmartleadConfig,
+  loadTelegramConfig,
   loadTriggersConfig,
 } from "@ae/config";
 import {
@@ -45,7 +46,7 @@ import {
   workflowMayProceed,
 } from "@ae/infra";
 import { makeSuppressor, SmartleadEmailSender, SmartleadInbox } from "@ae/nodes";
-import { HttpSmartleadApi, type Inbox, SecretsStoreKeyStore } from "@ae/ports";
+import { HttpSmartleadApi, HttpTelegramApi, type Inbox, SecretsStoreKeyStore } from "@ae/ports";
 import { AnthropicBatchModel, AnthropicModelClient } from "@ae/ports/anthropic";
 import { HttpMcpToolClient } from "@ae/ports/mcp-real";
 import { liveRefresh } from "@ae/products";
@@ -103,6 +104,26 @@ export async function keyFor(ring: KeyRing, name: string) {
   } catch {
     return null;
   }
+}
+
+/**
+ * Core build Phase 3: the Telegram pieces, from the key ring (bot token, webhook secret; rule 20) and the
+ * Worker's vars or secrets (Archie's chat and user id, the dashboard's address). Any missing piece leaves
+ * Telegram silent and every incoming update refused.
+ */
+export async function telegramParts(env: Env, ring: KeyRing) {
+  const vars = env as unknown as Vars;
+  const token = await keyFor(ring, "TELEGRAM_BOT_TOKEN");
+  const cfg = loadTelegramConfig();
+  return {
+    api: token
+      ? new HttpTelegramApi({ token, timeoutMs: cfg.send.timeout_ms, retries: cfg.send.retries })
+      : null,
+    secret: await keyFor(ring, "TELEGRAM_WEBHOOK_SECRET"),
+    chatId: vars.TELEGRAM_CHAT_ID?.trim() || null,
+    userId: vars.TELEGRAM_USER_ID?.trim() || null,
+    dashboardUrl: vars.DASHBOARD_URL?.trim() || null,
+  };
 }
 
 /** Replies from both routes, in one poll (Email Routing mailbox and Smartlead reply webhooks). */
@@ -181,6 +202,7 @@ async function runtimeFor(env: Env): Promise<JobRuntime> {
     },
     workflowPort: cloudflareWorkflowPort(env),
   });
+  const tg = await telegramParts(env, ring);
   const ch = loadCompaniesHouseConfig();
   const chKey = await keyFor(ring, "CH_API_KEY");
   const client = chKey ? new CompaniesHouseClient({ apiKey: chKey, config: ch }) : null;
@@ -196,6 +218,11 @@ async function runtimeFor(env: Env): Promise<JobRuntime> {
     // Outbound Phase 8 step 0: research only runs once the kill switches allow it (jobs.ts origins).
     gemini: clients.gemini,
     web: clients.web,
+    // Core build Phase 3: Telegram (silent until the token and chat id are set and Archie turns it on).
+    telegram:
+      tg.api && tg.chatId
+        ? { api: tg.api, chatId: tg.chatId, userId: tg.userId, dashboardUrl: tg.dashboardUrl }
+        : null,
   };
 }
 

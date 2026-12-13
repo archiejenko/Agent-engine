@@ -2,6 +2,7 @@ import {
   loadDecisionsConfig,
   loadInfraConfig,
   loadProductsConfig,
+  loadTelegramConfig,
   loadTriggersConfig,
   loadUniverseConfig,
 } from "@ae/config";
@@ -9,6 +10,7 @@ import type { Autonomy, Claim } from "@ae/contracts";
 import {
   blindTask,
   type ContactStatus,
+  checkTelegramSecret,
   contactStatus,
   type DecisionDeps,
   DecisionError,
@@ -16,6 +18,7 @@ import {
   entityOfRef,
   externalActionsAllowed,
   feedIsStale,
+  handleTelegramUpdate,
   K,
   lastOutreachTask,
   liftReport,
@@ -34,7 +37,7 @@ import {
 } from "@ae/infra";
 import { handleSmartleadWebhook, makeSuppressor } from "@ae/nodes";
 import { reviewQueue } from "@ae/opportunity";
-import type { SmartleadApi } from "@ae/ports";
+import type { SmartleadApi, TelegramApi } from "@ae/ports";
 import {
   FakeKeyStore,
   InMemoryQueue,
@@ -98,6 +101,19 @@ export interface AppDeps {
    * client only when SMARTLEAD_API_KEY is set (pulls and block-list pushes; never on a dry run).
    */
   smartlead?: { webhookSecret: string | null; api: SmartleadApi | null };
+  /**
+   * Core build Phase 3: Telegram approvals (public route; checked by the secret header). The secret and
+   * the bot client come from the key ring; the chat and user ids from vars/secrets. Absent = refused.
+   */
+  telegram?: {
+    secret: string | null;
+    api: TelegramApi | null;
+    chatId: string | null;
+    userId: string | null;
+    dashboardUrl: string | null;
+    /** Starts answering an Ask at once (the queue on Cloudflare). Absent: the next cron tick does. */
+    enqueueAsk?: (env: unknown) => (promptMessageId: number) => Promise<void>;
+  };
   /** brain/ for the Vault. Node reads it from disk; the Worker uses the deploy-time bundle (default). */
   vault?: () => Promise<{ path: string; body: string }[]>;
   /** v3 Phase 5: where keys are saved and read (Secrets Store on Cloudflare; local env store on Node). */
@@ -763,6 +779,40 @@ export function createApp(deps: AppDeps) {
     return c.json(r.body, r.status as 200);
   });
 
+  // Core build Phase 3: Telegram updates (button presses, commands, Ask replies). Checks, in order: the
+  // secret header (401), the body size (413), then handleTelegramUpdate's own checks (repeat update id,
+  // Archie's user and private chat, single-use codes, the Telegram policy). A deliberate refusal still
+  // answers 200, so Telegram doesn't retry it.
+  app.post("/webhooks/telegram", async (c) => {
+    const t = deps.telegram;
+    if (!t || !checkTelegramSecret(c.req.header("x-telegram-bot-api-secret-token"), t.secret))
+      return c.json({ error: "unauthorized" }, 401);
+    const max = loadTelegramConfig().max_body_bytes;
+    if (Number(c.req.header("content-length") ?? 0) > max)
+      return c.json({ error: "too_large" }, 413);
+    const raw = await c.req.text();
+    if (new TextEncoder().encode(raw).length > max) return c.json({ error: "too_large" }, 413);
+    let update: unknown = null;
+    try {
+      update = JSON.parse(raw);
+    } catch {
+      return c.json({ ok: true });
+    }
+    await handleTelegramUpdate(
+      {
+        storage: deps.storage(c.env),
+        api: t.api,
+        chatId: t.chatId,
+        userId: t.userId,
+        dashboardUrl: t.dashboardUrl,
+        decisions: decisionDeps(c.env),
+        ...(t.enqueueAsk ? { enqueueAsk: t.enqueueAsk(c.env) } : {}),
+      },
+      update,
+    );
+    return c.json({ ok: true });
+  });
+
   app.post("/webhooks/stripe", async (c) => {
     if (!deps.payments) return c.json({ error: "payments_disabled" }, 404);
     const raw = await c.req.text();
@@ -812,6 +862,7 @@ export function createApp(deps: AppDeps) {
     return c.json({
       kill_global: (await s.controls.get<boolean>(K.global)) ?? infra.kill_switch_default_on,
       queue_paused: (await s.controls.get<boolean>(K.queuePaused)) ?? false,
+      telegram_enabled: (await s.controls.get<boolean>(K.telegram)) ?? false,
       caps: infra.caps,
       playbooks: stats,
       alerts: await s.alerts.list({ unacknowledged: true, limit: 50 }),
@@ -865,6 +916,14 @@ export function createApp(deps: AppDeps) {
       reason: `${b.data.reason} (${accessUser(c)}, dashboard)`,
     });
     return c.json({ ok: true, keys: r.keys, pulled: r.pulled });
+  });
+
+  // Core build Phase 3 (decision T2): Telegram's own switch, separate from the kill switch.
+  app.post("/api/controls/telegram", async (c) => {
+    const b = z.object({ on: z.boolean() }).safeParse(await c.req.json().catch(() => null));
+    if (!b.success) return c.json({ error: "bad_request" }, 400);
+    await deps.storage(c.env).controls.set(K.telegram, b.data.on, "archie (dashboard)");
+    return c.json({ ok: true });
   });
 
   app.post("/api/controls/queue", async (c) => {

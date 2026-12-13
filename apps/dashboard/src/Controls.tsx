@@ -11,6 +11,7 @@ import { TopUp } from "./TopUp.tsx";
 interface ControlsData {
   kill_global: boolean;
   queue_paused: boolean;
+  telegram_enabled: boolean;
   caps: { global_per_day_gbp: number; per_playbook_per_day_gbp: Record<string, number> };
   playbooks: {
     playbook: string;
@@ -84,6 +85,13 @@ export function Controls() {
           onClick={() => act(post("/api/controls/queue", { paused: !d.queue_paused }))}
         >
           {d.queue_paused ? "Resume" : "Pause"}
+        </button>
+        {" · "}Telegram: <b>{d.telegram_enabled ? "on" : "off"}</b>{" "}
+        <button
+          type="button"
+          onClick={() => act(post("/api/controls/telegram", { on: !d.telegram_enabled }))}
+        >
+          {d.telegram_enabled ? "Turn off" : "Turn on"}
         </button>
         {" · "}Spend caps: £{d.caps.global_per_day_gbp}/day overall;{" "}
         {Object.entries(d.caps.per_playbook_per_day_gbp)
