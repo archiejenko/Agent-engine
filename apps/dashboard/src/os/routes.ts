@@ -35,6 +35,11 @@ export const MORE: { path: string; label: string; what: string }[] = [
   { path: "/more/controls", label: "Controls", what: "Playbooks, autonomy, alerts and outbox" },
   { path: "/more/keys", label: "Keys", what: "API keys (write-only)" },
   {
+    path: "/more/analytics",
+    label: "Analytics",
+    what: "Spend by agent, provider and ticket; ICP rates; unit costs; manual revenue",
+  },
+  {
     path: "/more/home?tab=quality",
     label: "Data quality",
     what: "Every figure, the digest and data checks",
@@ -80,6 +85,8 @@ export function tabOf(route: string): Tab | null {
 export function legacyRoute(route: string): string | null {
   if (!route.startsWith("/more/")) return null;
   const rest = route.slice("/more".length);
+  // Core build Phase 4: Analytics is a new page in the new shell, not an old one.
+  if (rest === "/analytics" || rest.startsWith("/analytics?")) return null;
   if (rest.startsWith("/home")) return `/${rest.slice("/home".length).replace(/^\//, "")}` || "/";
   if (rest.startsWith("/keys")) return "/controls/keys";
   return rest;

@@ -102,3 +102,16 @@ phase; commit + push per phase with CI green. Branch: `claude/nifty-curie-91l1nq
   - Setup scripts and runbook: `docs/runbooks/telegram.md`.
   - Gate: `pnpm gate:core --phase 3` → `docs/gates/core-phase3.md`. Fakes only, no spend.
   - **Waiting for Archie's review, then Archie creates the bot.**
+- 2026-12-13: **Phase 3 approved; three follow-ups done** (bot steps 1–4 now, Bypass narrowed to 9 routes
+  with route and Access checks, Telegram £100 rolling 24h cap, assumed).
+- 2026-12-13: **Core build Phase 4 (outbound wiring + analytics):**
+  - Tickets: Archie's "research" answer opens an ICP research task ticket; each ICP it proposes becomes
+    an idea ticket (TAM, cost to serve and to acquire, all assumed) waiting for Archie; only an approved
+    ICP gets its list built; the plan card can propose an ICP campaign; each campaign Archie keeps on the
+    plan card becomes a campaign ticket under its ICP, and allocation work lands on it.
+  - Gemini research and list calls now write cost events (agent, provider, ticket).
+  - Analytics page (More › Analytics): spend by agent, provider and ticket (today, 7 and 30 days),
+    budget left, per-ICP rates, cost per verified lead / reply / positive reply, revenue vs spend, and
+    manual revenue entry (core migration 0052, labelled manual, never read by learning).
+  - Gate: `pnpm gate:core --phase 4` → `docs/gates/core-phase4.md` (56 lines, one per test). Fakes only,
+    no spend. **Waiting for Archie's review.**

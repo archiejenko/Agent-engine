@@ -6,6 +6,7 @@ import { openSqliteStorage } from "@ae/storage/sqlite";
 import { runCorePhase1Gate } from "../apps/api/src/gates/core-phase1.ts";
 import { runCorePhase2Gate } from "../apps/api/src/gates/core-phase2.ts";
 import { runCorePhase3Gate } from "../apps/api/src/gates/core-phase3.ts";
+import { runCorePhase4Gate } from "../apps/api/src/gates/core-phase4.ts";
 import { ROOT } from "./lib.ts";
 
 // Core build gates: `pnpm gate:core --phase N` writes docs/gates/core-phaseN.md (core-build-plan.md).
@@ -20,6 +21,7 @@ const GATES: Record<
   "1": (s) => runCorePhase1Gate(s),
   "2": runCorePhase2Gate,
   "3": runCorePhase3Gate,
+  "4": runCorePhase4Gate,
 };
 const run = GATES[values.phase as string];
 if (!run) throw new Error(`no core build gate ${values.phase}`);
@@ -30,6 +32,11 @@ const md = gateMarkdown(`core-phase${values.phase}`, r.criteria, [
   ...(values.phase === "3"
     ? [
         "Telegram: the fake client only. The real bot is created and connected by Archie (docs/runbooks/telegram.md).",
+      ]
+    : []),
+  ...(values.phase === "4"
+    ? [
+        "Each line is one test. Live (real Gemini, treg, NeverBounce, Smartlead) is outbound Gate A, on Archie's deployment.",
       ]
     : []),
 ]);

@@ -2576,3 +2576,31 @@ Plan: `brain/build-reports/os-country-aware-plan.md`. Gate: `docs/gates/os-m0b.m
   `telegram_approvals` (core migration 0051), so two taps at once can't both fit; an approval that loses
   to another decider is released. The dashboard is never capped by it. Cards made after the cap is hit
   carry no Approve button; an older button is refused with the reason. `/spend` shows the 24-hour total.
+
+## 2026-12-13 — Core build Phase 4: outbound wiring and analytics (built, waiting for review)
+
+- **Tickets follow the outbound flow.** Research card "research" → a `task` ticket (cap £1.25 = 5 calls
+  × £0.25, assumed), approved by that same answer. Each proposed ICP → an `idea` ticket waiting for
+  Archie, with cost to serve (web_build's £40) and cost to acquire (cost per lead £0.0543 ÷ P(paid)
+  1/300 = £16.29), both labelled assumed. Plan card "approve" → one `campaign` ticket per kept campaign
+  (cap = its stage-gate spend cap), parented to its ICP idea; allocation tasks route to it. A campaign
+  that *joins* an existing signed opportunity (opportunity #1's signal version) gets no new ticket: its
+  work keeps the routed one, so one plan's small cap can't throttle a shared opportunity.
+- **Behaviour change: lists wait for approval.** Before, research built a list for every ICP straight
+  away. Now only ICPs Archie approves get a list (each claimed before it's built, so it can't be built
+  twice). The research card's wording says so.
+- **New: ICP campaigns on the plan card.** The plan generator only proposed local and signal campaigns,
+  so an ICP's list could never become a campaign. It now proposes one per approved ICP whose list is
+  built (businesses with their own website, not already allocated, positive expected margin).
+- **Assumed default: which offer an ICP is costed and sold as.** `origins.json icp_research.idea_offer_id
+  = web_build` (the only offer ready to fulfil). Archie can change it.
+- **Gemini spend is now metered.** Research and list calls were only tallied on the research record,
+  not as cost events, so they were missing from spend views and agent caps. Now metered (list calls at
+  the full, not batch, price: slightly over-counted, the safe side).
+- **Manual revenue is its own table, not a rail on `revenue_events`** (the plan said a rail). Reason:
+  learning code reads `revenue_events`; a separate table means a typed-in number can't reach it by
+  accident (rule 12), and no table rebuild was needed. A test fails if any other code reads it.
+- **Smartlead "created paused" — the plan was wrong.** The plan table said the adapter creates campaigns
+  paused. It doesn't: it creates the inbox's one standing campaign on the first *live* send, reads its
+  settings back (one step, tracking off), then starts it. Nothing reaches Smartlead before Gate A (dry
+  run never builds the client). Not changed; Archie's call whether new campaigns should wait paused.

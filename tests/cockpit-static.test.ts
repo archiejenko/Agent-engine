@@ -90,6 +90,9 @@ const NOT_APPROVALS = new Set([
   // tools, the kill switches and the Phase 8 preflight. Recorded as an alert.
   "/api/sources/:x/connect",
   "/api/sources/:x/disconnect",
+  // Core build Phase 4: Archie types in money that arrived outside Stripe/x402 (labelled "manual"). It
+  // records a fact; it approves, spends and sends nothing, and learning never reads it (rule 12).
+  "/api/revenue/manual",
 ]);
 describe("one decisions path (rule 18)", () => {
   const writes = sourceFiles(DASH).flatMap((f) =>

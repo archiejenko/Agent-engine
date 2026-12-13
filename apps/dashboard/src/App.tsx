@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useState } from "react";
+import { AnalyticsPage } from "./Analytics.tsx";
 import { Board } from "./Board.tsx";
 import { Controls } from "./Controls.tsx";
 import { Crm } from "./Crm.tsx";
@@ -109,6 +110,8 @@ export function App() {
         <MissionPage id={decodeURIComponent(page.slice("/missions/".length))} />
       ) : page === "/missions" ? (
         <MissionsPage />
+      ) : page === "/more/analytics" ? (
+        <AnalyticsPage />
       ) : page === "/map/plan" ? (
         <OutboundPlanPage />
       ) : page === "/map/research" ? (
