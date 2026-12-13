@@ -24,6 +24,11 @@ export const K = {
    * @ae/storage/first-load (a test pins them equal; that module can't be imported in the Worker).
    */
   firstLoadLock: "first_load:in_progress",
+  /**
+   * Core build Phase 3 (Archie's decision T2): Telegram on/off. Off until Archie has finished setup. Not
+   * tied to the kill switch: /pause must not silence the alerts that matter most when things stop.
+   */
+  telegram: "telegram:enabled",
 };
 
 /**

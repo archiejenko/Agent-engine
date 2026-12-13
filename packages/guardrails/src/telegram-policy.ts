@@ -1,0 +1,128 @@
+import { loadTelegramConfig, type TelegramClass, type TelegramConfig } from "@ae/config";
+import type { DecisionRow, Storage } from "@ae/storage";
+
+/**
+ * Core build Phase 3 (Archie's decision T1, 2026-12-13): what may be decided from Telegram.
+ *
+ * In plain English:
+ * - Saying no is always allowed (every option that spends nothing and sends nothing).
+ * - A spend-only approval is allowed up to £50.
+ * - For anything that sends email: the FIRST launch of a campaign is dashboard-only. A later send
+ *   batch for a campaign that has already sent is allowed up to £50 AND up to 100 contacts.
+ * - Going live, spend tiers, autonomy and every budget raise (even a £5 top-up) are dashboard-only.
+ * - Anything not classified in packages/config/src/telegram.json is dashboard-only (fail closed).
+ *
+ * This is enforced in code, not prompts: decide() calls `telegramMayDecide` for every Telegram answer
+ * and refuses if it says no, and the webhook checks it again before it even tries. Agents can't change
+ * this file or its config (rule 14, CODEOWNERS).
+ */
+
+export type TelegramVerdict =
+  | { ok: true; class: TelegramClass }
+  | { ok: false; class: TelegramClass; reason: string };
+
+/** Allocation states that mean the campaign has already sent at least once. */
+const SENT_STATES = new Set(["sent", "cooling", "exhausted"]);
+
+/**
+ * The class of one option. The config wins; an option missing from the config is "no" only when it is
+ * the decision's safe default (which, by rule 19, spends nothing and sends nothing), else "dashboard".
+ */
+export function telegramClassOf(
+  type: string,
+  option: string,
+  safeDefault: string | null,
+  cfg: TelegramConfig = loadTelegramConfig(),
+): TelegramClass {
+  const byType = cfg.policy[type];
+  const c = byType?.[option];
+  if (c) return c;
+  return option === safeDefault ? "no" : "dashboard";
+}
+
+const gbp = (n: number) => `£${n.toFixed(2)}`;
+
+/** The opportunity a campaign in a plan allocates to (the same rule as infra's outbound-plan). */
+const opportunityOfCampaign = (c: { campaign_id: string; target?: { opportunity_id?: string } }) =>
+  c.target?.opportunity_id ?? `opp_${c.campaign_id}`;
+
+async function hasSent(storage: Storage, opportunityId: string): Promise<boolean> {
+  const rows = await storage.campaignAllocations.forOpportunity(opportunityId);
+  return rows.some((a) => SENT_STATES.has(a.state) && !a.synthetic);
+}
+
+/** What a send option would send: which campaigns, how many contacts, and whether each is live. */
+async function sendScope(
+  storage: Storage,
+  x: DecisionRow,
+): Promise<{ contacts: number; firstLaunch: string[] } | { unknown: string }> {
+  const ctx = (x.context ?? {}) as Record<string, unknown>;
+  if (x.type === "outbound_plan") {
+    const planId = typeof ctx.plan_id === "string" ? ctx.plan_id : null;
+    const plan = planId ? await storage.plans.get(planId) : null;
+    if (!plan) return { unknown: "the plan can't be found" };
+    const campaigns = plan.campaigns as {
+      campaign_id: string;
+      allocation: number;
+      target?: { opportunity_id?: string };
+    }[];
+    if (campaigns.length === 0) return { unknown: "the plan has no campaigns" };
+    const firstLaunch: string[] = [];
+    for (const c of campaigns)
+      if (!(await hasSent(storage, opportunityOfCampaign(c)))) firstLaunch.push(c.campaign_id);
+    return { contacts: campaigns.reduce((s, c) => s + c.allocation, 0), firstLaunch };
+  }
+  if (x.type === "opportunity_draft") {
+    const opp = (ctx.opportunity as { opportunity_id?: string } | null | undefined)?.opportunity_id;
+    if (!opp) return { unknown: "this draft isn't part of a campaign" };
+    return { contacts: 1, firstLaunch: (await hasSent(storage, opp)) ? [] : [opp] };
+  }
+  // Older one-off drafts (sme_outreach) and anything else that sends: not part of a live campaign.
+  return { unknown: "this isn't part of a campaign that is already sending" };
+}
+
+/**
+ * May this option of this open decision be chosen from Telegram, right now? Reads the decision's
+ * current figures (money at stake, the ticket's cap, the plan's size), so a decision that grew since its
+ * card was sent is checked at today's amount.
+ */
+export async function telegramMayDecide(
+  storage: Storage,
+  x: DecisionRow,
+  option: string,
+  cfg: TelegramConfig = loadTelegramConfig(),
+): Promise<TelegramVerdict> {
+  const cls = telegramClassOf(x.type, option, x.safe_default, cfg);
+  const no = (reason: string): TelegramVerdict => ({ ok: false, class: cls, reason });
+  if (!x.options.some((o) => o.key === option))
+    return no("that isn't one of this decision's options");
+  if (cls === "no") return { ok: true, class: cls };
+  if (cls === "dashboard")
+    return no("this can only be decided on the dashboard (going live, budgets, tiers or autonomy)");
+  const max = cfg.limits.max_gbp;
+  let amount = Math.max(0, x.money_at_stake_gbp);
+  if (x.type === "ticket") {
+    // Approving a ticket lets it spend up to its cap: the larger of the two is what's at stake.
+    const id =
+      x.ticket_id ??
+      ((x.context as { ticket_id?: unknown } | null)?.ticket_id as string | undefined) ??
+      (x.source_ref.startsWith("ticket:") ? x.source_ref.slice("ticket:".length) : null);
+    const t = id ? await storage.tickets.get(id) : null;
+    if (!t) return no("the ticket can't be found");
+    amount = Math.max(amount, t.budget_cap_gbp);
+  }
+  if (amount > max) return no(`${gbp(amount)} is above the ${gbp(max)} Telegram limit`);
+  if (cls === "spend") return { ok: true, class: cls };
+  // cls === "send"
+  const scope = await sendScope(storage, x);
+  if ("unknown" in scope) return no(`${scope.unknown}: decide it on the dashboard`);
+  if (scope.firstLaunch.length > 0)
+    return no(
+      `the first launch of a campaign is dashboard-only (${scope.firstLaunch.slice(0, 3).join(", ")})`,
+    );
+  if (scope.contacts > cfg.limits.max_contacts)
+    return no(
+      `${scope.contacts} contacts is above the ${cfg.limits.max_contacts}-contact Telegram limit`,
+    );
+  return { ok: true, class: cls };
+}

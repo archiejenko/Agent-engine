@@ -55,6 +55,7 @@ export * from "./stage5.ts";
 export * from "./standard-tools.ts";
 export * from "./suppress-port.ts";
 export * from "./tasks.ts";
+export * from "./telegram/index.ts";
 export * from "./testing-allocations.ts";
 export * from "./tickets.ts";
 export * from "./tools.ts";

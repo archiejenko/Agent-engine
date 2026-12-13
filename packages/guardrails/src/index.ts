@@ -9,3 +9,4 @@ export * from "./deliverability.ts";
 export * from "./route.ts";
 export * from "./send-check.ts";
 export * from "./suppression.ts";
+export * from "./telegram-policy.ts";

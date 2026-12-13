@@ -1,4 +1,5 @@
-import type { DecisionsConfig, InfraConfig } from "@ae/config";
+import { type DecisionsConfig, type InfraConfig, nightSafeDeadline } from "@ae/config";
+import { telegramMayDecide } from "@ae/guardrails";
 import type { DecisionOption, DecisionRow, Storage } from "@ae/storage";
 import { defaultContext, resolveConflict, type VerificationContext } from "@ae/verification";
 import { applyAllocationAnswer } from "./allocation.ts";
@@ -73,9 +74,22 @@ const opt = (key: string, label: string, effect: string): DecisionOption => ({
   effect,
 });
 const deadline = (d: DecisionDeps, type: string) =>
-  new Date(
-    (d.now?.() ?? new Date()).getTime() + (d.dcfg.deadline_hours[type] ?? 168) * 3_600_000,
-  ).toISOString();
+  nightSafeDeadline(
+    new Date(
+      (d.now?.() ?? new Date()).getTime() + (d.dcfg.deadline_hours[type] ?? 168) * 3_600_000,
+    ).toISOString(),
+    d.dcfg.night_deadlines,
+  );
+
+/**
+ * Core build Phase 3 (Archie's decision T3): the deadline that really applies. A deadline that falls
+ * between 22:00 and 07:00 London moves to 09:00 London that morning. Decisions opened here already store
+ * the moved deadline; this also covers the ones other modules open, and any opened before this rule.
+ */
+export const effectiveDeadline = (
+  d: Pick<DecisionDeps, "dcfg">,
+  x: Pick<DecisionRow, "deadline">,
+) => nightSafeDeadline(x.deadline, d.dcfg.night_deadlines);
 
 // ---- Sources → open decisions (idempotent: one open decision per type + source).
 
@@ -501,6 +515,15 @@ export async function decide(
   if (!x) throw new DecisionError("not_found");
   if (x.status !== "open") throw new DecisionError(`already_${x.status}`);
   if (!x.options.some((o) => o.key === option)) throw new DecisionError("unknown_option");
+  if (via.channel === "telegram") {
+    // Core build Phase 3 (Archie's decision T1): Telegram may only say no, approve small spends and
+    // approve later batches of a campaign that is already sending. Enforced here, on the one decisions
+    // path, so no route or job can get round it. Telegram carries no edits (no typed payloads).
+    if (payload.edited_text != null || (payload.exclude?.length ?? 0) > 0)
+      throw new DecisionError("telegram_refused: edits can only be made on the dashboard");
+    const v = await telegramMayDecide(d.storage, x, option);
+    if (!v.ok) throw new DecisionError(`telegram_refused: ${v.reason}`);
+  }
   const approvalId = await d.storage.ownerApprovals.add({
     kind: "decision",
     subject: x.source_ref,
@@ -537,6 +560,8 @@ export async function expireDecisions(d: DecisionDeps): Promise<number> {
   const now = (d.now?.() ?? new Date()).toISOString();
   let n = 0;
   for (const x of await d.storage.decisions.expired(now)) {
+    // T3: never default in the night; the moved deadline (09:00 London) is the one that counts.
+    if (effectiveDeadline(d, x) > now) continue;
     if (
       !(await d.storage.decisions.close(x.id, {
         status: "defaulted",
@@ -561,7 +586,7 @@ export async function expireDecisions(d: DecisionDeps): Promise<number> {
   return n;
 }
 
-/** What Archie can ask for on the dashboard; each opens a decision he then decides like any other. */
+/** What Archie can ask for on the dashboard; each opens a decision they then decide like any other. */
 export type DashboardRequest = {
   type: "spend_tier" | "autonomy" | "board" | "pool_topup" | "icp_research";
   source_ref: string;
@@ -977,11 +1002,14 @@ async function apply(
 export async function needsYou(d: DecisionDeps, o: { type?: string; limit?: number } = {}) {
   await syncDecisions(d);
   await expireDecisions(d);
-  return d.storage.decisions.list({
-    status: "open",
-    ...(o.type ? { type: o.type } : {}),
-    limit: o.limit ?? 200,
-  });
+  // Shown with the deadline that really applies (T3: never in the night).
+  return (
+    await d.storage.decisions.list({
+      status: "open",
+      ...(o.type ? { type: o.type } : {}),
+      limit: o.limit ?? 200,
+    })
+  ).map((x) => ({ ...x, deadline: effectiveDeadline(d, x) }));
 }
 
 /** Decides the open decision for a source (used by the old approve buttons, which now go through here). */
