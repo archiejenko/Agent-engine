@@ -169,6 +169,26 @@
       "playbooks": [],
       "tools": ["verify_email"],
       "aliases": []
+    },
+    {
+      "name": "TELEGRAM_BOT_TOKEN",
+      "label": "Telegram bot token",
+      "host": "api.telegram.org",
+      "purpose": "Core build Phase 3: sends decision cards, alerts and the 08:00 digest to Archie's own Telegram chat, and answers button presses. Only ever messages TELEGRAM_CHAT_ID. Unset = Telegram stays silent; nothing else pauses. The token is part of every request URL, so the port scrubs it from every error.",
+      "model": false,
+      "playbooks": [],
+      "tools": [],
+      "aliases": []
+    },
+    {
+      "name": "TELEGRAM_WEBHOOK_SECRET",
+      "label": "Telegram webhook secret",
+      "host": "api.telegram.org",
+      "purpose": "Core build Phase 3: the secret Telegram sends in the X-Telegram-Bot-Api-Secret-Token header (registered by pnpm telegram:setup; 1-256 of A-Z a-z 0-9 _ -). Unset = every incoming Telegram update is refused.",
+      "model": false,
+      "playbooks": [],
+      "tools": [],
+      "aliases": []
     }
   ]
 }

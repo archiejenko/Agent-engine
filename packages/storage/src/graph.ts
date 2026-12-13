@@ -613,6 +613,8 @@ export function graphStorage(db: SqlDriver) {
         ticket?: string;
         agent?: string;
         since?: string;
+        /** Core build Phase 3: up to (not including) this time, for "yesterday" in the digest. */
+        until?: string;
         /** Steps the caps leave out (infra.json caps.exclude_steps: print and postage). */
         excludeSteps?: string[];
       }): Promise<number> => {
@@ -635,6 +637,10 @@ export function graphStorage(db: SqlDriver) {
         if (o.since) {
           where.push("at >= ?");
           args.push(o.since);
+        }
+        if (o.until) {
+          where.push("at < ?");
+          args.push(o.until);
         }
         if (!o.ticket && !o.agent) throw new Error("spendFor needs a ticket or an agent");
         return Number(

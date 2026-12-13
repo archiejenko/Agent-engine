@@ -254,6 +254,11 @@ describe("CODEOWNERS covers the safety layer (rule 14)", () => {
       "/packages/opportunity/src/expr.ts",
       "/packages/opportunity/src/sales-link.ts",
       "/packages/opportunity/src/lifecycle.ts",
+      // Core build Phase 3: the Telegram policy's config, the night deadlines and the channel itself
+      "/packages/config/src/telegram.json",
+      "/packages/config/src/decisions.json",
+      "/packages/infra/src/telegram/",
+      "/packages/ports/src/telegram.ts",
       // v4 Phase 4b: hosting compiled opportunity graphs and the opportunity draft card
       "/packages/infra/src/graph-runtime.ts",
       "/packages/infra/src/opportunity-draft.ts",

@@ -43,5 +43,12 @@
   "_uncertain_effect_note": "Minutes an external action whose outcome is unknown waits before it shows on Needs you (a call still in flight isn't stuck).",
   "uncertain_effect_grace_minutes": 15,
   "low_runway_days": 14,
+  "_night_deadlines_note": "Core build Phase 3 (Archie, T3, 2026-12-13): any decision deadline that would expire between start_hour and end_hour (time_zone) moves to extend_to_hour that morning, so nothing times out while Archie is asleep.",
+  "night_deadlines": {
+    "time_zone": "Europe/London",
+    "start_hour": 22,
+    "end_hour": 7,
+    "extend_to_hour": 9
+  },
   "_low_runway_note": "Below this many days of runway (pool balance ÷ 7-day average live spend), one 'Top up or pause' decision opens; its safe default pauses the task queue (spends nothing). One per top-up: a new one can only open after another top-up is recorded."
 }

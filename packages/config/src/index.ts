@@ -43,6 +43,7 @@ import salesLinkJson from "./sales-link.json" with { type: "json" };
 import sicSectorsJson from "./sic-sectors.json" with { type: "json" };
 import smartleadJson from "./smartlead.json" with { type: "json" };
 import sourcesJson from "./sources.json" with { type: "json" };
+import telegramJson from "./telegram.json" with { type: "json" };
 import ticketRoutingJson from "./ticket-routing.json" with { type: "json" };
 import triggersJson from "./triggers.json" with { type: "json" };
 import universeJson from "./universe.lead_gen.json" with { type: "json" };
@@ -557,8 +558,66 @@ export const DecisionsConfig = z.object({
   uncertain_effect_grace_minutes: z.number().int().min(1).max(1440).default(15),
   /** Runway (days) below which one "Top up or pause" decision opens (cockpit U3). */
   low_runway_days: z.number().positive().max(365).default(14),
+  /**
+   * Core build Phase 3 (Archie's decision T3): a deadline that would expire in the night (London) moves
+   * to the next morning, so no safe default applies while Archie is asleep.
+   */
+  night_deadlines: z
+    .object({
+      time_zone: z.string().min(1),
+      start_hour: z.number().int().min(0).max(23),
+      end_hour: z.number().int().min(0).max(23),
+      extend_to_hour: z.number().int().min(0).max(23),
+    })
+    .refine((w) => w.extend_to_hour >= w.end_hour, {
+      message: "the morning deadline must be after the night ends",
+    })
+    .default({ time_zone: "Europe/London", start_hour: 22, end_hour: 7, extend_to_hour: 9 }),
 });
 export type DecisionsConfig = z.infer<typeof DecisionsConfig>;
+
+/**
+ * Core build Phase 3 (Archie's decisions T1-T3, 2026-12-13): the Telegram channel's rules. The policy
+ * classes are read by packages/guardrails/src/telegram-policy.ts; nothing else decides what a phone may
+ * approve.
+ */
+export const TELEGRAM_CLASSES = ["no", "spend", "send", "dashboard"] as const;
+export type TelegramClass = (typeof TELEGRAM_CLASSES)[number];
+export const TelegramConfig = z.object({
+  limits: z.object({
+    max_gbp: z.number().nonnegative().max(1000),
+    max_contacts: z.number().int().nonnegative().max(10_000),
+  }),
+  quiet_hours: z.object({
+    time_zone: z.string().min(1),
+    start_hour: z.number().int().min(0).max(23),
+    end_hour: z.number().int().min(0).max(23),
+  }),
+  digest_hour_london: z.number().int().min(0).max(23),
+  send: z.object({
+    per_tick: z.number().int().min(1).max(100),
+    min_interval_ms: z.number().int().min(0).max(60_000),
+    timeout_ms: z.number().int().min(1000).max(60_000),
+    retries: z.number().int().min(0).max(5),
+    // Telegram's own limit is 4,096 characters after entities parsing; we stay well below it.
+    max_chars: z.number().int().min(200).max(4000),
+    alert_lookback_minutes: z.number().int().min(1).max(10_080),
+  }),
+  code_ttl_days: z.number().int().min(1).max(30),
+  max_body_bytes: z.number().int().min(1024).max(1_048_576),
+  urgent_alert_kinds: z.array(z.string()),
+  urgent_decision_types: z.array(z.string()),
+  ask: z.object({
+    max_question_chars: z.number().int().min(10).max(4000),
+    max_tokens: z.number().int().min(50).max(4000),
+    per_tick: z.number().int().min(1).max(20),
+  }),
+  policy: z.record(z.string(), z.record(z.string(), z.enum(TELEGRAM_CLASSES))),
+});
+export type TelegramConfig = z.infer<typeof TelegramConfig>;
+export function loadTelegramConfig(raw: unknown = telegramJson): TelegramConfig {
+  return TelegramConfig.parse(raw);
+}
 /** v3 Phase 5: the key catalogue (names and dependants only; values never live in config). */
 export const KeyEntry = z.object({
   name: z.string().regex(/^[A-Z][A-Z0-9_]{2,63}$/),
@@ -1553,5 +1612,7 @@ export function defaultProvider(category: string, unit = ""): string {
   }
   return "internal";
 }
+
+export * from "./london.ts";
 export * from "./os.ts";
 export * from "./outbound.ts";

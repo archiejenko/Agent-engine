@@ -82,6 +82,11 @@ const CORE = [
   // core build Phase 1: the ticket layer (core-build-plan.md §4.1)
   "tickets",
   "ticket_events",
+  // core build Phase 3: Telegram approvals (core-phase3-telegram-plan.md §5)
+  "telegram_updates",
+  "telegram_codes",
+  "telegram_messages",
+  "telegram_asks",
   // ideas
   "hypotheses",
   "hypothesis_imports",

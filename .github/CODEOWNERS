@@ -81,6 +81,13 @@
 /packages/infra/src/spot-check.ts           @archiejenko
 /packages/storage/src/v4p5.ts               @archiejenko
 
+# Core build Phase 3: Telegram approvals (what a phone may decide, quiet hours, night deadlines, the
+# webhook's checks). The policy itself is in packages/guardrails/ above.
+/packages/config/src/telegram.json          @archiejenko
+/packages/config/src/decisions.json         @archiejenko
+/packages/infra/src/telegram/               @archiejenko
+/packages/ports/src/telegram.ts             @archiejenko
+
 # Eval harness and its holdout cases
 /evals/                                     @archiejenko
 

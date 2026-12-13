@@ -8,6 +8,7 @@ export * from "./payments.ts";
 export * from "./rest.ts";
 export * from "./smartlead.ts";
 export * from "./structured-output.ts";
+export * from "./telegram.ts";
 export * from "./treg.ts";
 export * from "./web.ts";
 export * from "./web-real.ts";
