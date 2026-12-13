@@ -37,6 +37,7 @@ export type {
   PlanRow,
   StoredCell,
 } from "./outbound.ts";
+export type * from "./outbound-analytics.ts";
 export type * from "./phase2.ts";
 export type * from "./phase3.ts";
 export type * from "./phase4.ts";
@@ -67,7 +68,6 @@ export type * from "./runtime.ts";
 export { SqlStorage } from "./sql-storage.ts";
 export type * from "./storage.ts";
 export type * from "./telegram.ts";
-export type * from "./outbound-analytics.ts";
 export type * from "./tickets.ts";
 export type * from "./v2.ts";
 export type * from "./v3.ts";

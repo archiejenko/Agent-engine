@@ -2,6 +2,7 @@ import {
   loadDecisionsConfig,
   loadMappingConfig,
   loadMapsCategories,
+  loadModelsConfig,
   loadOriginsConfig,
   loadTriggersConfig,
   loadUniverseConfig,
@@ -22,6 +23,7 @@ import {
   type GraphNodeJob,
   type LocalWorkflowEngine,
   loadTriggerScope,
+  meteredModel,
   openBackfillDecision,
   openPostmasterCards,
   openSpotChecks,
@@ -32,13 +34,17 @@ import {
   runModelBatches,
   syncDecisions,
   telegramTick,
+  transitionTicket,
   type WorkflowPort,
   weeklyAllocation,
 } from "@ae/infra";
 import {
   addSignalOrigins,
   cellDefinitions,
+  claimApprovedIcps,
   classifyReplies,
+  failResearchTicket,
+  finishIcpTicket,
   httpDownload,
   icpResearchNode,
   importRegistryCounts,
@@ -50,11 +56,13 @@ import {
   MARKET_MAP_PLAYBOOK,
   namedSwitch,
   openHeldCards,
+  openIcpIdeaTickets,
   openPhase8TierCard,
   phase8Preflight,
   planGenerate,
   providerSweep,
   pullQueue,
+  researchTicket,
   runMarketMap,
   runQueue,
 } from "@ae/nodes";
@@ -256,38 +264,49 @@ export async function handleJob(rt: JobRuntime, job: Job): Promise<unknown> {
       };
       const queued = await storage.offerResearch.queued(3);
       const oc = loadOriginsConfig();
+      const tk = { storage, now: () => now };
+      // Core build Phase 4: lists are built only for ICP ideas Archie approved (claimed below).
+      const approvedIcps = await claimApprovedIcps(tk, { includeSynthetic: rt.service.synthetic });
       // Phase 8 step 0: Gemini spends money, so research sits behind the kill switches like mapping and
       // enrichment do (global, then each node's own). Checked before the client is even built.
       const researchAllowed =
         queued.length > 0 &&
-        (await externalActionsAllowed(storage, rt.service.infra, ICP_RESEARCH_PLAYBOOK)) &&
+        (await externalActionsAllowed(storage, rt.service.infra, ICP_RESEARCH_PLAYBOOK));
+      const listsAllowed =
+        approvedIcps.length > 0 &&
         (await externalActionsAllowed(storage, rt.service.infra, LIST_BUILD_PLAYBOOK));
-      const research = researchAllowed
-        ? ((await rt.gemini?.(oc.icp_research.model)) ?? null)
-        : null;
-      const lists = researchAllowed ? ((await rt.gemini?.(oc.list_build.model)) ?? null) : null;
+      // Core build Phase 4: every Gemini call writes a cost event (agent, provider and ticket filled in),
+      // so research and list spend shows on Analytics and counts against the caps that read cost events.
+      const metered = async (model: string) => {
+        const g = (await rt.gemini?.(model)) ?? null;
+        return g ? meteredModel(g, { storage, models: loadModelsConfig(), now: () => now }) : null;
+      };
+      const research = researchAllowed ? await metered(oc.icp_research.model) : null;
+      const lists = listsAllowed ? await metered(oc.list_build.model) : null;
       if (queued.length && !researchAllowed)
         out.research = `${queued.length} waiting: kill switch on (no research spend)`;
-      else if (queued.length && (!research || !lists || !rt.web))
+      else if (queued.length && (!research || !rt.web))
         out.research = `${queued.length} waiting: no Gemini client yet (GEMINI_API_KEY, Phase 8)`;
-      else if (queued.length && research && lists && rt.web) {
+      else if (queued.length && research && rt.web) {
         const done: unknown[] = [];
         for (const q of queued) {
-          const base = {
-            storage,
-            ctx: rt.service.ctx,
-            now: () => now,
-            synthetic: q.synthetic,
-            lane: "paid_own_use" as const,
-            run_id: q.offer_research_id,
-            web: rt.web,
-          };
+          const ticket = await researchTicket(tk, q.offer_research_id);
           const r = await icpResearchNode(
             { url: q.url, offer_research_id: q.offer_research_id },
-            { ...base, gemini: research },
+            {
+              storage,
+              ctx: rt.service.ctx,
+              now: () => now,
+              synthetic: q.synthetic,
+              lane: "paid_own_use" as const,
+              run_id: q.offer_research_id,
+              web: rt.web,
+              gemini: research,
+              meter: { ticket_id: ticket?.ticket_id ?? null, playbook: ICP_RESEARCH_PLAYBOOK },
+            },
           );
           if (r.status !== "done") {
-            if (r.status === "failed")
+            if (r.status === "failed") {
               await storage.offerResearch.finish(q.offer_research_id, {
                 status: "failed",
                 fetched_at: null,
@@ -295,20 +314,74 @@ export async function handleJob(rt: JobRuntime, job: Job): Promise<unknown> {
                 proof: [],
                 pricing: [],
               });
+              await failResearchTicket(tk, q.offer_research_id, `${r.failure}: ${r.detail}`);
+            }
             done.push({ id: q.offer_research_id, status: r.status });
             continue;
           }
-          let listed = 0;
-          for (const icp of r.output.icps) {
-            const l = await listBuildNode(
-              { segment_id: icp.segment_id },
-              { ...base, gemini: lists },
-            );
-            if (l.status === "done") listed += l.output.resolved.length;
-          }
-          done.push({ id: q.offer_research_id, icps: r.output.icps.length, listed });
+          // Each proposed ICP becomes an idea ticket waiting for Archie. No list is built yet.
+          const segs = new Map((await storage.icps.list()).map((x) => [x.segment_id, x]));
+          const ideas = await openIcpIdeaTickets(tk, {
+            offer_research_id: q.offer_research_id,
+            synthetic: q.synthetic,
+            icps: r.output.icps.map((i) => ({
+              segment_id: i.segment_id,
+              name: i.name,
+              market: (segs.get(i.segment_id)?.market ?? "UK") as "UK" | "US",
+              tam: i.tam,
+            })),
+          });
+          done.push({ id: q.offer_research_id, icps: r.output.icps.length, ideas: ideas.length });
         }
         out.research = done;
+      }
+      // Lists for approved ICP ideas (claimed above, so a second tick never builds one twice).
+      if (approvedIcps.length) {
+        const built: unknown[] = [];
+        for (const a of approvedIcps) {
+          if (!listsAllowed || !lists || !rt.web) {
+            // Not built: give the ticket back to "blocked" with the reason, for Archie to see.
+            await transitionTicket(tk, a.ticket.ticket_id, "blocked", {
+              actor: "list_builder",
+              reason: listsAllowed
+                ? "no Gemini client yet (GEMINI_API_KEY, Phase 8)"
+                : "kill switch on (no list spend)",
+            });
+            built.push({ ticket_id: a.ticket.ticket_id, status: "blocked" });
+            continue;
+          }
+          const l = await listBuildNode(
+            { segment_id: a.segment_id },
+            {
+              storage,
+              ctx: rt.service.ctx,
+              now: () => now,
+              synthetic: a.ticket.synthetic,
+              lane: "paid_own_use" as const,
+              run_id: `list_${a.segment_id}`,
+              web: rt.web,
+              gemini: lists,
+              meter: { ticket_id: a.ticket.ticket_id, playbook: LIST_BUILD_PLAYBOOK },
+            },
+          );
+          await finishIcpTicket(
+            tk,
+            a.ticket.ticket_id,
+            l.status === "done"
+              ? { ok: true, listed: l.output.resolved.length }
+              : {
+                  ok: false,
+                  reason:
+                    l.status === "failed" ? `${l.failure}: ${l.detail}` : `waiting on ${l.on}`,
+                },
+          );
+          built.push({
+            ticket_id: a.ticket.ticket_id,
+            status: l.status,
+            listed: l.status === "done" ? l.output.resolved.length : 0,
+          });
+        }
+        out.lists = built;
       }
       await storage.runtimeStatus.beat("origins", out);
       return out;

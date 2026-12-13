@@ -512,6 +512,12 @@ export async function ticketForTask(
         `work for "${o.source_ref}" names no ticket and no routing rule covers it`,
       );
     t = await d.storage.tickets.bySubject(route.subject, route.type);
+    // Core build Phase 4: a campaign Archie approved on the plan card has its own "campaign" ticket;
+    // its work lands there (an older campaign with no such ticket keeps its routed one).
+    if (route.subject.startsWith("campaign:")) {
+      const c = await d.storage.tickets.bySubject(route.subject, "campaign");
+      if (c && (!t || c.created_at >= t.created_at)) t = c;
+    }
     if (t?.status === "cancelled")
       throw new TicketError("ticket_closed", `ticket ${t.ticket_id} (${t.title}) was cancelled`);
     if (!t || CLOSED_STATUSES.includes(t.status))

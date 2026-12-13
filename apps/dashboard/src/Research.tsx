@@ -152,8 +152,9 @@ export function ResearchPage() {
           onChange={(e) => setUrl(e.target.value)}
         />
         <p className="muted">
-          At most {view?.limits.max_calls_per_url ?? 5} model calls, then a list for each of up to{" "}
-          {view?.limits.max_icps ?? 10} ICPs: up to £{(view?.limits.max_cost_gbp ?? 0).toFixed(2)}.
+          At most {view?.limits.max_calls_per_url ?? 5} model calls. Each of up to{" "}
+          {view?.limits.max_icps ?? 10} ICPs comes back to you as an idea; only the ones you approve
+          get a list. Up to £{(view?.limits.max_cost_gbp ?? 0).toFixed(2)} in all.
         </p>
         <button type="submit" className="btn" disabled={!valid || busy}>
           {busy ? "Asking…" : "Research it"}

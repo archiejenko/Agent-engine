@@ -243,6 +243,12 @@ export const OriginsConfig = z.strictObject({
     max_tokens: z.number().int().positive(),
     expected_cost_gbp_per_call: z.number().positive(),
     page_max_chars: z.number().int().positive(),
+    /**
+     * Core build Phase 4: the offer whose ASSUMED cost to serve and cost per lead fill an ICP idea
+     * ticket's two costs. ICP research reads one offer page but doesn't say which catalogue offer it is,
+     * so this names it (offers.json). Archie can change it; the ticket labels both costs "assumed".
+     */
+    idea_offer_id: z.string().min(1),
   }),
   list_build: z.strictObject({
     model: z.string().min(1),

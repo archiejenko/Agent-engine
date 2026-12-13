@@ -9,6 +9,7 @@ import { ideasStorage } from "./ideas.ts";
 import { lettersStorage } from "./letters.ts";
 import { osStorage } from "./os.ts";
 import { outboundStorage } from "./outbound.ts";
+import { outboundAnalyticsStorage } from "./outbound-analytics.ts";
 import { phase2 } from "./phase2.ts";
 import { phase3 } from "./phase3.ts";
 import { phase4 } from "./phase4.ts";
@@ -27,7 +28,6 @@ import type {
   UniverseMember,
   UsableClaim,
 } from "./storage.ts";
-import { outboundAnalyticsStorage } from "./outbound-analytics.ts";
 import { telegramStorage } from "./telegram.ts";
 import { ticketStorage } from "./tickets.ts";
 import { v2Storage } from "./v2.ts";

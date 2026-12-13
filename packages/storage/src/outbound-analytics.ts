@@ -260,9 +260,10 @@ export function outboundAnalyticsStorage(db: SqlDriver) {
           )
         ).changes === 1,
       get: async (id: string): Promise<ManualRevenueRow | null> => {
-        const [r] = await db.all<ManualRevenueRow>("SELECT * FROM manual_revenue WHERE entry_id = ?", [
-          id,
-        ]);
+        const [r] = await db.all<ManualRevenueRow>(
+          "SELECT * FROM manual_revenue WHERE entry_id = ?",
+          [id],
+        );
         return r ? { ...r, amount_gbp: Number(r.amount_gbp) } : null;
       },
       /** Entries received on or after `since` (YYYY-MM-DD), newest first. */

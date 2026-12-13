@@ -9,7 +9,8 @@
     "max_icps": 10,
     "max_tokens": 8000,
     "expected_cost_gbp_per_call": 0.25,
-    "page_max_chars": 200000
+    "page_max_chars": 200000,
+    "idea_offer_id": "web_build"
   },
   "list_build": {
     "model": "gemini-3.8-flash",

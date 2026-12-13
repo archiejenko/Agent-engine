@@ -287,6 +287,8 @@ export function ticketStorage(db: SqlDriver) {
           type?: TicketType;
           status?: TicketStatus[];
           parent?: string;
+          /** Only tickets whose subject_ref starts with this (e.g. "icp:"). */
+          subjectPrefix?: string;
           includeSynthetic?: boolean;
           limit?: number;
         } = {},
@@ -304,6 +306,11 @@ export function ticketStorage(db: SqlDriver) {
         if (o.parent) {
           where.push("parent_ticket_id = ?");
           args.push(o.parent);
+        }
+        if (o.subjectPrefix) {
+          // substr, not LIKE: a prefix holding "_" or "%" still matches only itself.
+          where.push("substr(subject_ref, 1, ?) = ?");
+          args.push(o.subjectPrefix.length, o.subjectPrefix);
         }
         if (!o.includeSynthetic) where.push("synthetic = 0");
         return (

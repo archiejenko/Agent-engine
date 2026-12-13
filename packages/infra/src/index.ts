@@ -39,6 +39,7 @@ export * from "./offer-reply.ts";
 export * from "./opportunity-contract.ts";
 export * from "./opportunity-draft.ts";
 export * from "./outbound-plan.ts";
+export * from "./outbound-tickets.ts";
 export * from "./outreach.ts";
 export * from "./plans.ts";
 export * from "./playbook.ts";

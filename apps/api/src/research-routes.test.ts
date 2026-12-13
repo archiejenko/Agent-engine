@@ -84,7 +84,7 @@ async function setup(o: { gemini?: boolean } = {}) {
 }
 
 describe("offer research: request → approve → origins job", () => {
-  it("passes: Archie's 'research' queues it; the job researches, lists and allocates nothing", async () => {
+  it("passes: Archie's 'research' queues it; the job researches, lists only an approved ICP, allocates nothing", async () => {
     expect(scheduledJobs().map((j) => j.kind)).toContain("origins");
     const { storage, rt, app, ask, decide, gemini } = await setup({ gemini: true });
     const r = await ask({ kind: "icp_research", url: URL });
@@ -98,9 +98,16 @@ describe("offer research: request → approve → origins job", () => {
     expect((await decide(decision_id, "research")).status).toBe(200);
     expect(await storage.offerResearch.queued()).toHaveLength(1);
     const out = (await handleJob(rt, { kind: "origins" })) as {
-      research: { icps: number; listed: number }[];
+      research: { icps: number; ideas: number }[];
     };
-    expect(out.research).toEqual([expect.objectContaining({ icps: 1, listed: 1 })]);
+    expect(out.research).toEqual([expect.objectContaining({ icps: 1, ideas: 1 })]);
+    // Core build Phase 4: no list until Archie approves the ICP's idea ticket.
+    expect(gemini.calls.map((c) => c.prompt_id)).toEqual(["icp_research"]);
+    const [idea] = await storage.tickets.list({ type: "idea", subjectPrefix: "icp:" });
+    expect(idea?.status).toBe("awaiting_approval");
+    expect((await decide(idea?.decision_id as string, "approve")).status).toBe(200);
+    const listed = (await handleJob(rt, { kind: "origins" })) as { lists: { listed: number }[] };
+    expect(listed.lists).toEqual([expect.objectContaining({ status: "done", listed: 1 })]);
     expect(gemini.calls.map((c) => c.prompt_id)).toEqual(["icp_research", "list_build"]);
     const v = (await (await app.request("/api/outbound/research")).json()) as {
       research: { status: string; icps: { name: string; tam: { registry_source: string } }[] }[];

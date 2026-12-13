@@ -4,6 +4,7 @@ import {
   nightSafeDeadline,
   loadTelegramConfig as tcfg,
 } from "@ae/config";
+import type { PlanCampaign } from "@ae/contracts";
 import { rollingSince, telegramMayDecide } from "@ae/guardrails";
 import type { DecisionOption, DecisionRow, Storage } from "@ae/storage";
 import { defaultContext, resolveConflict, type VerificationContext } from "@ae/verification";
@@ -32,6 +33,7 @@ import {
   isOpportunityDraftTask,
 } from "./opportunity-draft.ts";
 import { applyHeldAnswer, applyPlanAnswer } from "./outbound-plan.ts";
+import { openCampaignTickets, openResearchTicket } from "./outbound-tickets.ts";
 import { settleUnknownSend } from "./outreach.ts";
 import { applyGraphPlanOption, parsePlanRef } from "./plans.ts";
 import { decidePrintBatch } from "./playbooks/sme_letter.ts";
@@ -967,27 +969,40 @@ async function apply(
       // sample raises an alert at once. A defaulted card is not a review (rule 19).
       await applySampleAnswer(storage, x, option, { defaulted: o.defaulted });
       return;
-    case "outbound_plan":
+    case "outbound_plan": {
       // source_ref "plan:<id>". The only path that creates campaign allocations (PLAN-outbound.md §7);
       // a default allocates nothing and isn't recorded as Archie's rejection (rule 19).
-      await applyPlanAnswer(storage, x, option, {
+      const r = await applyPlanAnswer(storage, x, option, {
         approvalId: o.approvalId,
         defaulted: o.defaulted,
         payload: o.payload,
         now: d.now?.() ?? new Date(),
       });
+      // Core build Phase 4: each campaign Archie kept becomes a campaign ticket, approved by this answer
+      // (onDecisionClosed runs next). Left-out campaigns and a default/reject open none.
+      if (r.approved.length) {
+        const plan = await storage.plans.get(x.source_ref.slice("plan:".length));
+        const kept = ((plan?.campaigns ?? []) as PlanCampaign[]).filter((c) =>
+          r.approved.includes(c.campaign_id),
+        );
+        await openCampaignTickets(d, x, kept);
+      }
       return;
+    }
     case "icp_research": {
       // source_ref "research:<url hash>"; context.url. Only Archie's "research" queues the paid Gemini
       // run (outbound Phase 4, decision D3); a default or "cancel" queues nothing (rule 19).
       if (o.defaulted || option !== "research" || !o.approvalId) return;
       const c = x.context as { url: string };
+      const offer_research_id = `res_${x.id}`.slice(0, 64);
       await storage.offerResearch.create({
-        offer_research_id: `res_${x.id}`.slice(0, 64),
+        offer_research_id,
         url: c.url,
         run_id: null,
         synthetic: x.synthetic,
       });
+      // Core build Phase 4: the run is a task ticket, approved by this same answer.
+      await openResearchTicket(d, x, { offer_research_id, url: c.url });
       return;
     }
     case "outbound_held":

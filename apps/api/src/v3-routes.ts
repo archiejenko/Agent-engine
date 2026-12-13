@@ -350,13 +350,13 @@ export function mountV3(
       req = {
         type: "icp_research",
         source_ref: `research:${hash}`,
-        summary: `Research ${url}: who would buy it (up to ${oc.icp_research.max_icps} ICPs, then a list for each)`,
+        summary: `Research ${url}: who would buy it (up to ${oc.icp_research.max_icps} ICPs; each comes back to you before its list is built)`,
         option: "research",
         options: [
           opt(
             "research",
             "Research it",
-            `Gemini reads the page; at most ${oc.icp_research.max_calls_per_url} calls, then up to ${oc.icp_research.max_icps} lists. Nothing is sent.`,
+            `Gemini reads the page (at most ${oc.icp_research.max_calls_per_url} calls). Each ICP it finds becomes an idea for you to approve; only an approved ICP gets its list (up to ${oc.icp_research.max_icps} lists). Nothing is sent.`,
           ),
           opt("cancel", "Cancel", "nothing is spent"),
         ],

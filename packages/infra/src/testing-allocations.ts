@@ -63,7 +63,8 @@ export async function allocateForTest(
       payback: "test",
     },
     capacity: { sends_per_day: 0, inboxes_needed: 0 },
-    stage_gate: { sends: 1000, spend_cap_gbp: 0, pass: "test", kill: "test" },
+    // The campaign ticket's cap (core Phase 4); £100 = the routed default before campaign tickets.
+    stage_gate: { sends: 1000, spend_cap_gbp: 100, pass: "test", kill: "test" },
     assumed: true,
     target: o.target ?? null,
     edited: null,

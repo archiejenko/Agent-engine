@@ -5,6 +5,7 @@ import {
   loadMappingConfig,
   loadModelsConfig,
   loadOffersConfig,
+  loadOriginsConfig,
   loadPlanConfig,
   loadSendRulesConfig,
   type MappingConfig,
@@ -155,6 +156,20 @@ export interface PlanInputs {
   signal?: { target: { opportunity_id: string; version: number }; business_ids: string[] } | null;
   /** Decision D10: whether a UK campaign may write letters (send-rules.json `letters`). */
   letters?: SendRulesConfig["letters"];
+  /**
+   * Core build Phase 4: the ICP origin. ICPs whose idea ticket Archie approved and whose list is built
+   * (ticket done), with the listed businesses still free to allocate. One campaign each, at most.
+   */
+  icps?: IcpCandidate[];
+  /** The offer ICP campaigns sell (origins.json `icp_research.idea_offer_id`). */
+  icpOfferId?: string;
+}
+
+export interface IcpCandidate {
+  segment_id: string;
+  market: Market;
+  business_ids: string[];
+  title_targets?: PlanCampaign["title_targets"];
 }
 
 /** Rank every mapped cell × ready offer (pure, deterministic). */
@@ -197,7 +212,16 @@ export async function buildCampaigns(arms: RankedArm[], i: PlanInputs): Promise<
   }
   const out: PlanCampaign[] = [];
   const signal = await signalCampaign(i, room - used);
-  if (signal) out.push(signal);
+  if (signal) {
+    out.push(signal);
+    used++;
+  }
+  for (const icp of i.icps ?? []) {
+    const c = await icpCampaign(i, icp, room - used);
+    if (!c) continue;
+    out.push(c);
+    used++;
+  }
   for (const [key, group] of groups) {
     const [market, offerId] = key.split("|") as [Market, string];
     const offer = group[0]?.offer as OfferDefinition;
@@ -281,6 +305,85 @@ export async function signalCampaign(
     },
     i,
   );
+}
+
+/**
+ * An ICP-origin campaign (core build Phase 4): the businesses an approved ICP's list found, selling the
+ * configured offer. One arm (no cells), within the arms cap and the stage-1 size; only when its expected
+ * margin is positive. Nothing is allocated until Archie approves the plan card.
+ */
+export async function icpCampaign(
+  i: PlanInputs,
+  icp: IcpCandidate,
+  armsLeft: number,
+): Promise<PlanCampaign | null> {
+  if (armsLeft <= 0) return null;
+  const offer = i.offers.offers.find((o) => o.offer_id === i.icpOfferId && o.fulfilment_ready);
+  if (!offer) return null;
+  const ids = icp.business_ids.filter((id) => !i.taken.has(id)).slice(0, i.plan.stage_test_sends);
+  if (!ids.length) return null;
+  const value = priceGbp(offer, icp.market, i.usdToGbp) - offer.cost_to_serve_gbp;
+  if (marginFor(ids.length, value, costPerLead(offer, i.plan), i.pPaid) <= i.plan.min_margin_gbp)
+    return null;
+  return campaignFigures(
+    {
+      campaign_id: `cmp_${icp.market.toLowerCase()}_${offer.offer_id}_icp_${(
+        await hashOf([icp.segment_id, ...ids])
+      ).slice(0, 8)}`,
+      market: icp.market,
+      offer,
+      cells: [],
+      business_ids: ids,
+      letter_only: 0,
+      origin: "icp",
+      ...(icp.title_targets ? { title_targets: icp.title_targets } : {}),
+    },
+    i,
+  );
+}
+
+/**
+ * ICP candidates: idea tickets for ICPs (subject "icp:<segment>") that are done (Archie approved them and
+ * the list was built), with their listed businesses that have their own web domain and aren't taken.
+ */
+export async function icpInputs(
+  storage: Storage,
+  taken: Set<string>,
+  includeSynthetic: boolean,
+): Promise<IcpCandidate[]> {
+  const out: IcpCandidate[] = [];
+  const segs = new Map((await storage.icps.list()).map((x) => [x.segment_id, x]));
+  const done = await storage.tickets.list({
+    type: "idea",
+    status: ["done"],
+    subjectPrefix: "icp:",
+    includeSynthetic,
+    limit: 50,
+  });
+  for (const t of done.sort((a, b) => a.ticket_id.localeCompare(b.ticket_id))) {
+    if (!t.approved_at) continue; // only an ICP Archie approved
+    const segmentId = (t.subject_ref as string).slice("icp:".length);
+    const seg = segs.get(segmentId);
+    if (!seg || (seg.synthetic && !includeSynthetic)) continue;
+    const ids: string[] = [];
+    for (const id of await storage.vault.origins.withSource(`icp:${segmentId}`, {
+      includeSynthetic,
+    })) {
+      if (taken.has(id)) continue;
+      if (!(await businessDomain(storage, id))) continue;
+      ids.push(id);
+    }
+    if (!ids.length) continue;
+    const draft = (seg.filters as { campaign?: { title_targets?: PlanCampaign["title_targets"] } })
+      .campaign;
+    out.push({
+      segment_id: segmentId,
+      market: (seg.market === "US" ? "US" : "UK") as Market,
+      business_ids: ids,
+      ...(draft?.title_targets ? { title_targets: draft.title_targets } : {}),
+    });
+  }
+  return out;
 }
 
 /** Every figure on a campaign card, from its businesses (also re-run after an edit). */
@@ -391,6 +494,8 @@ export async function planInputs(
   const taken = await storage.campaignAllocations.taken();
   return {
     signal: await signalInputs(storage, taken, o.includeSynthetic ?? false),
+    icps: await icpInputs(storage, taken, o.includeSynthetic ?? false),
+    icpOfferId: loadOriginsConfig().icp_research.idea_offer_id,
     cells,
     offers,
     mapping: loadMappingConfig(),
