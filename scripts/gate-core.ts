@@ -7,6 +7,7 @@ import { runCorePhase1Gate } from "../apps/api/src/gates/core-phase1.ts";
 import { runCorePhase2Gate } from "../apps/api/src/gates/core-phase2.ts";
 import { runCorePhase3Gate } from "../apps/api/src/gates/core-phase3.ts";
 import { runCorePhase4Gate } from "../apps/api/src/gates/core-phase4.ts";
+import { runCorePhase5Gate } from "../apps/api/src/gates/core-phase5.ts";
 import { ROOT } from "./lib.ts";
 
 // Core build gates: `pnpm gate:core --phase N` writes docs/gates/core-phaseN.md (core-build-plan.md).
@@ -22,6 +23,7 @@ const GATES: Record<
   "2": runCorePhase2Gate,
   "3": runCorePhase3Gate,
   "4": runCorePhase4Gate,
+  "5": runCorePhase5Gate,
 };
 const run = GATES[values.phase as string];
 if (!run) throw new Error(`no core build gate ${values.phase}`);
@@ -37,6 +39,11 @@ const md = gateMarkdown(`core-phase${values.phase}`, r.criteria, [
   ...(values.phase === "4"
     ? [
         "Each line is one test. Live (real Gemini, treg, NeverBounce, Smartlead) is outbound Gate A, on Archie's deployment.",
+      ]
+    : []),
+  ...(values.phase === "5"
+    ? [
+        "Each line is one test. Watcher thresholds are assumed (packages/config/src/watcher.json) and alert-free for the first 7 days (record only).",
       ]
     : []),
 ]);

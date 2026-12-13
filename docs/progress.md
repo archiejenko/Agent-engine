@@ -115,3 +115,15 @@ phase; commit + push per phase with CI green. Branch: `claude/nifty-curie-91l1nq
     manual revenue entry (core migration 0052, labelled manual, never read by learning).
   - Gate: `pnpm gate:core --phase 4` → `docs/gates/core-phase4.md` (56 lines, one per test). Fakes only,
     no spend. **Waiting for Archie's review.**
+- 2026-12-13: **Phase 4 approved; decisions 1–3 done** (offer-figure card after 30 days of real data;
+  Smartlead campaigns created paused and started only from the dashboard launch card, with status
+  matching and mismatch incidents; x402 public routes logged in the backlog).
+- 2026-12-13: **Core build Phase 5 (watcher + fixer):**
+  - Model-free checks every 15 minutes, raising incident tickets.
+  - The fixer uses a closed list of pause-only actions, with at most 2 attempts before it hands the
+    incident to Archie.
+  - The deny-list is enforced in code.
+  - Each new incident gets one capped model call to explain it.
+  - Core migration 0053 (provider campaigns).
+  - Gate: `pnpm gate:core --phase 5` → `docs/gates/core-phase5.md` (83 lines, one per test). Fakes only,
+    no spend. **Waiting for Archie's review.**

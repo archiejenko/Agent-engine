@@ -2604,3 +2604,81 @@ Plan: `brain/build-reports/os-country-aware-plan.md`. Gate: `docs/gates/os-m0b.m
   paused. It doesn't: it creates the inbox's one standing campaign on the first *live* send, reads its
   settings back (one step, tracking off), then starts it. Nothing reaches Smartlead before Gate A (dry
   run never builds the client). Not changed; Archie's call whether new campaigns should wait paused.
+
+## 2026-12-13 — Archie approved Phase 4, with three decisions
+
+1. **The website build stays the offer for research ideas.** Its cost to serve (£40) and the 1-in-300
+   conversion rate stay labelled assumed. New: once the first real send on the offer is 30 days old,
+   the daily `plan_outbound` job raises **one** idea card (one per offer version) proposing updated
+   figures. The figures are worked out in code from the ledger only (rule 12): real, non-dry-run,
+   non-synthetic, non-holdout sends; replies; paid non-test sales; and real spend.
+   - P(paid) is the Beta posterior (1 + paid) ÷ (300 + sends).
+   - Cost to serve is measured only once something has sold; until then it stays assumed.
+   - Cost to acquire is real spend ÷ paid; with no sale yet it is cost per lead ÷ the new P(paid), labelled
+     estimated.
+   - Approving the card is Archie's go-ahead to change `offers.json` and `allocator.json` as a new config
+     version. Nothing changes by itself.
+   (`packages/nodes/src/offer-figures.ts`)
+2. **Smartlead campaigns are created PAUSED and start only from Archie's dashboard launch.**
+   - Engine statuses: awaiting_launch → launch_approved → active, or paused (core migration 0053,
+     `provider_campaigns` plus an event log).
+   - A new campaign opens a `provider_campaign_launch` card. It shows the checks: not sending yet; the
+     sequence copy (plain text, stop on reply, opt-out line); the sending inbox; tracking off; and the
+     daily send limit (the lower of our warm-up limit and Smartlead's own limit). The Launch option is
+     offered only when every check passes.
+   - Telegram can never answer this card (`telegram.json`: dashboard only), and a defaulted card starts
+     nothing.
+   - Only `launchApprovedCampaigns` (in the provider sweep) sends START. Before it does, it checks the
+     approval is real, unused and from the dashboard, and runs the checks again. It then reads the
+     campaign back from Smartlead.
+   - Every sweep compares our status with Smartlead's.
+     - If Smartlead is sending when we didn't start it, we pause it there, record the mismatch and raise
+       an urgent incident.
+     - If Smartlead is paused when we think it's active, we stop using it, raise an incident and open a
+       fresh launch card.
+   - This replaces the old behaviour, where the first live send started the campaign itself.
+3. **x402 routes come back to the public address later**, as named exact routes with the same bypass
+   checks, when x402 services go live. Logged in `docs/backlog.md`; nothing changed now.
+
+## 2026-12-13 — Core build Phase 5: watcher and fixer (built, waiting for review)
+
+- **The checks never call a model.** They run every 15 minutes, gated inside the existing 5-minute cron
+  by the controls key `watcher:last_tick`. Checks:
+  - failed runs and stalled runs;
+  - the four send breakers: bounce rate, bounce per inbox, opt-out spike and complaint rate;
+  - a rising negative-reply trend;
+  - spend running faster than normal;
+  - tickets blocked for 24 hours;
+  - failing keys and dead letters;
+  - a mismatch between our campaign status and Smartlead's.
+- **Findings become incident tickets.** Each has a unique `finding:<key>` and its evidence as comments.
+  A repeat finding doesn't open a second ticket.
+- **One model call per NEW incident**, only to explain it in plain English. It is metered as the watcher
+  agent (`_watcher`) and skipped if it wouldn't fit under the watcher's £1 a day or the global cap. A
+  quiet tick costs £0.
+- **The fixer can only use a closed list** (`packages/guardrails/src/fixes.ts`). Every fix *stops*
+  something; nothing on the list starts, raises or spends:
+  - pause a campaign;
+  - pause an inbox;
+  - pause a domain's inboxes;
+  - pause the queue.
+
+  Each fix is a child `fix` ticket recording before and after. The fixer gets at most 2 attempts per
+  incident; a third attempt is refused, and every refusal or failure goes to Archie as an urgent alert.
+- **The deny-list is in code** (`packages/guardrails/src/agent-limits.ts`, `assertAgentMay`). The watcher
+  and fixer can never:
+  - start or resume sends or the queue;
+  - create or launch a campaign;
+  - raise a budget, cap or spend tier, or top up a pool;
+  - raise autonomy;
+  - decide or approve anything;
+  - change guardrails or kill switches.
+
+  Each place that does one of those checks the caller. The tool registry also refuses every external
+  tool for their playbooks. A test lists each denied action with the function that guards it.
+- **Assumed:** the watcher thresholds in `packages/config/src/watcher.json` (the plan's decision-F
+  defaults: stalled = 3× the median and at least 30 minutes; negative trend +10 points over 50 replies;
+  spend 2.5× the 7-day hourly norm and at least £2).
+  - The four new rules (stalled, trend, spend, blocked) record incidents without messaging Archie for 7
+    days from 2026-12-13.
+  - The breaker-based checks and integration errors alert at once.
