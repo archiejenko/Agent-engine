@@ -2395,10 +2395,72 @@ Plan: `brain/build-reports/os-country-aware-plan.md`. Gate: `docs/gates/os-m0b.m
   - every live paid call reserves first: its maximum, or else its listed price;
   - a paid tool refuses to run live when no budget is connected.
   Tests: `packages/infra/src/__tests__/global-cap.test.ts`. They fail without the fix and pass with it.
-- **Still open (fixed in core Phase 2's cost wrapper):** a model step holds £0.25 before it runs and
+- **Closed in core Phase 2 (2026-12-13):** each model call now holds its own worst case first; see the
+  Phase 2 entry below. Before that: a model step held £0.25 before it runs and
   records its real cost afterwards. A step that costs more than £0.25 can push the day past the cap by
   the difference before the next reservation is refused. Phase 2 makes the hold the step's worst case
   (its max tokens at the model's price), so the day can't overshoot.
 - **Unchanged (approved 2026-11-07):** print and postage stay outside the automatic caps
   (`caps.exclude_steps`), because each letter batch is approved by Archie. Letters are a frozen path.
 - **Who:** Archie asked; Claude implemented.
+
+## 2026-12-13 — Core build Phase 2: orchestration glue (Archie approved Phase 1 and the plan)
+
+- **Every task belongs to a ticket.** `createTask`, and every other path that writes a task (map cells,
+  lead tasks, letters, replies), goes through `ticketForTask` / `insertTaskWithTicket`. The database
+  refuses a task row with no ticket (trigger `tasks_need_ticket`, core 0049). Tasks from before 0049 keep
+  an empty ticket; nothing is backfilled.
+- **Which ticket, by config:** `packages/config/src/ticket-routing.json` maps a task's source to the
+  ticket Archie would recognise. The first matching rule wins:
+  - a campaign (`opportunity:` / `allocation:`), a holdout cohort, an idea card, the mapping plan;
+  - replies, monitoring and test work, one ticket a month each;
+  - one ticket per order or site claim.
+  Per-company tasks hang underneath. Work that matches no rule and names no ticket is refused. Container
+  tickets for work that already passed its own approval (a campaign allocation, the mapping plan, an
+  order) start at once. An idea's work waits for Archie's Pass on the idea, through the idea's own
+  decision.
+- **Ticket caps (lifetime, ASSUMED, decision F):** £100 a campaign, £50 mapping plan, £20 cohort,
+  £20 replies a month, £10 an idea (the idea card's own test budget once it exists), £5 each for orders,
+  claims, monitoring and testing. When a cap is used up:
+  - the paid call is refused before it runs;
+  - the ticket moves to blocked;
+  - one `ticket_budget` decision asks Archie to top up (by the cap again), leave it blocked, or cancel it.
+  The safe default leaves it blocked. A top-up needs Archie's recorded approval. A ticket cap stops only
+  that ticket's work; it doesn't pause the whole queue.
+- **Seven named agents** (`packages/config/src/agents.json`, decision E): researcher, market mapper,
+  list builder, enricher, campaign manager, watcher, fixer. An agent is a label over existing playbooks,
+  not a new runtime. Each playbook belongs to exactly one agent (a test checks every playbook folder).
+  Daily caps are ASSUMED (decision F): £5, £20, £5, £10, £10, £1, £1.
+  - **Changed from the plan:** I first gave each agent its own tool allowlist. It duplicated the
+    per-step tool lists the registry already checks and blocked real flows (e.g. outreach research with
+    `exa_search`), so I removed it. Agents carry identity, cost attribution and a daily cap only.
+- **The global day is still the ceiling.** Every reservation is all-or-nothing across the task, ticket,
+  playbook tier, agent day, global day and, for experiments, the explore share. An agent cap above the
+  global cap can't lift it (tested), and loading agents against the infra config refuses a cap above the
+  global cap.
+- **Model calls hold their worst case** (closes the open point in the 2026-12-12 entry). The flat £0.25
+  hold per step is gone. Each model call now:
+  - holds its worst case first: every input character as a third of a token, plus its full `max_tokens`
+    of output, at the role's model price;
+  - settles the real cost after the call;
+  - settles £0 if the call fails;
+  - never runs if the hold is refused.
+  This is a separate wrapper (`guardedModel`). The service's cost meter is applied once, so a hold built
+  into the meter never reached the runner; the v2 Phase 3 gate caught it. That gate's runner criterion
+  now counts one reservation per model call instead of one per step.
+- **Every cost row says which ticket, agent and provider.** The registry and the model meter set them.
+  Any other writer gets the agent from its playbook and the provider from its category (`tagCost`), and
+  storage takes the ticket from the row's task. The `ticket_spend` view sums real spend per ticket.
+  Synthetic spend counts towards caps, like the global day, so rehearsals hit the caps too.
+- **Graphs on tickets.** Before a graph runs, its compiled hash and node → agent map are written to its
+  ticket (compare-and-set). The same graph version with a different hash is refused. Graph runs record
+  their ticket, agent and last error. Errors are scrubbed of anything key-shaped, and so are the task
+  error and the alert text.
+- **Race found and fixed:** parallel tasks for a new campaign each tried to open its ticket. The loser
+  now gets the winner's ticket, and moves along from wherever the winner left it.
+- **Migration numbering:** core 0049 is this phase. Telegram (Phase 3) will be 0050 and revenue
+  (Phase 4) 0051.
+- **Legacy flows** (claims, monitoring, letters) keep their own approvals; they're only labelled with
+  a ticket until Phase 4.
+- **Who:** Archie approved the plan; Claude implemented. Gate: `pnpm gate:core --phase 2` →
+  `docs/gates/core-phase2.md`. No spend.

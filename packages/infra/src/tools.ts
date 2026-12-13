@@ -1,5 +1,5 @@
-import type { InfraConfig } from "@ae/config";
-import { loadModelsConfig, tagCost } from "@ae/config";
+import type { AgentsConfig, InfraConfig } from "@ae/config";
+import { agentForPlaybook, loadAgentsConfig, loadModelsConfig, tagCost } from "@ae/config";
 import { type Role, ToolRegistration } from "@ae/contracts";
 import { canonicalBusinessId, checkAllocation } from "@ae/guardrails";
 import type { CostMeter } from "@ae/ports";
@@ -104,6 +104,11 @@ export class ToolRegistry {
    * its maximum is reserved here before the call (integrations I1).
    */
   budget: BudgetPort | null = null;
+  /**
+   * Core build Phase 2: the named agents (agents.json). Each playbook belongs to one agent; every cost
+   * event is stamped with it so Archie sees cost per agent. Tool permissions stay per playbook step.
+   */
+  agents: AgentsConfig = loadAgentsConfig();
 
   constructor(
     private readonly storage: Storage,
@@ -357,7 +362,12 @@ export class ToolRegistry {
    */
   private costEvent(ctx: ToolContext, name: string, price: number, dryRun: boolean) {
     const m = { ...taskMeter(ctx.task, null), ...(ctx.meter ?? {}) };
+    const agents = this.agents;
     return {
+      // Core build Phase 2: which ticket, named agent and provider this cost was for.
+      ticket_id: ctx.task.ticket_id ?? null,
+      agent: agentForPlaybook(agents, ctx.task.playbook)?.id ?? null,
+      provider: this.tools.get(name)?.reg.provider ?? "internal",
       event_id: crypto.randomUUID(),
       at: new Date(this.now()).toISOString(),
       run_id: m.run_id ?? null,

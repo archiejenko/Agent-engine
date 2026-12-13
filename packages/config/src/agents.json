@@ -1,0 +1,71 @@
+{
+  "_note": "Core build Phase 2 (Archie's decision E, 2026-12-12): seven named agents, so cost is visible per agent. An agent is a label over existing playbooks, NOT a new runtime. Each playbook belongs to exactly one agent. Which tools a playbook may call stays where it was: each playbook step's tool list, checked by the tool registry (no second allowlist to drift). Each agent has a daily cap, checked with the global cap before every paid call; the global cap stays the ceiling. Daily caps are ASSUMED (decision F): Archie retunes them after two weeks of live data.",
+  "caps_are_assumed": true,
+  "agents": [
+    {
+      "id": "researcher",
+      "title": "Researcher",
+      "purpose": "Ideas and ICP research, website reading, the planner",
+      "playbooks": ["icp_research", "website_ingest", "_planner"],
+      "model": "claude-opus-5-5",
+      "daily_cap_gbp": 5
+    },
+    {
+      "id": "market_mapper",
+      "title": "Market mapper",
+      "purpose": "Market Map cells (Google Maps rows through treg)",
+      "playbooks": ["market_map"],
+      "model": null,
+      "daily_cap_gbp": 20
+    },
+    {
+      "id": "list_builder",
+      "title": "List builder",
+      "purpose": "Lead lists for an approved ICP (Gemini, grounded)",
+      "playbooks": ["list_build"],
+      "model": "gemini",
+      "daily_cap_gbp": 5
+    },
+    {
+      "id": "enricher",
+      "title": "Enricher",
+      "purpose": "Contacts and email checks for allocated businesses",
+      "playbooks": ["lead_enrich"],
+      "model": null,
+      "daily_cap_gbp": 10
+    },
+    {
+      "id": "campaign_manager",
+      "title": "Campaign manager",
+      "purpose": "Drafts, checks, sends and replies for approved campaigns (and the frozen customer paths)",
+      "playbooks": [
+        "sme_outreach",
+        "post_reply",
+        "sme_letter",
+        "lead_letter",
+        "claim_site",
+        "watch_alert",
+        "human_report",
+        "monitoring_subscription"
+      ],
+      "model": "claude-opus-5-5",
+      "daily_cap_gbp": 10
+    },
+    {
+      "id": "watcher",
+      "title": "Watcher",
+      "purpose": "Deterministic health checks that open incident tickets (core build Phase 5)",
+      "playbooks": [],
+      "model": null,
+      "daily_cap_gbp": 1
+    },
+    {
+      "id": "fixer",
+      "title": "Fixer",
+      "purpose": "Reversible fixes from a closed list (core build Phase 5); can't send, raise caps or approve",
+      "playbooks": [],
+      "model": null,
+      "daily_cap_gbp": 1
+    }
+  ]
+}

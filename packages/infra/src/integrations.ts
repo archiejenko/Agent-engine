@@ -322,6 +322,7 @@ export function registerIntegrationTools(registry: ToolRegistry, d: IntegrationD
           rate_limit_per_min: t.rate_limit_per_min,
           cost_gbp_per_call: t.cost_gbp_per_call,
           keys: [sv.auth.key],
+          provider: sv.server,
           spends: t.spends,
           ...(t.max_cost_gbp !== undefined ? { max_cost_gbp: t.max_cost_gbp } : {}),
           ...(t.requires_allocation ? { requires_allocation: t.requires_allocation } : {}),

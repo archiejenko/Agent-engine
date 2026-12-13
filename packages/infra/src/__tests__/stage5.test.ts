@@ -1,6 +1,7 @@
 import { openSqliteStorage } from "@ae/storage/sqlite";
 import { describe, expect, it } from "vitest";
 import { repeatedPhrases, stage5Review } from "../stage5.ts";
+import { insertTaskWithTicket } from "../tickets.ts";
 
 async function draftTask(
   storage: Awaited<ReturnType<typeof openSqliteStorage>>,
@@ -13,7 +14,7 @@ async function draftTask(
   },
 ) {
   const task_id = crypto.randomUUID();
-  await storage.tasks.insertIdempotent({
+  await insertTaskWithTicket(storage, {
     task_id,
     idempotency_key: task_id,
     playbook: "sme_outreach",

@@ -21,6 +21,7 @@ import {
   clearSchemaCache,
   controlledDomains,
   decide,
+  insertTaskWithTicket,
   KeyRing,
   LocalBudgetPort,
   MapKv,
@@ -605,7 +606,24 @@ describe("outbound end to end on fakes: URL → map → plan → approve → enr
     tools.keys = new KeyRing(store, storage);
     const email = new FakeEmailSender();
     registerOutreachTools(tools, { storage, cfg, email, sendRules: RULES });
-    const task = await leadTask(storage, a);
+    // As in production (graph-bindings send@1): the send runs under the campaign's outreach task, whose
+    // agent (campaign_manager) may send. The enrichment task's agent may not (core build Phase 2).
+    const task = await insertTaskWithTicket(storage, {
+      task_id: crypto.randomUUID(),
+      idempotency_key: `e2e-send:${opp}:${id}`,
+      playbook: "sme_outreach",
+      playbook_version: 1,
+      revenue_path: "sme_outreach",
+      source_ref: `opportunity:${opp}:touch:e2e:entity:${id}`,
+      lane: "open",
+      autonomy: "L0",
+      status: "running",
+      budget_gbp: 0.4,
+      revenue_gbp: 0,
+      cost_gbp: 0,
+      priority: "outreach",
+      synthetic: false,
+    });
     const s = await sendNode(
       {
         touch: p.input.touch,

@@ -78,3 +78,12 @@ phase; commit + push per phase with CI green. Branch: `claude/nifty-curie-91l1nq
   - Approval goes through the existing decisions queue (ticket link, channel, comment).
   - Idea cards are mirrored as tickets, and the Ideas feed reads them. There are read-only ticket API routes.
   - Gate: `pnpm gate:core --phase 1` → `docs/gates/core-phase1.md`. No spend. **Waiting for Archie's review.**
+- 2026-12-13: **Core build Phase 2 (orchestration glue):**
+  - Every task hangs off a ticket (routing config, database trigger, core 0049).
+  - Ticket caps block the ticket and ask Archie through one `ticket_budget` decision.
+  - Seven named agents, each with a daily cap. The global cap stays the ceiling.
+  - Every model call holds its worst case first.
+  - Every cost row names its ticket, agent and provider.
+  - Graphs are pinned to their ticket; run errors are scrubbed.
+  - Gate: `pnpm gate:core --phase 2` → `docs/gates/core-phase2.md`. No spend. **Waiting for Archie's review.**
+

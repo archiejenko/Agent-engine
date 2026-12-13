@@ -5,7 +5,7 @@ import {
   type SendRulesConfig,
 } from "@ae/config";
 import type { CampaignAllocation, Claim, OffersConfig } from "@ae/contracts";
-import { allocateForTest, setKillSwitch, ToolRegistry } from "@ae/infra";
+import { allocateForTest, insertTaskWithTicket, setKillSwitch, ToolRegistry } from "@ae/infra";
 import { FakeModel } from "@ae/ports";
 import type { Storage } from "@ae/storage";
 import { openSqliteStorage } from "@ae/storage/sqlite";
@@ -258,13 +258,13 @@ describe("send: every send carries origin, contact, offer and LIA", () => {
     // D11: LIA + live notice page, so the touch is built; send@1 must still refuse without the LIA.
     const p = await prepareOutboundTouch(storage, a, { now: NOW, cfg: LIA, notice_status: 200 });
     if (!p.ok) throw new Error(p.reason);
-    const task = await storage.tasks.insertIdempotent({
+    const task = await insertTaskWithTicket(storage, {
       task_id: crypto.randomUUID(),
       idempotency_key: "p6-send",
       playbook: "sme_outreach",
       playbook_version: 1,
       revenue_path: "sme_outreach",
-      source_ref: "test",
+      source_ref: "test:send-reply",
       lane: "open",
       autonomy: "L0",
       status: "running",

@@ -4,15 +4,25 @@ import { parseArgs } from "node:util";
 import { gateMarkdown } from "@ae/agent-runner";
 import { openSqliteStorage } from "@ae/storage/sqlite";
 import { runCorePhase1Gate } from "../apps/api/src/gates/core-phase1.ts";
+import { runCorePhase2Gate } from "../apps/api/src/gates/core-phase2.ts";
 import { ROOT } from "./lib.ts";
 
 // Core build gates: `pnpm gate:core --phase N` writes docs/gates/core-phaseN.md (core-build-plan.md).
 const { values } = parseArgs({ options: { phase: { type: "string", default: "1" } } });
-const GATES: Record<string, typeof runCorePhase1Gate> = { "1": runCorePhase1Gate };
+const GATES: Record<
+  string,
+  (
+    s: Awaited<ReturnType<typeof openSqliteStorage>>,
+    root: string,
+  ) => ReturnType<typeof runCorePhase1Gate>
+> = {
+  "1": (s) => runCorePhase1Gate(s),
+  "2": runCorePhase2Gate,
+};
 const run = GATES[values.phase as string];
 if (!run) throw new Error(`no core build gate ${values.phase}`);
 const storage = await openSqliteStorage(":memory:");
-const r = await run(storage);
+const r = await run(storage, ROOT);
 const md = gateMarkdown(`core-phase${values.phase}`, r.criteria, [
   "Synthetic data on a scratch database, fakes only, dry-run. Nothing external happened.",
 ]);

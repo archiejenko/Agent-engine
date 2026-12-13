@@ -15,6 +15,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { type DecisionDeps, decide } from "../decisions.ts";
 import { type LadderEvidence, ladderEvidence, ladderStep, NO_EVIDENCE } from "../ladder.ts";
 import { autonomyLadderTick, LADDER_CARD_TYPE } from "../ladder-job.ts";
+import { insertTaskWithTicket } from "../tickets.ts";
 
 /**
  * v4 Phase 5 (4): the autonomy ladder per node, per opportunity (PLAN.md §5.5). Gate: demotion fires on
@@ -360,7 +361,7 @@ async function draft(
     synthetic,
   });
   const task_id = crypto.randomUUID();
-  await storage.tasks.insertIdempotent({
+  await insertTaskWithTicket(storage, {
     task_id,
     idempotency_key: task_id,
     playbook: "sme_outreach",

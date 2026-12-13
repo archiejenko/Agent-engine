@@ -2,18 +2,19 @@ import { loadInfraConfig } from "@ae/config";
 import { openSqliteStorage } from "@ae/storage/sqlite";
 import { describe, expect, it } from "vitest";
 import { unitEconomics } from "../economics.ts";
+import { insertTaskWithTicket } from "../tickets.ts";
 
 describe("unitEconomics window (cockpit U2: compare periods must not overlap)", () => {
   it("`until` closes the window, so a later task isn't counted in an earlier period", async () => {
     const s = await openSqliteStorage(":memory:");
     const task_id = crypto.randomUUID();
-    await s.tasks.insertIdempotent({
+    await insertTaskWithTicket(s, {
       task_id,
       idempotency_key: task_id,
       playbook: "sme_outreach",
       playbook_version: 2,
       revenue_path: "sme_outreach",
-      source_ref: "lead:sme:entity:ABCD1234",
+      source_ref: "opportunity:sme:entity:ABCD1234",
       lane: "open",
       autonomy: "L0",
       status: "done",

@@ -111,7 +111,7 @@ const newTask = (key = "opp:1") =>
     idempotency_key: key,
     playbook: "sme_outreach",
     revenue_path: "sme_outreach",
-    source_ref: `entity:${ENTITY}`,
+    source_ref: `test:entity:${ENTITY}`,
     lane: "open",
   });
 
@@ -137,7 +137,7 @@ describe("task intake and routing", () => {
         idempotency_key: "x",
         playbook: "nope",
         revenue_path: "internal",
-        source_ref: "x",
+        source_ref: "test:x",
         lane: "open",
       }),
     ).rejects.toThrow(/unknown playbook/);
@@ -146,7 +146,7 @@ describe("task intake and routing", () => {
         idempotency_key: "y",
         playbook: "sme_outreach",
         revenue_path: "x402_check",
-        source_ref: "x",
+        source_ref: "test:x",
         lane: "open",
       }),
     ).rejects.toThrow(/serves sme_outreach/);
@@ -534,7 +534,7 @@ done_when: done
       idempotency_key: "p",
       playbook: "probe",
       revenue_path: "internal",
-      source_ref: "x",
+      source_ref: "test:x",
       lane: "open",
     });
     const t = await makeRunner(new FakeModel({}), new Map([["probe", probe]])).run(task.task_id);

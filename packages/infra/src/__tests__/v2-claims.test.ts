@@ -118,7 +118,7 @@ describe("claim this site", () => {
         idempotency_key: "t",
         playbook: "sme_outreach",
         revenue_path: "sme_outreach",
-        source_ref: "x:entity:01234567",
+        source_ref: "test:x:entity:01234567",
         lane: "open",
       },
     );

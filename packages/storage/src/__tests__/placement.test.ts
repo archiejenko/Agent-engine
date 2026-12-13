@@ -119,7 +119,11 @@ describe("placement (data layer plan, step 2)", () => {
         "pool_events",
         "revenue_events",
         "ticket_events",
-      ].flatMap((t) => [`${t}_no_delete`, `${t}_no_update`]),
+      ]
+        .flatMap((t) => [`${t}_no_delete`, `${t}_no_update`])
+        // Core build Phase 2 (0049): a new task must name its ticket (not an append-only trigger).
+        .concat("tasks_need_ticket")
+        .sort(),
     );
     // Word for word the triggers the single database had (their behaviour is tested in the storage
     // suite on SQLite and D1, now running on the split stores).
@@ -141,7 +145,9 @@ describe("placement (data layer plan, step 2)", () => {
             !t.name.startsWith("opportunity_sales_") &&
             !t.name.startsWith("allocation_events_") &&
             // Added by the core build Phase 1 (0048): the ticket event log.
-            !t.name.startsWith("ticket_events_"),
+            !t.name.startsWith("ticket_events_") &&
+            // Added by the core build Phase 2 (0049): every new task names a ticket.
+            t.name !== "tasks_need_ticket",
         )
         .sort((a, b) => a.name.localeCompare(b.name)),
     ).toEqual(await sqlOf(single));
@@ -212,6 +218,8 @@ describe("data layer migrations run up, down and up again", () => {
     ["core", "0047_outbound_run_cancelled.sql"],
     // core build Phase 1
     ["core", "0048_tickets.sql"],
+    // core build Phase 2
+    ["core", "0049_ticket_work.sql"],
     ["facts", "0009_outbound_us_contacts.sql"],
     // go-live (Archie, 2026-12-12): the treg Maps source row, not connected (data only, no schema change)
     ["facts", "0010_treg_source_row.sql"],
@@ -272,9 +280,13 @@ describe("the index audit (step 6) keeps every row", () => {
       "card:c:entity:7",
       "batch:b",
     ];
+    // Core build Phase 2: every new task names a ticket.
+    await core.run(
+      "INSERT INTO tickets (ticket_id, type, title, summary, created_by, created_at, updated_at) VALUES ('tk', 'task', 't', 's', 'system', '2026-11-26', '2026-11-26')",
+    );
     for (const [i, ref] of refs.entries())
       await core.run(
-        "INSERT INTO tasks (task_id, idempotency_key, playbook, playbook_version, revenue_path, source_ref, lane, autonomy, status, budget_gbp, priority, created_at, updated_at) VALUES (?, ?, 'p', 1, 'r', ?, 'open', 'L0', 'queued', 1, 'normal', '2026-11-26', '2026-11-26')",
+        "INSERT INTO tasks (task_id, idempotency_key, playbook, playbook_version, revenue_path, source_ref, lane, autonomy, status, budget_gbp, priority, created_at, updated_at, ticket_id) VALUES (?, ?, 'p', 1, 'r', ?, 'open', 'L0', 'queued', 1, 'normal', '2026-11-26', '2026-11-26', 'tk')",
         [`t${i}`, `k${i}`, ref],
       );
     for (const id of ["01234567", "7"])

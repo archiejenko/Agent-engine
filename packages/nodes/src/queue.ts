@@ -1,6 +1,7 @@
 import { loadOffersConfig, loadSendRulesConfig, type SendRulesConfig } from "@ae/config";
 import type { CampaignAllocation, OffersConfig, Origin, PlanCampaign } from "@ae/contracts";
 import { checkAllocation } from "@ae/guardrails";
+import { insertTaskWithTicket } from "@ae/infra";
 import type { Storage, StoredTask } from "@ae/storage";
 import { contactsFindNode, precheckContact, verifyEmailNode } from "./contacts.ts";
 import { nextBestOfferNode } from "./next-best-offer.ts";
@@ -334,7 +335,7 @@ export const LEAD_ENRICH_PLAYBOOK = "lead_enrich";
 
 /** The per-business enrichment task (one per campaign × business, the same one on every resume). */
 export async function leadTask(storage: Storage, a: CampaignAllocation): Promise<StoredTask> {
-  return storage.tasks.insertIdempotent({
+  return insertTaskWithTicket(storage, {
     task_id: crypto.randomUUID(),
     idempotency_key: `lead_enrich:${a.opportunity_id}:${a.business_id}`,
     playbook: LEAD_ENRICH_PLAYBOOK,

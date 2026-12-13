@@ -14,6 +14,7 @@ import {
   UniverseConfig,
 } from "@ae/contracts";
 import { z } from "zod";
+import agentsJson from "./agents.json" with { type: "json" };
 import allocatorJson from "./allocator.json" with { type: "json" };
 import chJson from "./companies_house.json" with { type: "json" };
 import confidenceJson from "./confidence.json" with { type: "json" };
@@ -42,6 +43,7 @@ import salesLinkJson from "./sales-link.json" with { type: "json" };
 import sicSectorsJson from "./sic-sectors.json" with { type: "json" };
 import smartleadJson from "./smartlead.json" with { type: "json" };
 import sourcesJson from "./sources.json" with { type: "json" };
+import ticketRoutingJson from "./ticket-routing.json" with { type: "json" };
 import triggersJson from "./triggers.json" with { type: "json" };
 import universeJson from "./universe.lead_gen.json" with { type: "json" };
 import verificationJson from "./verification.json" with { type: "json" };
@@ -278,7 +280,6 @@ export const InfraConfig = z.object({
     /** Share of the weekly budget exploratory work may use (0–0.5). */
     explore_share: z.number().min(0).max(0.5),
     /** Held back before each model step, then settled at the real cost (labelled assumption). */
-    step_reservation_gbp: z.number().positive(),
   }),
   /** v3 D2: value of Archie's time (OWNER_HOURLY_GBP). Labelled an assumption until Archie sets it. */
   owner: z.object({ hourly_gbp: z.number().positive(), hourly_is_assumption: z.boolean() }),
@@ -460,6 +461,8 @@ export const rawConfig = {
   verification: verificationJson,
   triggers: triggersJson,
   decisions: decisionsJson,
+  agents: agentsJson,
+  ticket_routing: ticketRoutingJson,
   keys: keysJson,
   idea_categories: ideaCategoriesJson,
   idea_functions: ideaFunctionsJson,
@@ -681,6 +684,129 @@ export function loadGraphPolicy(raw: unknown = graphPolicyJson): GraphPolicy {
 
 export function loadDecisionsConfig(raw: unknown = decisionsJson): DecisionsConfig {
   return DecisionsConfig.parse(raw);
+}
+
+/**
+ * Core build Phase 2 (Archie's decision E): the seven named agents. A label over existing playbooks:
+ * each playbook belongs to exactly one agent, each agent has a tool allowlist and a daily cap (assumed).
+ */
+export const AGENT_IDS = [
+  "researcher",
+  "market_mapper",
+  "list_builder",
+  "enricher",
+  "campaign_manager",
+  "watcher",
+  "fixer",
+] as const;
+export const AgentId = z.enum(AGENT_IDS);
+export type AgentId = z.infer<typeof AgentId>;
+export const AgentsConfig = z
+  .object({
+    caps_are_assumed: z.boolean(),
+    agents: z
+      .array(
+        z
+          .object({
+            id: AgentId,
+            title: z.string().min(1),
+            purpose: z.string().min(1),
+            playbooks: z.array(z.string().min(1)),
+            model: z.string().min(1).nullable(),
+            daily_cap_gbp: z.number().nonnegative(),
+          })
+          .strict(),
+      )
+      .length(AGENT_IDS.length),
+  })
+  .superRefine((c, ctx) => {
+    const ids = new Set(c.agents.map((a) => a.id));
+    if (ids.size !== AGENT_IDS.length)
+      ctx.addIssue({ code: "custom", message: "each of the seven agents appears exactly once" });
+    const owner = new Map<string, string>();
+    for (const a of c.agents)
+      for (const p of a.playbooks) {
+        if (owner.has(p))
+          ctx.addIssue({
+            code: "custom",
+            message: `playbook ${p} belongs to both ${owner.get(p)} and ${a.id}`,
+          });
+        owner.set(p, a.id);
+      }
+  });
+export type AgentsConfig = z.infer<typeof AgentsConfig>;
+export type AgentDef = AgentsConfig["agents"][number];
+
+/** Loads the agents. With `infra`, refuses any agent whose daily cap is above the global daily cap. */
+export function loadAgentsConfig(raw: unknown = agentsJson, infra?: InfraConfig): AgentsConfig {
+  const c = AgentsConfig.parse(raw);
+  if (infra)
+    for (const a of c.agents)
+      if (a.daily_cap_gbp > infra.caps.global_per_day_gbp + 1e-9)
+        throw new Error(
+          `agent ${a.id}: daily cap £${a.daily_cap_gbp} is above the global daily cap £${infra.caps.global_per_day_gbp}`,
+        );
+  return c;
+}
+
+/** The agent that owns a playbook's work, or null when no agent does (a config test keeps that empty). */
+export function agentForPlaybook(c: AgentsConfig, playbook: string): AgentDef | null {
+  return c.agents.find((a) => a.playbooks.includes(playbook)) ?? null;
+}
+
+/** Core build Phase 2: which ticket a task belongs to when its caller doesn't name one. */
+export const TicketRoutingConfig = z.object({
+  caps_are_assumed: z.boolean(),
+  rules: z
+    .array(
+      z
+        .object({
+          pattern: z.string().refine((p) => {
+            try {
+              new RegExp(p);
+              return true;
+            } catch {
+              return false;
+            }
+          }, "not a valid pattern"),
+          subject: z.string().min(1),
+          type: z.enum(["task", "idea", "campaign"]).default("task"),
+          title: z.string().min(1).max(200),
+          budget_cap_gbp: z.number().nonnegative(),
+        })
+        .strict(),
+    )
+    .min(1),
+});
+export type TicketRoutingConfig = z.infer<typeof TicketRoutingConfig>;
+export function loadTicketRoutingConfig(raw: unknown = ticketRoutingJson): TicketRoutingConfig {
+  return TicketRoutingConfig.parse(raw);
+}
+
+/** The ticket a source_ref routes to (first matching rule), or null: such a task is refused. */
+export function routeTicket(
+  c: TicketRoutingConfig,
+  sourceRef: string,
+  at: Date,
+): {
+  subject: string;
+  type: "task" | "idea" | "campaign";
+  title: string;
+  budget_cap_gbp: number;
+} | null {
+  const month = at.toISOString().slice(0, 7);
+  for (const r of c.rules) {
+    const m = new RegExp(r.pattern).exec(sourceRef);
+    if (!m) continue;
+    const fill = (t: string) => t.replaceAll("$1", m[1] ?? "").replaceAll("{month}", month);
+    return {
+      subject: fill(r.subject),
+      type: r.type,
+      title: fill(r.title),
+      budget_cap_gbp: r.budget_cap_gbp,
+    };
+  }
+  return null;
 }
 
 /** v3 Phase 6: scouting fields, idea-card cost model, test defaults (placeholders until Archie sets them). */
@@ -1389,7 +1515,43 @@ export function classifyCost(
 export function tagCost<
   T extends { mode?: string | null; playbook?: string | null; node_id?: string | null },
 >(e: T & { cost_kind?: CostKind | null }, cfg?: AllocatorConfig): T & { cost_kind: CostKind } {
-  return { ...e, cost_kind: e.cost_kind ?? classifyCost(e, cfg) };
+  const out = { ...e, cost_kind: e.cost_kind ?? classifyCost(e, cfg) };
+  // Core build Phase 2: a cost event says which named agent and which provider it was for. Writers
+  // that know set them; the rest are filled here (the ticket is filled by storage from the task).
+  if ("category" in e) {
+    const c = e as unknown as { category: string; unit?: string; agent?: string | null };
+    const x = out as unknown as { agent: string | null; provider: string | null };
+    x.agent =
+      c.agent ?? (e.playbook ? (agentForPlaybook(cachedAgents(), e.playbook)?.id ?? null) : null);
+    x.provider =
+      (e as { provider?: string | null }).provider ?? defaultProvider(c.category, c.unit);
+  }
+  return out;
+}
+
+let agentsCache: AgentsConfig | null = null;
+const cachedAgents = () => {
+  agentsCache ??= loadAgentsConfig();
+  return agentsCache;
+};
+
+/** Who was paid, when the writer didn't say: by the event's category and unit. */
+export function defaultProvider(category: string, unit = ""): string {
+  if (category === "infra") return "cloudflare";
+  if (category === "model")
+    return /claude/.test(unit)
+      ? "anthropic"
+      : /gemini/.test(unit)
+        ? "google"
+        : /fake/.test(unit)
+          ? "fake"
+          : "other";
+  if (category === "third_party") {
+    if (unit.startsWith("source_call:")) return unit.slice("source_call:".length) || "other";
+    if (unit.startsWith("letter:")) return "print_post";
+    return "other";
+  }
+  return "internal";
 }
 export * from "./os.ts";
 export * from "./outbound.ts";

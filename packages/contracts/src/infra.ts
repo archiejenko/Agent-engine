@@ -119,6 +119,8 @@ export const ToolRegistration = z
      * payment). The registry reserves this on the budget before the call and settles the real cost after.
      */
     max_cost_gbp: z.number().positive().optional(),
+    /** Core build Phase 2: who is paid for this call (exa, treg, neverbounce…); "internal" when unset. */
+    provider: z.string().min(1).max(40).optional(),
     /**
      * Outbound hard gate (PLAN-outbound.md §7): the action this tool performs on one business. The
      * registry refuses the call, dry run or not, unless that business holds a campaign allocation Archie

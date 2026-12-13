@@ -1,5 +1,7 @@
 import {
+  agentForPlaybook,
   type InfraConfig,
+  loadAgentsConfig,
   loadInfraConfig,
   loadIntegrationsConfig,
   loadMappingConfig,
@@ -14,6 +16,7 @@ import { type BusinessOrigin, cellIdFor, type NodeResult, type OffersConfig } fr
 import {
   externalActionsAllowed,
   firstLoadInProgress,
+  insertTaskWithTicket,
   phaseEnded,
   type ToolRegistry,
 } from "@ae/infra";
@@ -337,6 +340,8 @@ async function settle(
       dry_run: false,
       playbook: env.task.playbook,
       step_id: "map_cell",
+      agent: agentForPlaybook(loadAgentsConfig(), env.task.playbook)?.id ?? null,
+      provider: "treg",
     });
   await s.cellRuns.update(runId, cell.cell_id, {
     status: error ? "failed" : "done",
@@ -544,7 +549,7 @@ export async function mapCellTask(
   synthetic: boolean,
 ): Promise<StoredTask> {
   const window = Math.floor(now.getTime() / (cfg.remap_days * 86_400_000));
-  return storage.tasks.insertIdempotent({
+  return insertTaskWithTicket(storage, {
     task_id: crypto.randomUUID(),
     idempotency_key: `map_cell:${cellId}:${window}`,
     playbook: MARKET_MAP_PLAYBOOK,

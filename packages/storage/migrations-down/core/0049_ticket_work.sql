@@ -1,0 +1,13 @@
+DROP VIEW IF EXISTS ticket_spend;
+DROP INDEX IF EXISTS cost_events_agent;
+DROP INDEX IF EXISTS cost_events_ticket;
+ALTER TABLE cost_events DROP COLUMN provider;
+ALTER TABLE cost_events DROP COLUMN agent;
+ALTER TABLE cost_events DROP COLUMN ticket_id;
+DROP INDEX IF EXISTS graph_runs_ticket;
+ALTER TABLE graph_runs DROP COLUMN error;
+ALTER TABLE graph_runs DROP COLUMN agent;
+ALTER TABLE graph_runs DROP COLUMN ticket_id;
+DROP TRIGGER IF EXISTS tasks_need_ticket;
+DROP INDEX IF EXISTS tasks_ticket;
+ALTER TABLE tasks DROP COLUMN ticket_id;

@@ -203,60 +203,71 @@ export function ticketStorage(db: SqlDriver) {
           approval_id?: string | null;
         },
       ): Promise<{ ticket: TicketRow; created: boolean }> => {
-        if (t.subject_ref) {
+        const openForSubject = async () => {
+          if (!t.subject_ref) return null;
           const [found] = await db.all(
             `SELECT * FROM tickets WHERE subject_ref = ? AND type = ?
                AND status NOT IN ('done', 'failed', 'cancelled')`,
             [t.subject_ref, t.type],
           );
-          if (found) return { ticket: toTicket(found), created: false };
-        }
+          return found ? toTicket(found) : null;
+        };
+        const open = await openForSubject();
+        if (open) return { ticket: open, created: false };
         const status = t.initial_status ?? "proposed";
-        await db.batch([
-          {
-            sql: `INSERT INTO tickets (ticket_id, type, title, summary, status, priority, parent_ticket_id,
+        try {
+          await db.batch([
+            {
+              sql: `INSERT INTO tickets (ticket_id, type, title, summary, status, priority, parent_ticket_id,
                     created_by, assigned_agent, subject_ref, budget_cap_gbp, requires_approval, approval_id,
                     approved_at, cost_to_serve_gbp, cost_to_serve_basis, cost_to_acquire_gbp,
                     cost_to_acquire_basis, market, finding_key, synthetic, created_at, updated_at, closed_at)
                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-            params: [
-              t.ticket_id,
-              t.type,
-              t.title,
-              t.summary,
-              status,
-              t.priority,
-              t.parent_ticket_id,
-              t.created_by,
-              t.assigned_agent,
-              t.subject_ref,
-              t.budget_cap_gbp,
-              t.requires_approval ? 1 : 0,
-              t.approval_id ?? null,
-              t.approval_id ? t.at : null,
-              t.cost_to_serve_gbp,
-              t.cost_to_serve_basis,
-              t.cost_to_acquire_gbp,
-              t.cost_to_acquire_basis,
-              t.market,
-              t.finding_key,
-              t.synthetic ? 1 : 0,
-              t.at,
-              t.at,
-              ["done", "failed", "cancelled"].includes(status) ? t.at : null,
-            ],
-          },
-          eventStmt({
-            event_id: `${t.ticket_id}:created`,
-            ticket_id: t.ticket_id,
-            at: t.at,
-            actor: t.created_by,
-            kind: "created",
-            to_status: status,
-            body: t.initial_status ? { backfilled: true } : {},
-            synthetic: t.synthetic,
-          }),
-        ]);
+              params: [
+                t.ticket_id,
+                t.type,
+                t.title,
+                t.summary,
+                status,
+                t.priority,
+                t.parent_ticket_id,
+                t.created_by,
+                t.assigned_agent,
+                t.subject_ref,
+                t.budget_cap_gbp,
+                t.requires_approval ? 1 : 0,
+                t.approval_id ?? null,
+                t.approval_id ? t.at : null,
+                t.cost_to_serve_gbp,
+                t.cost_to_serve_basis,
+                t.cost_to_acquire_gbp,
+                t.cost_to_acquire_basis,
+                t.market,
+                t.finding_key,
+                t.synthetic ? 1 : 0,
+                t.at,
+                t.at,
+                ["done", "failed", "cancelled"].includes(status) ? t.at : null,
+              ],
+            },
+            eventStmt({
+              event_id: `${t.ticket_id}:created`,
+              ticket_id: t.ticket_id,
+              at: t.at,
+              actor: t.created_by,
+              kind: "created",
+              to_status: status,
+              body: t.initial_status ? { backfilled: true } : {},
+              synthetic: t.synthetic,
+            }),
+          ]);
+        } catch (e) {
+          // Two callers raced to open the same subject's ticket (e.g. parallel tasks for one campaign):
+          // the unique index let one in and this batch wrote nothing. Hand back the winner's ticket.
+          const winner = /UNIQUE/i.test(String(e)) ? await openForSubject() : null;
+          if (winner) return { ticket: winner, created: false };
+          throw e;
+        }
         return { ticket: (await get(t.ticket_id)) as TicketRow, created: true };
       },
       get,
@@ -396,6 +407,42 @@ export function ticketStorage(db: SqlDriver) {
           });
         if (event) stmts.push(eventStmt(event));
         await db.batch(stmts);
+      },
+      /**
+       * Core build Phase 2: pins a compiled graph (by id@version) on the ticket, with its hash and node →
+       * agent map, in one batch with a "graph" event. Compare-and-set on the previous value, so two runs
+       * pinning at once can't overwrite each other. Returns false when the ticket changed meanwhile.
+       */
+      pinGraph: async (x: {
+        ticket_id: string;
+        previous: string | null;
+        graph: unknown;
+        hash: string;
+        at: string;
+        event: NewTicketEvent;
+      }): Promise<boolean> => {
+        const next = JSON.stringify(x.graph);
+        const e = eventStmt(x.event);
+        await db.batch([
+          {
+            sql: `UPDATE tickets SET graph = ?, graph_hash = ?, updated_at = ?
+                  WHERE ticket_id = ? AND graph IS ?`,
+            params: [next, x.hash, x.at, x.ticket_id, x.previous],
+          },
+          {
+            sql: `INSERT OR IGNORE INTO ticket_events (event_id, ticket_id, at, actor, kind, from_status, to_status,
+                    body, synthetic)
+                  SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? FROM tickets WHERE ticket_id = ? AND graph = ?`,
+            params: [...(e.params as SqlValue[]), x.ticket_id, next],
+          },
+        ]);
+        const [r] = await db.all("SELECT graph FROM tickets WHERE ticket_id = ?", [x.ticket_id]);
+        return r?.graph === next;
+      },
+      /** The ticket's graph column exactly as stored (for compare-and-set). */
+      rawGraph: async (ticketId: string): Promise<string | null> => {
+        const [r] = await db.all("SELECT graph FROM tickets WHERE ticket_id = ?", [ticketId]);
+        return (r?.graph as string | null | undefined) ?? null;
       },
       /** Appends one event (comments, agent messages, questions…). A repeated event_id adds nothing. */
       addEvent: async (e: NewTicketEvent) => {

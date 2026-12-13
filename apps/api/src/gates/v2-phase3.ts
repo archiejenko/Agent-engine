@@ -1,10 +1,11 @@
 import { join } from "node:path";
 import { AgentService, fakeModel, type GateCriterion, loadPlaybooks } from "@ae/agent-runner";
-import { loadInfraConfig } from "@ae/config";
+import { loadAgentsConfig, loadInfraConfig } from "@ae/config";
 import {
   allocateForTest,
   BudgetBook,
   createTask,
+  createTicket,
   K,
   LocalBudgetPort,
   MapKv,
@@ -13,6 +14,7 @@ import {
   setSpendTier,
   settleStep,
   spendTier,
+  transitionTicket,
 } from "@ae/infra";
 import { InMemoryQueue } from "@ae/ports";
 import type { Storage, StoredTask } from "@ae/storage";
@@ -37,6 +39,26 @@ export async function runV2Phase3Gate(storage: Storage, root: string) {
       headers: { "content-type": "application/json" },
       body: JSON.stringify(body),
     });
+  // Core build Phase 2: the gate's work runs under its own ticket, with a cap well above anything it
+  // spends, so the limits this gate checks (playbook tiers, the global day, the explore share) are the
+  // ones that bind. The ticket cap and the agent day cap have their own tests.
+  const ticket = await createTicket(
+    { storage },
+    {
+      type: "task",
+      title: "v2 Phase 3 gate (synthetic)",
+      summary: "Budget gate work",
+      created_by: "system",
+      subject_ref: "gate:v2-phase3",
+      budget_cap_gbp: 1000,
+      synthetic: true,
+    },
+  );
+  if (ticket.status === "proposed")
+    await transitionTicket({ storage }, ticket.ticket_id, "approved", {
+      actor: "system",
+      reason: "gate",
+    });
   const task = async (
     key: string,
     playbook = "sme_outreach",
@@ -44,6 +66,7 @@ export async function runV2Phase3Gate(storage: Storage, root: string) {
   ) =>
     (
       await createTask(storage, cfg, playbooks, new InMemoryQueue(), {
+        ticket_id: ticket.ticket_id,
         idempotency_key: key,
         playbook,
         revenue_path: "sme_outreach",
@@ -137,13 +160,17 @@ export async function runV2Phase3Gate(storage: Storage, root: string) {
   // Give the playbook room (S3, approved on the dashboard) so the explore share is what binds.
   await post("/api/owner-approvals", { kind: "spend_tier", playbook: "sme_letter", tier: "S3" });
   const explorePort = new LocalBudgetPort(new BudgetBook(new MapKv()));
+  // The letter writer's agent (campaign_manager) has an assumed £10/day cap; lift it to the global cap
+  // here so the explore share is what binds (the agent cap has its own test).
+  const roomyAgents = loadAgentsConfig();
+  for (const a of roomyAgents.agents) a.daily_cap_gbp = cfg.caps.global_per_day_gbp;
   const exploreCap = cfg.caps.explore_share * cfg.caps.global_per_day_gbp * 7;
   let exploreSpent = 0;
   let exploreRefusals = 0;
   for (let i = 0; i < 60; i++) {
     const t = await task(`exp-${i}`, "sme_letter", { experiment_id: "exp-gate" });
     try {
-      const id = await reserveForStep(storage, cfg, explorePort, t, 0.4, now);
+      const id = await reserveForStep(storage, cfg, explorePort, t, 0.4, now, roomyAgents);
       await settleStep(storage, explorePort, id, t, 0.4, 0.4);
       exploreSpent += 0.4;
     } catch {
@@ -152,7 +179,15 @@ export async function runV2Phase3Gate(storage: Storage, root: string) {
   }
   await storage.controls.set(K.queuePaused, false, "gate");
   const normal = await task("exploit-1", "sme_letter");
-  const exploitStillRuns = await reserveForStep(storage, cfg, explorePort, normal, 0.2, now).then(
+  const exploitStillRuns = await reserveForStep(
+    storage,
+    cfg,
+    explorePort,
+    normal,
+    0.2,
+    now,
+    roomyAgents,
+  ).then(
     () => true,
     () => false,
   );
@@ -169,9 +204,10 @@ export async function runV2Phase3Gate(storage: Storage, root: string) {
   await service.runner.run(runTask.task_id);
   const ran = await storage.tasks.get(runTask.task_id);
   const runEvents = await storage.budgetEvents.forTask(runTask.task_id);
-  const roleSteps = (await storage.runLog.forTask(runTask.task_id)).filter(
-    (e) => e.role !== "gate",
-  ).length;
+  // Core build Phase 2: the hold is per model call (its worst case), no longer a flat sum per step.
+  const modelCalls = (
+    await storage.costEvents.range({ from: "2000-01-01", to: "2100-01-01" })
+  ).filter((e) => e.task_id === runTask.task_id && e.category === "model").length;
   const budgets = (await (await app.request("/api/budgets")).json()) as {
     explore: { spent_this_week_gbp: number; cap_gbp: number };
     refused_today: number;
@@ -224,14 +260,16 @@ export async function runV2Phase3Gate(storage: Storage, root: string) {
       evidence: `explore share ${cfg.caps.explore_share * 100}% of £${(cfg.caps.global_per_day_gbp * 7).toFixed(2)}/week = £${exploreCap.toFixed(2)}; 60 experiment steps of £0.40 asked (playbook raised to S3 so the share is the limit) → £${exploreSpent.toFixed(2)} spent, ${exploreRefusals} refused; a normal step still got budget; dashboard shows £${budgets.explore.spent_this_week_gbp.toFixed(2)} of £${budgets.explore.cap_gbp.toFixed(2)}`,
     },
     {
-      criterion: "The runner reserves before every step and settles at the real cost",
+      criterion:
+        "The runner reserves before every model call (its worst case) and settles at the real cost",
       status:
-        roleSteps > 0 &&
-        runEvents.length === roleSteps &&
+        modelCalls > 0 &&
+        runEvents.length === modelCalls &&
+        runEvents.every((e) => e.actual_gbp !== null && e.actual_gbp <= e.reserved_gbp + 1e-9) &&
         runEvents.every((e) => e.status === "settled" && e.actual_gbp !== null)
           ? "passed (synthetic)"
           : "failed",
-      evidence: `one sme_outreach task run by the runner (now ${ran?.status}): ${roleSteps} model/tool steps → ${runEvents.length} reservations, all settled at the real cost (${runEvents.map((e) => `£${(e.actual_gbp ?? 0).toFixed(4)} of £${e.reserved_gbp.toFixed(2)} held`).join(", ")})`,
+      evidence: `one sme_outreach task run by the runner (now ${ran?.status}): ${modelCalls} model calls → ${runEvents.length} reservations, all settled at the real cost (${runEvents.map((e) => `£${(e.actual_gbp ?? 0).toFixed(4)} of £${e.reserved_gbp.toFixed(2)} held`).join(", ")})`,
     },
   ];
   return { criteria };

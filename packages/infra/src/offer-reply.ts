@@ -9,6 +9,7 @@ import { createOfferLink, offerLinkPreview } from "@ae/opportunity";
 import type { DecisionOption, Storage, StoredTask } from "@ae/storage";
 import { storageMailbox } from "./mailbox.ts";
 import { composeEmail } from "./outreach.ts";
+import { insertTaskWithTicket } from "./tickets.ts";
 
 /**
  * An interested reply gets a reply with a checkout link (Archie, 2026-12-04, for Phase 5):
@@ -95,7 +96,7 @@ export async function draftOfferReply(
     monthly_gbp: p.monthly_gbp,
   };
   const taskId = crypto.randomUUID();
-  const stored = await storage.tasks.insertIdempotent({
+  const stored = await insertTaskWithTicket(storage, {
     task_id: taskId,
     idempotency_key: `offer-reply:${r.message_id}`,
     playbook: "post_reply",

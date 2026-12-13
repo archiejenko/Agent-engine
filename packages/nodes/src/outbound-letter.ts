@@ -1,5 +1,6 @@
 import type { CampaignAllocation, NodeResult, PlanCampaign } from "@ae/contracts";
 import { canonicalBusinessId, checkAllocation } from "@ae/guardrails";
+import { insertTaskWithTicket } from "@ae/infra";
 import type { Storage, StoredTask } from "@ae/storage";
 import { getVerifiedFacts } from "@ae/verification";
 import { done, failed, type ToolsEnv } from "./types.ts";
@@ -67,7 +68,7 @@ export function outboundLetterBody(companyName: string): string {
 
 /** The letter task (one per campaign × business): open lane, because a letter uses open data only. */
 export async function letterTask(storage: Storage, a: CampaignAllocation): Promise<StoredTask> {
-  return storage.tasks.insertIdempotent({
+  return insertTaskWithTicket(storage, {
     task_id: crypto.randomUUID(),
     idempotency_key: `lead_letter:${a.opportunity_id}:${a.business_id}`,
     playbook: LEAD_LETTER_PLAYBOOK,

@@ -29,6 +29,7 @@ import { legacyBindings } from "./graph-legacy.ts";
 import { isOfferReplyTask } from "./offer-reply.ts";
 import type { PlaybookRunner } from "./runner.ts";
 import { autonomousSend } from "./spot-check.ts";
+import { scrubError } from "./tickets.ts";
 import type { WorkflowDef, WorkflowPort, WorkflowStep } from "./workflow.ts";
 
 /**
@@ -687,12 +688,14 @@ export function graphRunWorkflow(d: GraphRuntimeDeps): WorkflowDef<GraphRunParam
           await d.storage.graphRuns.update(p.run_id, {
             status: "failed",
             ended_at: new Date().toISOString(),
+            // Core build Phase 2: the run keeps its last error, with anything key-like removed.
+            error: scrubError(why),
           });
           await d.runs.close(p.run_id);
-          await d.storage.tasks.update(task.task_id, { status: "failed", error: why });
+          await d.storage.tasks.update(task.task_id, { status: "failed", error: scrubError(why) });
           await d.storage.alerts.raise(
             "graph_failed",
-            `${task.playbook} graph run failed: ${why}`,
+            `${task.playbook} graph run failed: ${scrubError(why)}`,
             {
               run_id: p.run_id,
               task_id: task.task_id,

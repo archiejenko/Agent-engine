@@ -1,5 +1,5 @@
 import type { ModelsConfig } from "@ae/config";
-import { tagCost } from "@ae/config";
+import { agentForPlaybook, loadAgentsConfig, tagCost } from "@ae/config";
 import { type CostMeter, costGbp, type ModelClient, type ModelRequest } from "@ae/ports";
 import type { Storage } from "@ae/storage";
 
@@ -18,6 +18,16 @@ const METERED = Symbol.for("ae.metered-model");
 
 export type CostMode = NonNullable<CostMeter["mode"]>;
 
+/**
+ * Core build Phase 2: holds a call's WORST-CASE cost on the hard budget before it runs (the global day,
+ * the ticket, the agent…), so a model call can never take spend past a cap. Returns null when there is
+ * nothing to hold against (no budget connected). Throws when a cap refuses: the call doesn't run.
+ */
+export type ModelGuard = (
+  meter: CostMeter,
+  worstGbp: number,
+) => Promise<{ settle: (actualGbp: number) => Promise<void> } | null>;
+
 export interface MeterDeps {
   storage: Storage;
   models: ModelsConfig;
@@ -35,6 +45,68 @@ export function priceOfCall(
   return price ? costGbp(usage, price, models.usd_to_gbp) : 0;
 }
 
+/**
+ * The most a request can cost: every input character as a third of a token (more than real text uses)
+ * plus its full max_tokens of output, at the price of the model its role is configured to use (or the
+ * dearest configured model when the role isn't listed).
+ */
+export function worstCaseGbp(models: ModelsConfig, req: ModelRequest): number {
+  const roles = models.roles as Record<string, { model: string } | undefined>;
+  const named = roles[req.role]?.model;
+  const price =
+    (named ? models.prices[named] : undefined) ??
+    Object.values(models.prices).reduce((a, b) =>
+      b.output_usd_per_mtok > a.output_usd_per_mtok ? b : a,
+    );
+  const chars = (req.system?.length ?? 0) + (req.user?.length ?? 0) + (req.untrusted?.length ?? 0);
+  return price
+    ? costGbp(
+        { input_tokens: Math.ceil(chars / 3), output_tokens: req.max_tokens },
+        price,
+        models.usd_to_gbp,
+      )
+    : 0;
+}
+
+const providerOf = (model: string) =>
+  model === "fake-model"
+    ? "fake"
+    : model.startsWith("claude")
+      ? "anthropic"
+      : model.startsWith("gemini")
+        ? "google"
+        : "other";
+
+/**
+ * Core build Phase 2: wraps a model so each call first holds its worst-case cost (`guard`) and settles
+ * the real cost after; a refused hold throws and the call never runs. Kept apart from the meter (which
+ * is applied once per service) so every caller that needs a hold gets one, however the model is wrapped.
+ */
+export function guardedModel(
+  inner: ModelClient,
+  d: { models: ModelsConfig; guard: ModelGuard },
+): ModelClient {
+  const wrapped: ModelClient = {
+    name: inner.name,
+    complete: async (req: ModelRequest) => {
+      const hold = await d.guard(req.meter ?? {}, worstCaseGbp(d.models, req));
+      let res: Awaited<ReturnType<ModelClient["complete"]>>;
+      try {
+        res = await inner.complete(req);
+      } catch (e) {
+        // No response: nothing was billed that we can see (the meter writes no cost row either).
+        await hold?.settle(0);
+        throw e;
+      }
+      await hold?.settle(priceOfCall(d.models, res.model, res.usage));
+      return res;
+    },
+  };
+  // A guarded model is still metered when its inner model is (the runner wraps a metered model).
+  if (isMetered(inner)) Object.defineProperty(wrapped, METERED, { value: true });
+  return wrapped;
+}
+
 export function isMetered(model: ModelClient): boolean {
   return (model as unknown as Record<symbol, boolean>)[METERED] === true;
 }
@@ -45,8 +117,8 @@ export function meteredModel(inner: ModelClient, d: MeterDeps): ModelClient {
   const wrapped: ModelClient = {
     name: inner.name,
     complete: async (req: ModelRequest) => {
-      const res = await inner.complete(req);
       const m = req.meter ?? {};
+      const res = await inner.complete(req);
       const amount = priceOfCall(d.models, res.model, res.usage);
       await d.storage.costEvents.add(
         tagCost({
@@ -71,6 +143,9 @@ export function meteredModel(inner: ModelClient, d: MeterDeps): ModelClient {
           dry_run: false,
           playbook: m.playbook ?? null,
           step_id: m.step_id ?? null,
+          ticket_id: m.ticket_id ?? null,
+          agent: m.playbook ? (agentForPlaybook(loadAgentsConfig(), m.playbook)?.id ?? null) : null,
+          provider: providerOf(res.model),
         }),
       );
       return res;
@@ -108,6 +183,7 @@ export function opportunityOfTask(task: {
 export function taskMeter(
   task: {
     task_id: string;
+    ticket_id?: string | null;
     playbook: string;
     revenue_path: string;
     source_ref: string;
@@ -119,6 +195,7 @@ export function taskMeter(
 ): CostMeter {
   return {
     task_id: task.task_id,
+    ticket_id: task.ticket_id ?? null,
     playbook: task.playbook,
     step_id,
     revenue_path: task.revenue_path,

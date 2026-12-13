@@ -33,7 +33,7 @@ import { applyPostmasterAnswer } from "./postmaster.ts";
 import { applyPromotionOption } from "./promotion.ts";
 import { runwayFigures } from "./runway.ts";
 import { applySampleAnswer } from "./spot-check.ts";
-import { onDecisionClosed, syncIdeaTickets } from "./tickets.ts";
+import { applyTicketBudget, onDecisionClosed, syncIdeaTickets } from "./tickets.ts";
 import type { WorkflowPort } from "./workflow.ts";
 
 /**
@@ -960,6 +960,13 @@ async function apply(
       return;
     case "ticket":
       // A generic ticket decision has no effect of its own: onDecisionClosed moves the ticket afterwards.
+      return;
+    case "ticket_budget":
+      await applyTicketBudget(d, x, option, {
+        approval_id: o.approvalId,
+        defaulted: o.defaulted,
+        by: o.by ?? "default",
+      });
       return;
     default:
       throw new Error(`no handler for decision type ${x.type}`);

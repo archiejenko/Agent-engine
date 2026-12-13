@@ -57,6 +57,10 @@ export interface GraphRunRow {
   ended_at: string | null;
   outcome_id: string | null;
   synthetic: boolean;
+  /** Core build Phase 2: the ticket and agent that ran it, and its last error (scrubbed of keys). */
+  ticket_id?: string | null;
+  agent?: string | null;
+  error?: string | null;
 }
 export interface GraphNodeRunRow {
   run_id: string;
@@ -100,6 +104,10 @@ export interface CostEventRow {
   market?: string;
   /** Outbound Phase 5: the business a per-business paid call was for. */
   business_id?: string | null;
+  /** Core build Phase 2: the ticket, named agent (agents.json) and provider the cost was for. */
+  ticket_id?: string | null;
+  agent?: string | null;
+  provider?: string | null;
 }
 export interface DailyRollupRow {
   day: string;
@@ -194,6 +202,9 @@ const toRun = (r: Row): GraphRunRow => ({
   ended_at: (r.ended_at as string | null) ?? null,
   outcome_id: (r.outcome_id as string | null) ?? null,
   synthetic: bool(r.synthetic),
+  ticket_id: (r.ticket_id as string | null) ?? null,
+  agent: (r.agent as string | null) ?? null,
+  error: (r.error as string | null) ?? null,
 });
 const toCost = (r: Row): CostEventRow => ({
   ...(r as unknown as CostEventRow),
@@ -402,6 +413,9 @@ export function graphStorage(db: SqlDriver) {
       ) =>
         insert("graph_runs", {
           ...r,
+          ticket_id: r.ticket_id ?? null,
+          agent: r.agent ?? null,
+          error: r.error ?? null,
           cost_so_far_gbp: 0,
           synthetic: r.synthetic ? 1 : 0,
         } as Record<string, SqlValue>),
@@ -412,7 +426,10 @@ export function graphStorage(db: SqlDriver) {
       update: async (
         runId: string,
         p: Partial<
-          Pick<GraphRunRow, "status" | "instance_id" | "pause_reason" | "ended_at" | "outcome_id">
+          Pick<
+            GraphRunRow,
+            "status" | "instance_id" | "pause_reason" | "ended_at" | "outcome_id" | "error"
+          >
         >,
       ): Promise<void> => {
         const keys = Object.keys(p) as (keyof typeof p)[];
@@ -553,13 +570,23 @@ export function graphStorage(db: SqlDriver) {
 
     costEvents: {
       /** The event and its daily rollup in ONE batch: they can never disagree. */
-      add: async (e: CostEventRow): Promise<void> =>
-        db.batch([
+      add: async (e: CostEventRow): Promise<void> => {
+        // Core build Phase 2: an event for a task belongs to that task's ticket, whoever wrote it.
+        const ticket =
+          e.ticket_id ??
+          (e.task_id
+            ? (((await all("SELECT ticket_id FROM tasks WHERE task_id = ?", [e.task_id]))[0]
+                ?.ticket_id as string | null | undefined) ?? null)
+            : null);
+        await db.batch([
           insertStmt("cost_events", {
             ...e,
             playbook: e.playbook ?? null,
             step_id: e.step_id ?? null,
             business_id: e.business_id ?? null,
+            ticket_id: ticket,
+            agent: e.agent ?? null,
+            provider: e.provider ?? null,
             cost_kind: e.cost_kind ?? null,
             stage: e.stage ?? null,
             market: e.market ?? "UK",
@@ -576,7 +603,49 @@ export function graphStorage(db: SqlDriver) {
             cost_gbp: e.amount_gbp,
             cost_events: 1,
           }),
-        ]),
+        ]);
+      },
+      /**
+       * Core build Phase 2: what counts against a ticket's cap (all time) or an agent's daily cap: mode
+       * "live" and not dry-run, synthetic included, exactly like the other caps.
+       */
+      spendFor: async (o: {
+        ticket?: string;
+        agent?: string;
+        since?: string;
+        /** Steps the caps leave out (infra.json caps.exclude_steps: print and postage). */
+        excludeSteps?: string[];
+      }): Promise<number> => {
+        const where = ["mode = 'live'", "dry_run = 0"];
+        const args: SqlValue[] = [];
+        if (o.excludeSteps?.length) {
+          where.push(
+            `(step_id IS NULL OR step_id NOT IN (${o.excludeSteps.map(() => "?").join(", ")}))`,
+          );
+          args.push(...o.excludeSteps);
+        }
+        if (o.ticket) {
+          where.push("ticket_id = ?");
+          args.push(o.ticket);
+        }
+        if (o.agent) {
+          where.push("agent = ?");
+          args.push(o.agent);
+        }
+        if (o.since) {
+          where.push("at >= ?");
+          args.push(o.since);
+        }
+        if (!o.ticket && !o.agent) throw new Error("spendFor needs a ticket or an agent");
+        return Number(
+          (
+            await all(
+              `SELECT SUM(amount_gbp) AS s FROM cost_events WHERE ${where.join(" AND ")}`,
+              args,
+            )
+          )[0]?.s ?? 0,
+        );
+      },
       /**
        * Spend since `since` that counts against the caps: mode "live" and not dry-run (a simulated paid
        * action costs nothing). Synthetic rows count, as they always have, so caps still bite in simulated

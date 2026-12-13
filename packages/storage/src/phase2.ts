@@ -16,6 +16,8 @@ export interface StoredOpportunity extends Opportunity {
 }
 
 export interface StoredTask extends Task {
+  /** Core build Phase 2: the ticket this work belongs to (null only on tasks from before tickets). */
+  ticket_id: string | null;
   /** Written by the simulator: never counted by learning or autonomy (v2 rule 10). */
   synthetic: boolean;
   priority: string;
@@ -93,6 +95,7 @@ function rowToTask(r: Row): StoredTask {
   });
   return {
     ...t,
+    ticket_id: (r.ticket_id as string | null) ?? null,
     synthetic: Number(r.synthetic ?? 0) === 1,
     priority: r.priority as string,
     state: pj(r.state) ?? {},
@@ -315,13 +318,19 @@ export function phase2(db: SqlDriver, bodies: Bodies) {
     tasks: {
       /** Insert unless the idempotency key exists; returns the stored task either way. */
       insertIdempotent: async (
-        t: Task & { priority: string; state?: Record<string, unknown>; synthetic?: boolean },
+        t: Task & {
+          priority: string;
+          state?: Record<string, unknown>;
+          synthetic?: boolean;
+          /** Required (core build Phase 2): the database refuses a new task without a ticket. */
+          ticket_id: string;
+        },
       ) => {
         const v = Task.parse(t);
         const at = nowIso();
         await db.run(
-          `INSERT OR IGNORE INTO tasks (task_id, idempotency_key, playbook, playbook_version, revenue_path, source_ref, lane, autonomy, status, budget_gbp, revenue_gbp, cost_gbp, priority, state, created_at, updated_at, synthetic)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT OR IGNORE INTO tasks (task_id, idempotency_key, playbook, playbook_version, revenue_path, source_ref, lane, autonomy, status, budget_gbp, revenue_gbp, cost_gbp, priority, state, created_at, updated_at, synthetic, ticket_id)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
             v.task_id,
             v.idempotency_key,
@@ -340,6 +349,7 @@ export function phase2(db: SqlDriver, bodies: Bodies) {
             at,
             at,
             t.synthetic ? 1 : 0,
+            t.ticket_id,
           ],
         );
         const r = (
@@ -349,6 +359,10 @@ export function phase2(db: SqlDriver, bodies: Bodies) {
       },
       get: async (id: string) => {
         const r = (await db.all<Row>("SELECT * FROM tasks WHERE task_id = ?", [id]))[0];
+        return r ? rowToTask(r) : null;
+      },
+      byIdempotencyKey: async (key: string) => {
+        const r = (await db.all<Row>("SELECT * FROM tasks WHERE idempotency_key = ?", [key]))[0];
         return r ? rowToTask(r) : null;
       },
       /**

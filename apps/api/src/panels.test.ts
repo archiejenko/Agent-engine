@@ -1,5 +1,5 @@
 import { PANEL_QUERIES } from "@ae/contracts";
-import { KeyRing } from "@ae/infra";
+import { insertTaskWithTicket, KeyRing } from "@ae/infra";
 import { FakeKeyStore } from "@ae/ports";
 import type { CostEventRow, Storage } from "@ae/storage";
 import { openSqliteStorage } from "@ae/storage/sqlite";
@@ -94,13 +94,13 @@ async function task(
   synthetic = false,
 ) {
   const task_id = crypto.randomUUID();
-  await s.tasks.insertIdempotent({
+  await insertTaskWithTicket(s, {
     task_id,
     idempotency_key: task_id,
     playbook: "sme_outreach",
     playbook_version: 2,
     revenue_path: "sme_outreach",
-    source_ref: `lead:sme:entity:${entity}`,
+    source_ref: `opportunity:sme:entity:${entity}`,
     lane: "open",
     autonomy: "L0",
     status,

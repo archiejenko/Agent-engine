@@ -107,6 +107,12 @@ async function oneRun(w: Awaited<ReturnType<typeof world>>, i: number) {
     `graph:${plan.graph_id}@${plan.version}`,
   );
   await decide(dd, dec?.id as string, "approve", "archie");
+  // Core build Phase 2: work runs only under an approved ticket; Archie passes the idea first.
+  const ideaDec = await storage.decisions.openFor(
+    "idea",
+    `card:${card.card.card_id}@${card.card.version}`,
+  );
+  if (ideaDec) await decide(dd, ideaDec.id, "pass", "archie");
   await startApprovedPlans(service);
   await service.runQueued();
   const task = (await storage.tasks.list({ limit: 500 })).find(

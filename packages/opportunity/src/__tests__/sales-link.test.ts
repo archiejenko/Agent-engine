@@ -131,6 +131,7 @@ describe("attribution (deterministic, no model)", () => {
     });
     // 2. The paying task is a touch.
     await storage.tasks.insertIdempotent({
+      ticket_id: await ticketFor(storage),
       task_id: "00000000-0000-4000-8000-000000000001",
       idempotency_key: "touch:ct_old",
       playbook: "opportunity",
@@ -390,3 +391,29 @@ describe("offer links (a checkout for one touch, at its opportunity's price)", (
     });
   });
 });
+
+/** Core build Phase 2: every task needs a ticket. A plain one, straight through storage. */
+async function ticketFor(storage: Storage): Promise<string> {
+  const { ticket } = await storage.tickets.insert({
+    ticket_id: `tk_${crypto.randomUUID()}`,
+    type: "task",
+    title: "test",
+    summary: "",
+    priority: "normal",
+    parent_ticket_id: null,
+    created_by: "test",
+    assigned_agent: null,
+    subject_ref: null,
+    budget_cap_gbp: 0,
+    cost_to_serve_gbp: null,
+    cost_to_serve_basis: null,
+    cost_to_acquire_gbp: null,
+    cost_to_acquire_basis: null,
+    market: null,
+    finding_key: null,
+    synthetic: true,
+    requires_approval: false,
+    at: new Date().toISOString(),
+  });
+  return ticket.ticket_id;
+}

@@ -51,6 +51,8 @@ export interface ModelRequest {
 /** Cost attribution for one model or tool call. Every field is optional; unknown means unattributed. */
 export interface CostMeter {
   task_id?: string | null;
+  /** Core build Phase 2: the ticket the task belongs to. */
+  ticket_id?: string | null;
   playbook?: string | null;
   step_id?: string | null;
   revenue_path?: string | null;

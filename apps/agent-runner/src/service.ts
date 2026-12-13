@@ -1,5 +1,7 @@
 import {
+  agentForPlaybook,
   type InfraConfig,
+  loadAgentsConfig,
   loadDecisionsConfig,
   loadGraphPolicy,
   loadInfraConfig,
@@ -50,6 +52,7 @@ import {
   type PlaybookImpl,
   PlaybookRunner,
   POST_REPLY,
+  pinGraphOnTicket,
   playbooksPausedByKeys,
   processInbox,
   QUEUE_ORDER,
@@ -556,6 +559,16 @@ export class AgentService {
         autonomy: c.autonomy,
         shape_fingerprint: c.shapeFingerprint,
       });
+    // Core build Phase 2: the compiled graph is written to the task's ticket before it runs (id@version
+    // → hash and node → agent). A graph already pinned there with another hash is refused.
+    const agent = agentForPlaybook(loadAgentsConfig(), task.playbook)?.id ?? null;
+    if (task.ticket_id)
+      await pinGraphOnTicket({ storage: this.storage }, task.ticket_id, {
+        graph_id: c.spec.graphId,
+        version: c.spec.version,
+        hash: c.contentHash,
+        nodes: c.spec.nodes.map((n) => ({ id: n.id, kind: n.kind, agent })),
+      });
     const run_id = crypto.randomUUID().replace(/-/g, "");
     const instance_id = `graph-${run_id}`;
     await this.storage.graphRuns.add({
@@ -567,6 +580,8 @@ export class AgentService {
       status: "pending",
       started_at: new Date().toISOString(),
       synthetic: this.synthetic || task.synthetic,
+      ticket_id: task.ticket_id,
+      agent,
     });
     await this.storage.tasks.update(task.task_id, {
       status: "running",

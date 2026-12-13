@@ -1,0 +1,61 @@
+{
+  "_note": "Core build Phase 2: which ticket a new task belongs to when its caller doesn't name one. Tickets stay at the level Archie recognises (a campaign, an idea, the mapping plan, an order); per-company tasks hang underneath. The FIRST rule whose pattern matches the task's source_ref wins; $1 is the pattern's first group, {month} the task's month (YYYY-MM). A task that matches no rule and names no ticket is REFUSED. Ticket caps are lifetime spend caps (live, not dry run) and are ASSUMED (decision F): Archie retunes them; raising one needs Archie's recorded approval (a ticket_budget decision).",
+  "caps_are_assumed": true,
+  "rules": [
+    {
+      "pattern": "^(?:opportunity|allocation):([^:@]+)",
+      "subject": "campaign:$1",
+      "title": "Campaign $1",
+      "budget_cap_gbp": 100
+    },
+    {
+      "pattern": "^cohort:([^:]+)",
+      "subject": "cohort:$1",
+      "title": "Holdout cohort $1",
+      "budget_cap_gbp": 20
+    },
+    {
+      "pattern": "^card:([^:@]+)",
+      "subject": "idea_card:$1",
+      "type": "idea",
+      "title": "Idea $1",
+      "budget_cap_gbp": 10
+    },
+    {
+      "pattern": "^cell:",
+      "subject": "mapping:plan",
+      "title": "Market Map (mapping plan)",
+      "budget_cap_gbp": 50
+    },
+    {
+      "pattern": "^reply:",
+      "subject": "replies:{month}",
+      "title": "Replies, {month}",
+      "budget_cap_gbp": 20
+    },
+    {
+      "pattern": "^stripe:([^:]+)",
+      "subject": "order:$1",
+      "title": "Customer order $1",
+      "budget_cap_gbp": 5
+    },
+    {
+      "pattern": "^claim:([^:]+)",
+      "subject": "claim:$1",
+      "title": "Site claim $1",
+      "budget_cap_gbp": 5
+    },
+    {
+      "pattern": "^watch:",
+      "subject": "monitoring:{month}",
+      "title": "Monitoring alerts, {month}",
+      "budget_cap_gbp": 5
+    },
+    {
+      "pattern": "^(?:sandbox|eval|probe|test|smoke|gate)\\b",
+      "subject": "testing:{month}",
+      "title": "Sandbox and test runs, {month}",
+      "budget_cap_gbp": 5
+    }
+  ]
+}

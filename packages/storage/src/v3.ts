@@ -240,11 +240,11 @@ export function v3Storage(db: SqlDriver, bodies: Bodies, blobs: BlobStore) {
           | "ticket_id"
           | "channel"
           | "comment"
-        >,
+        > & { ticket_id?: string | null },
       ): Promise<DecisionRow> => {
         await db.run(
-          `INSERT OR IGNORE INTO decisions (id, type, source_ref, summary, money_at_stake_gbp, money_kind, options, recommended, safe_default, deadline, context, status, synthetic, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?)`,
+          `INSERT OR IGNORE INTO decisions (id, type, source_ref, summary, money_at_stake_gbp, money_kind, options, recommended, safe_default, deadline, context, status, synthetic, created_at, ticket_id)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?)`,
           [
             crypto.randomUUID(),
             d.type,
@@ -259,6 +259,7 @@ export function v3Storage(db: SqlDriver, bodies: Bodies, blobs: BlobStore) {
             d.context === undefined ? null : JSON.stringify(d.context),
             d.synthetic ? 1 : 0,
             nowIso(),
+            d.ticket_id ?? null,
           ],
         );
         const r = (

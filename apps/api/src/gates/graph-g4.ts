@@ -328,6 +328,11 @@ export async function runGraphG4Gate(
   const ready3 = (await W.storage.graphSpecs.versions(g3)).at(-1);
   const dec3 = await W.storage.decisions.openFor("graph_plan", `graph:${g3}@${ready3?.version}`);
   await decide(dd, dec3?.id as string, "approve", "archie");
+  // Core build Phase 2: work runs only under an approved ticket. Archie passes the idea (its card's
+  // decision), which approves the idea's ticket, as on the dashboard.
+  const ideaVersion = (await W.storage.ideaCards.latest(third.card))?.version;
+  const ideaDec = await W.storage.decisions.openFor("idea", `card:${third.card}@${ideaVersion}`);
+  if (ideaDec) await decide(dd, ideaDec.id, "pass", "archie");
   const started = await startApprovedPlans(W.service);
   await W.service.runQueued();
   const planTask = (await W.storage.tasks.list({ limit: 500 })).find(

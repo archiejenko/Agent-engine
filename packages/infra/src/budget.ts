@@ -1,6 +1,13 @@
-import type { InfraConfig } from "@ae/config";
+import {
+  type AgentsConfig,
+  agentForPlaybook,
+  type InfraConfig,
+  loadAgentsConfig,
+} from "@ae/config";
+import { CLOSED_STATUSES } from "@ae/contracts";
 import type { Storage, StoredTask } from "@ae/storage";
 import { K, phaseEnded, SpendCapError } from "./controls.ts";
+import { blockTicketForBudget } from "./tickets.ts";
 
 /**
  * Hard budgets (v2 Phase 3). Money is RESERVED before it can be spent, then SETTLED at the actual cost
@@ -251,6 +258,8 @@ export async function scopesFor(
   cfg: InfraConfig,
   task: StoredTask,
   now: Date,
+  /** The named agents (agents.json); a gate may pass its own to isolate one limit. */
+  agents: AgentsConfig = loadAgentsConfig(),
 ): Promise<ScopeLimit[]> {
   const day = `${dayKey(now)}T00:00:00.000Z`;
   const ex = cfg.caps.exclude_steps;
@@ -271,6 +280,27 @@ export async function scopesFor(
       seed_spent: await storage.costEvents.spendSince(day, { excludeSteps: ex }),
     },
   ];
+  // Core build Phase 2: the ticket's own cap (all time; a closed ticket can spend nothing) and the
+  // named agent's daily cap. The global day above stays the ceiling for all of them.
+  if (task.ticket_id) {
+    const t = await storage.tickets.get(task.ticket_id);
+    scopes.push({
+      key: `ticket:${task.ticket_id}`,
+      cap: !t || CLOSED_STATUSES.includes(t.status) ? 0 : t.budget_cap_gbp,
+      seed_spent: await storage.costEvents.spendFor({ ticket: task.ticket_id, excludeSteps: ex }),
+    });
+  }
+  const agent = agentForPlaybook(agents, task.playbook);
+  if (agent)
+    scopes.push({
+      key: `agent:${agent.id}:${dayKey(now)}`,
+      cap: agent.daily_cap_gbp,
+      seed_spent: await storage.costEvents.spendFor({
+        agent: agent.id,
+        since: day,
+        excludeSteps: ex,
+      }),
+    });
   if (isExplore(task)) {
     const wk = weekStart(now);
     scopes.push({
@@ -293,10 +323,11 @@ export async function reserveForStep(
   task: StoredTask,
   amount: number,
   now: Date,
+  agents?: AgentsConfig,
 ): Promise<string> {
   const id = crypto.randomUUID();
   const explore = isExplore(task);
-  const r = await port.reserve(id, amount, await scopesFor(storage, cfg, task, now));
+  const r = await port.reserve(id, amount, await scopesFor(storage, cfg, task, now, agents));
   if (!r.ok) {
     await storage.budgetEvents.put({
       id,
@@ -308,7 +339,17 @@ export async function reserveForStep(
       status: "refused",
       reason: `${r.scope}: £${r.used.toFixed(2)} of £${r.cap.toFixed(2)} used`,
     });
-    if (!r.scope.startsWith("task:")) await storage.controls.set(K.queuePaused, true, "budget");
+    // A task's or ticket's own cap stops only that work; any shared cap (playbook, agent, global,
+    // explore) pauses the queue.
+    if (r.scope.startsWith("ticket:"))
+      await blockTicketForBudget({ storage, now: () => now }, r.scope.slice("ticket:".length), {
+        cap: r.cap,
+        used: r.used,
+        asked: amount,
+        task_id: task.task_id,
+      });
+    else if (!r.scope.startsWith("task:"))
+      await storage.controls.set(K.queuePaused, true, "budget");
     await storage.alerts.raise(
       "spend_cap",
       `Budget refused for ${task.playbook}: ${r.scope} has £${Math.max(0, r.cap - r.used).toFixed(2)} left of £${r.cap.toFixed(2)}`,

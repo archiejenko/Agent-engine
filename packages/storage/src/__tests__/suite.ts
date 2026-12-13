@@ -20,6 +20,29 @@ const migrateAll = async (h: Harness) => {
 };
 
 /** The same behaviour is required of every adapter. Run this suite once per adapter. */
+/** A plain ticket for storage tests (core build Phase 2: every task needs one). */
+const testTicket = () => ({
+  ticket_id: `tk_${crypto.randomUUID()}`,
+  type: "task" as const,
+  title: "test",
+  summary: "",
+  priority: "normal" as const,
+  parent_ticket_id: null,
+  created_by: "test",
+  assigned_agent: null,
+  subject_ref: null,
+  budget_cap_gbp: 0,
+  cost_to_serve_gbp: null,
+  cost_to_serve_basis: null,
+  cost_to_acquire_gbp: null,
+  cost_to_acquire_basis: null,
+  market: null,
+  finding_key: null,
+  synthetic: true,
+  requires_approval: false,
+  at: new Date().toISOString(),
+});
+
 export function storageSuite(adapter: string, makeHarness: () => Promise<Harness>) {
   describe(`Storage contract on ${adapter}`, () => {
     let h: Harness;
@@ -348,8 +371,13 @@ export function storageSuite(adapter: string, makeHarness: () => Promise<Harness
         cost_gbp: 0,
         priority: "outreach",
       };
-      const a = await s.tasks.insertIdempotent(task);
-      const b = await s.tasks.insertIdempotent({ ...task, task_id: crypto.randomUUID() });
+      const { ticket } = await s.tickets.insert(testTicket());
+      const a = await s.tasks.insertIdempotent({ ...task, ticket_id: ticket.ticket_id });
+      const b = await s.tasks.insertIdempotent({
+        ...task,
+        task_id: crypto.randomUUID(),
+        ticket_id: ticket.ticket_id,
+      });
       expect(b.task_id).toBe(a.task_id); // same key → same task
       await s.tasks.update(a.task_id, { status: "running", state: { step: "draft" } });
       await s.tasks.addCost(a.task_id, 0.05);
@@ -407,6 +435,25 @@ export function storageSuite(adapter: string, makeHarness: () => Promise<Harness
       ).toBeCloseTo(0.05, 12);
       expect(await s.costEvents.spendSince(since, { playbook: "other" })).toBe(0);
       expect(await s.costEvents.spendSince(since)).toBeCloseTo(2.05, 12);
+      // Core build Phase 2: spend per ticket and per agent (for caps) counts live, non-simulated
+      // calls. Like the global day, fake-model (synthetic) spend counts, so rehearsals hit caps too.
+      await ev({ ticket_id: ticket.ticket_id, agent: "campaign_manager", amount_gbp: 0.3 });
+      await ev({ ticket_id: ticket.ticket_id, agent: "campaign_manager", dry_run: true });
+      await ev({ ticket_id: ticket.ticket_id, agent: "campaign_manager", mode: "sandbox" });
+      await ev({ ticket_id: ticket.ticket_id, agent: "campaign_manager", synthetic: true });
+      // The earlier rows above are for task a, so storage gave them its ticket too (£2.05, £2 of it
+      // print and postage, which the caps leave out).
+      expect(await s.costEvents.spendFor({ ticket: ticket.ticket_id })).toBeCloseTo(2.4, 12);
+      expect(
+        await s.costEvents.spendFor({ ticket: ticket.ticket_id, excludeSteps: ["print_and_post"] }),
+      ).toBeCloseTo(0.4, 12);
+      expect(await s.costEvents.spendFor({ agent: "campaign_manager", since })).toBeCloseTo(
+        0.35,
+        12,
+      );
+      expect(await s.costEvents.spendFor({ agent: "researcher" })).toBe(0);
+      expect((await s.tasks.byIdempotencyKey(task.idempotency_key))?.task_id).toBe(a.task_id);
+      expect(await s.tasks.byIdempotencyKey("nope")).toBeNull();
       expect((await s.runLog.forTask(a.task_id))[0]?.output).toEqual({ text: "hi" });
 
       await s.approvals.add({
@@ -573,6 +620,32 @@ export function storageSuite(adapter: string, makeHarness: () => Promise<Harness
       // A stale "from" moves nothing and writes no event.
       expect(await move("proposed", "e2")).toBe(false);
       expect((await s.tickets.events(ticket.ticket_id)).map((e) => e.event_id)).not.toContain("e2");
+
+      // Core build Phase 2: a graph is pinned by compare-and-set; a stale "previous" changes nothing.
+      const pin = (previous: string | null, graph: unknown, id: string) =>
+        s.tickets.pinGraph({
+          ticket_id: ticket.ticket_id,
+          previous,
+          graph,
+          hash: "h",
+          at,
+          event: { event_id: id, ticket_id: ticket.ticket_id, at, actor: "t", kind: "graph" },
+        });
+      expect(await pin(null, { graphs: { a: 1 } }, "g1")).toBe(true);
+      expect(await pin(null, { graphs: { b: 1 } }, "g2")).toBe(false);
+      expect(JSON.parse((await s.tickets.rawGraph(ticket.ticket_id)) as string)).toEqual({
+        graphs: { a: 1 },
+      });
+      const evs = (await s.tickets.events(ticket.ticket_id)).map((e) => e.event_id);
+      expect(evs).toContain("g1");
+      expect(evs).not.toContain("g2");
+
+      // One open ticket per subject: a second insert hands back the open one.
+      const sub = { ...testTicket(), subject_ref: "campaign:suite" };
+      const first = await s.tickets.insert(sub);
+      const second = await s.tickets.insert({ ...testTicket(), subject_ref: "campaign:suite" });
+      expect(first.created).toBe(true);
+      expect(second).toMatchObject({ created: false, ticket: { ticket_id: sub.ticket_id } });
     });
 
     it("returns null for unknown rows", async () => {

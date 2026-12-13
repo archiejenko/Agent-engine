@@ -6,7 +6,13 @@ import type { Storage, StoredTask } from "@ae/storage";
 import { type BudgetPort, releaseStep, reserveForStep, settleStep } from "./budget.ts";
 import { checkSpend, queuePaused, SpendCapError } from "./controls.ts";
 import { playbooksPausedByKeys } from "./keys.ts";
-import { type CostMode, meteredModel, taskMeter, withMeter } from "./metered-model.ts";
+import {
+  type CostMode,
+  guardedModel,
+  meteredModel,
+  taskMeter,
+  withMeter,
+} from "./metered-model.ts";
 import type { LoadedPlaybook } from "./playbook.ts";
 import type { ToolCallRecord, ToolRegistry, ToolResult } from "./tools.ts";
 
@@ -101,11 +107,33 @@ export class PlaybookRunner {
   private readonly model: ModelClient;
 
   constructor(private readonly d: RunnerDeps) {
-    this.model = meteredModel(d.model, {
+    const metered = meteredModel(d.model, {
       storage: d.storage,
       models: d.models,
       ...(d.costMode ? { mode: d.costMode } : {}),
       ...(d.now ? { now: d.now } : {}),
+    });
+    // Core build Phase 2: every model call holds its worst-case cost on the hard budget (task,
+    // ticket, playbook, agent, global day) before it runs, and settles the real cost after.
+    this.model = guardedModel(metered, {
+      models: d.models,
+      guard: async (meter, worst) => {
+        const budget = this.d.budget;
+        const task = meter.task_id ? await this.d.storage.tasks.get(meter.task_id) : null;
+        if (!budget || !task) return null;
+        const id = await reserveForStep(
+          this.d.storage,
+          this.d.infra,
+          budget,
+          task,
+          worst,
+          this.now(),
+        );
+        return {
+          settle: (actual: number) =>
+            settleStep(this.d.storage, budget, id, task, worst, actual).then(() => undefined),
+        };
+      },
     });
   }
 
@@ -321,22 +349,10 @@ export class PlaybookRunner {
       })),
       retryReason,
     };
-    // Hold back the most this step may spend (never more than the task has left) before it runs.
-    const hold = Math.max(
-      0,
-      Math.min(this.d.infra.caps.step_reservation_gbp, fresh.budget_gbp - fresh.cost_gbp),
-    );
-    const reservation = this.d.budget
-      ? await reserveForStep(this.d.storage, this.d.infra, this.d.budget, fresh, hold, this.now())
-      : null;
-    let res: Awaited<ReturnType<typeof roleImpl>>;
-    try {
-      res = await roleImpl(ctx);
-    } catch (e) {
-      if (reservation && this.d.budget)
-        await releaseStep(this.d.storage, this.d.budget, reservation, fresh, hold);
-      throw e;
-    }
+    // Core build Phase 2: no flat hold per step any more. Each model call inside the step holds its own
+    // worst case (the meter's guard) and each paid tool its price or maximum (the registry), so the
+    // budget is checked before every call, never after.
+    const res: Awaited<ReturnType<typeof roleImpl>> = await roleImpl(ctx);
     const usage = res.usage ?? { input_tokens: 0, output_tokens: 0 };
     const price = res.model
       ? (this.d.models.prices[res.model] ?? this.d.models.prices["fake-model"])
@@ -354,8 +370,6 @@ export class PlaybookRunner {
     // the task's cost and (via onCommit) its new state in core; the run log in telemetry. The call's
     // cost event was already written as the call returned, so the tracker never waits for this.
     await this.d.storage.unit(async (s) => {
-      if (reservation && this.d.budget)
-        await settleStep(s, this.d.budget, reservation, fresh, hold, cost);
       await s.runLog.append({
         task_id: task.task_id,
         step_id: retryReason ? `${step.id}` : step.id,

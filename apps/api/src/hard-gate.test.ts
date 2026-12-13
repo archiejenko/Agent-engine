@@ -156,7 +156,7 @@ describe("the hard gate: an unapproved business is touched by nothing", () => {
           idempotency_key: `hard-gate:tools:${lane}`,
           playbook: "sme_outreach",
           revenue_path: "sme_outreach",
-          source_ref: `entity:${company}`,
+          source_ref: `test:entity:${company}`,
           lane,
         })
       ).task as StoredTask;
@@ -208,7 +208,7 @@ describe("the hard gate: an unapproved business is touched by nothing", () => {
           idempotency_key: `hard-gate:${playbook}`,
           playbook,
           revenue_path: "sme_outreach",
-          source_ref: `entity:${company}`,
+          source_ref: `test:entity:${company}`,
           lane: "open",
         },
       );
@@ -248,7 +248,7 @@ describe("the hard gate: an unapproved business is touched by nothing", () => {
       idempotency_key: "hard-gate:api",
       playbook: "sme_outreach",
       revenue_path: "sme_outreach",
-      source_ref: `entity:${company}`,
+      source_ref: `test:entity:${company}`,
       lane: "open",
     });
     await service.runQueued();
