@@ -2795,3 +2795,19 @@ and that follow-ups skipped the send gate. Archie asked for structural fixes.
   Node runtime. On the Worker, with no verified email, it throws and the request gets a 403
   `no_verified_actor`.
 - L1–L3 and L5–L8 are in `docs/backlog.md` (items 5–11).
+
+## 2026-12-14: Departments plan, decisions A–D (Archie)
+
+Plan: `brain/build-reports/departments-plan.md`.
+
+- **A. Build now, in dry-run.** Steps 1–4 are built on `claude/gifted-gauss-hakgez` alongside go-live.
+  Everything is simulated, and nothing reaches production until Archie approves each gate. This lifts the
+  2026-12-13 "no new features" freeze for this plan only.
+- **B. Memory lives in the Vault (D1 `note_versions`), not R2.** It already gives versions, rollback,
+  provenance (rule 21) and a viewer. Paths: `memory/<department>/…` and `memory/company/…`.
+- **C. Models return typed answers and code acts.** No free tool-calling loops. Tools such as
+  `set_followup` are applied by code through the tool registry, so there's no tool-call translator per
+  provider.
+- **D. ICP judges are a pass/fail checklist.** Code filters the variants, and the existing bandit ranks
+  the survivors on real replies. Rule 4 is unchanged.
+- **E–J are still open** (plan §4).
