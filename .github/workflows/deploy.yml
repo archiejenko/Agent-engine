@@ -53,6 +53,9 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          # Review fix 5: the Access check fails unless every policy guarding the dashboard lets in this
+          # email only. A repository secret (never committed); the Worker has its own copy as a secret.
+          OWNER_EMAIL: ${{ secrets.OWNER_EMAIL }}
 
       # Fail closed: without logging in, the page must redirect to Access and /api must never answer.
       - name: Check the site is still behind Access

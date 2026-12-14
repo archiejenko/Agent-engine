@@ -10,6 +10,11 @@ export interface OutboundEmail {
   ref?: string;
   /** The canonical business, for suppression scopes at the provider. */
   business_id?: string | null;
+  /**
+   * Review fix 8 (2026-12-14): who is sending: the playbook of the task that asked (e.g. "sme_outreach",
+   * "_watcher"). The live send guard checks this real actor against the watcher/fixer deny-list.
+   */
+  actor?: string;
 }
 
 export interface EmailSender {

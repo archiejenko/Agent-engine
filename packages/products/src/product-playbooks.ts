@@ -67,6 +67,7 @@ export function registerProductTools(
           subject: a.subject,
           body: a.html,
           task_id: task.task_id,
+          actor: task.playbook,
         },
         dryRun,
       );

@@ -50,13 +50,43 @@ function match(domain: string, url: Target): { hostExact: boolean; pathLen: numb
   return { hostExact, pathLen: p === "/" ? 0 : p.length };
 }
 
+/**
+ * Review fix 6 (2026-12-14): an include rule that lets in anyone at all, however it's written: Everyone,
+ * an IP range of the whole internet (0.0.0.0/0 or ::/0), or a country rule (everyone in that country,
+ * with no login).
+ */
+export function opensToEveryone(rule: Record<string, unknown>): boolean {
+  if ("everyone" in rule) return true;
+  if ("geo" in rule) return true;
+  const ip = (rule.ip as { ip?: string } | undefined)?.ip;
+  if (typeof ip === "string" && /\/0$/.test(ip.trim())) return true;
+  return false;
+}
+
 /** A policy that lets anyone in without logging in. */
 const bypassesEveryone = (a: AccessApp) =>
   a.policies.some(
-    (p) =>
-      p.decision === "bypass" &&
-      (p.include ?? []).some((r) => Object.keys(r).length === 1 && "everyone" in r),
+    (p) => p.decision === "bypass" && (p.include ?? []).some((r) => opensToEveryone(r)),
   );
+
+/**
+ * Review fix 5 (2026-12-14): a policy is limited to Archie when it is an Allow (or a Deny, which only
+ * keeps people out) whose every include rule is exactly Archie's email. Anything else (a Bypass, an
+ * email domain, a group, an IP range, a country, Everyone, a service token) lets someone else in.
+ */
+export function ownerOnly(p: AccessPolicy, ownerEmail: string): boolean {
+  if (p.decision === "deny") return true;
+  if (p.decision !== "allow") return false;
+  const inc = p.include ?? [];
+  return (
+    inc.length > 0 &&
+    inc.every((r) => {
+      if (Object.keys(r).length !== 1 || !("email" in r)) return false;
+      const e = (r.email as { email?: string } | undefined)?.email;
+      return typeof e === "string" && e.trim().toLowerCase() === ownerEmail.trim().toLowerCase();
+    })
+  );
+}
 
 /** The app Access would apply, ranked both ways (see above); null when no app covers the URL. */
 function winners(apps: AccessApp[], url: Target): [AccessApp, AccessApp] | null {
@@ -83,7 +113,7 @@ export interface AccessVerdict {
 
 export function accessVerdict(
   apps: AccessApp[],
-  o: { publicHost: string | null; dashboardHost: string },
+  o: { publicHost: string | null; dashboardHost: string; ownerEmail: string | null },
 ): AccessVerdict {
   const lines: string[] = [];
   let ok = true;
@@ -102,8 +132,35 @@ export function accessVerdict(
     );
   else pass(`${o.dashboardHost}/api is behind Access ("${dash[0].name}")`);
 
+  // Review fix 5: every Access app that guards the dashboard (or the private part of the public host)
+  // must let in Archie's email and nobody else.
+  const guarding = new Map<string, AccessApp>();
+  const guard = (host: string, path: string) => {
+    for (const a of winners(apps, { host, path }) ?? []) guarding.set(a.name, a);
+  };
+  for (const path of ["/", "/api/health", "/index.html", "/inbox"]) guard(o.dashboardHost, path);
+  if (o.publicHost) for (const path of PRIVATE_PROBE_PATHS) guard(o.publicHost, path);
+  if (!o.ownerEmail)
+    fail(
+      "OWNER_EMAIL isn't set: the check can't tell whether the Access policies are limited to you",
+    );
+  else
+    for (const a of guarding.values()) {
+      const loose = a.policies.filter((p) => !ownerOnly(p, o.ownerEmail as string));
+      if (loose.length)
+        fail(
+          `Access app "${a.name}" lets in more than your email: ${loose
+            .map((p) => `${p.decision} ${JSON.stringify(p.include ?? [])}`)
+            .join("; ")}. Limit every policy to your email only`,
+        );
+      else pass(`Access app "${a.name}" lets in your email only`);
+    }
+
   if (o.publicHost === null) {
-    lines.push("skip no PUBLIC_BASE_URL: claim pages answer on no host, so nothing is public");
+    // Review fix 6: an empty PUBLIC_BASE_URL is a failure, not a skip.
+    fail(
+      "PUBLIC_BASE_URL is empty: set the public host (docs/runbooks/deploy.md → Public host) before deploying",
+    );
     return { ok, lines };
   }
   if (o.publicHost === o.dashboardHost)
@@ -178,11 +235,28 @@ export function parseJsonc(text: string): unknown {
   return JSON.parse(out.replace(/,(\s*[}\]])/g, "$1"));
 }
 
-/** What the Worker's wrangler.jsonc says about hosts and the claim rate limit. */
-export function wranglerHosts(text: string) {
+/** A URL's host, lower case; null for an empty or unreadable value. */
+const hostOf = (v: string | undefined | null): string | null => {
+  if (!v?.trim()) return null;
+  try {
+    return new URL(v.trim()).hostname.toLowerCase();
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * What the Worker's wrangler.jsonc (and the shell running the check) say about hosts and the claim rate
+ * limit. Review fix 6: PUBLIC_BASE_URL is read however it's configured: the shell's environment
+ * (or .dev.vars), the top-level "vars", and every "env.<name>.vars". The live Worker's own value is
+ * compared by scripts/check-access.ts. Differing values are reported, never guessed between.
+ */
+export function wranglerHosts(text: string, env: Record<string, string | undefined> = {}) {
   const c = parseJsonc(text) as {
+    name?: string;
     routes?: { pattern: string; custom_domain?: boolean }[];
     vars?: Record<string, string>;
+    env?: Record<string, { vars?: Record<string, string> }>;
     ratelimits?: {
       name: string;
       namespace_id: string;
@@ -191,13 +265,77 @@ export function wranglerHosts(text: string) {
   };
   const routes = c.routes ?? [];
   const dashboardHost = routes[0]?.pattern.toLowerCase() ?? "";
-  const base = c.vars?.PUBLIC_BASE_URL ?? "";
-  let publicHost: string | null = null;
-  if (base) publicHost = new URL(base).hostname.toLowerCase();
+  const sources: { where: string; value: string }[] = [];
+  const add = (where: string, v: string | undefined) => {
+    if (v !== undefined) sources.push({ where, value: v });
+  };
+  add("the shell's PUBLIC_BASE_URL", env.PUBLIC_BASE_URL);
+  add('wrangler.jsonc "vars"', c.vars?.PUBLIC_BASE_URL);
+  for (const [name, e] of Object.entries(c.env ?? {}))
+    add(`wrangler.jsonc "env.${name}.vars"`, e.vars?.PUBLIC_BASE_URL);
+  const hosts = sources.map((x) => ({ ...x, host: hostOf(x.value) }));
+  const set = [...new Set(hosts.map((h) => h.host).filter((h): h is string => h !== null))];
+  const unreadable = hosts.filter((h) => h.value.trim() && h.host === null);
   return {
+    workerName: c.name ?? null,
     dashboardHost,
-    publicHost,
+    publicHost: set.length === 1 ? (set[0] as string) : null,
+    /** Where PUBLIC_BASE_URL was found, and any disagreement or unreadable value (each fails the check). */
+    publicHostSources: hosts,
+    publicHostProblem:
+      set.length > 1
+        ? `PUBLIC_BASE_URL differs between ${hosts
+            .filter((h) => h.host)
+            .map((h) => `${h.where} (${h.host})`)
+            .join(" and ")}`
+        : unreadable.length
+          ? `PUBLIC_BASE_URL in ${unreadable.map((h) => h.where).join(", ")} isn't a URL`
+          : null,
+    /** Archie's email for the Access policy check (review fix 5): the shell's OWNER_EMAIL or a var. */
+    ownerEmail: (env.OWNER_EMAIL ?? c.vars?.OWNER_EMAIL ?? "").trim().toLowerCase() || null,
     customDomains: routes.filter((r) => r.custom_domain).map((r) => r.pattern.toLowerCase()),
     claimRateLimit: c.ratelimits?.find((r) => r.name === "CLAIM_RATE_LIMIT") ?? null,
+  };
+}
+
+/**
+ * Review fix 6: compares the deployed Worker's own PUBLIC_BASE_URL binding (Cloudflare API, script
+ * settings → bindings) with the host the config gives. A plain-text var is read and must match; a
+ * secret can't be read back, so it passes only if the config also names a host (the deploy then sets
+ * the same value). Returns the host to check and a problem (each problem fails the check).
+ */
+export function liveHost(
+  bindings: { type?: string; name?: string; text?: string }[] | null,
+  configHost: string | null,
+): { host: string | null; problem: string | null; line: string | null } {
+  const b = (bindings ?? []).find((x) => x.name === "PUBLIC_BASE_URL");
+  if (!b) return { host: configHost, problem: null, line: null };
+  if (b.type === "plain_text") {
+    const h = hostOf(b.text);
+    if (configHost && h && h !== configHost)
+      return {
+        host: null,
+        problem: `the live Worker's PUBLIC_BASE_URL (${h}) differs from the config (${configHost})`,
+        line: null,
+      };
+    if (!h && b.text?.trim())
+      return { host: null, problem: "the live Worker's PUBLIC_BASE_URL isn't a URL", line: null };
+    return {
+      host: configHost ?? h,
+      problem: null,
+      line: h ? `ok   the live Worker's PUBLIC_BASE_URL is ${h}` : null,
+    };
+  }
+  if (!configHost)
+    return {
+      host: null,
+      problem:
+        "the live Worker's PUBLIC_BASE_URL is a secret the check can't read: also put the same URL in the deploy shell's PUBLIC_BASE_URL",
+      line: null,
+    };
+  return {
+    host: configHost,
+    problem: null,
+    line: `ok   the live Worker's PUBLIC_BASE_URL is a secret (unreadable); checking ${configHost} from the config`,
   };
 }

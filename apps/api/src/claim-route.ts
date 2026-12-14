@@ -27,6 +27,7 @@ import {
 import type { Storage } from "@ae/storage";
 import type { Hono } from "hono";
 import { z } from "zod";
+import { actorOf, LOCAL_ACTOR } from "./access.ts";
 import { NOINDEX } from "./public-host.ts";
 
 /**
@@ -330,9 +331,7 @@ export function mountClaims(app: Hono<any>, deps: ClaimDeps) {
     const s = deps.storage(c.env);
     const r = await createOfferLink(s, {
       touch_id: b.data.touch_id,
-      created_by: c.req.header("cf-access-authenticated-user-email")
-        ? "archie"
-        : "archie (local dashboard)",
+      created_by: actorOf(c) === LOCAL_ACTOR ? LOCAL_ACTOR : "archie",
       now: new Date(),
     });
     if ("refused" in r) return c.json({ error: r.refused }, 409);
@@ -366,7 +365,7 @@ export function mountClaims(app: Hono<any>, deps: ClaimDeps) {
         "claim_publish",
         `claim:${claim.id}`,
         b.data.approve ? "publish" : "not_yet",
-        c.req.header("cf-access-authenticated-user-email") ?? "archie (local dashboard)",
+        actorOf(c),
       );
       return c.json({ ok: !x.error, decision_id: x.id });
     } catch (e) {

@@ -6,7 +6,15 @@ import { createOfferLink, newOfferToken, OFFER_TOKEN } from "@ae/opportunity";
 import { FakeStripe } from "@ae/ports";
 import type { DecisionRow, StoredTask } from "@ae/storage";
 import { describe, expect, it } from "vitest";
-import { type AccessApp, accessVerdict, toAccessApp, wranglerHosts } from "./access-check.ts";
+import {
+  type AccessApp,
+  accessVerdict,
+  liveHost,
+  opensToEveryone,
+  ownerOnly,
+  toAccessApp,
+  wranglerHosts,
+} from "./access-check.ts";
 import { createApp } from "./app.ts";
 import { entity, type Harness, opportunityHarness } from "./gates/opportunity-harness.ts";
 import { memoryRateLimiter, PUBLIC_ACCESS_PATHS } from "./public-host.ts";
@@ -118,7 +126,11 @@ const WHOLE_HOST_BYPASS: AccessApp = {
   name: "whole host",
   domains: ["sites.ejtech.co.uk"],
 };
-const hosts = { publicHost: "sites.ejtech.co.uk", dashboardHost: "engine.ejtech.co.uk" };
+const hosts = {
+  publicHost: "sites.ejtech.co.uk" as string | null,
+  dashboardHost: "engine.ejtech.co.uk",
+  ownerEmail: "owner@example.com" as string | null,
+};
 
 describe("condition 1: claim pages are on the public Bypass host, never behind Access", () => {
   it("the Access check fails while only the domain-wide Access app covers the public host", () => {
@@ -129,8 +141,9 @@ describe("condition 1: claim pages are on the public Bypass host, never behind A
   it("passes with a Bypass-for-Everyone app on the public host, and the dashboard stays behind Access", () => {
     const v = accessVerdict([DOMAIN_WIDE, BYPASS], hosts);
     expect(v.ok).toBe(true);
-    // the dashboard's /api, the 7 public paths, and "everything else is behind Access"
-    expect(v.lines.filter((l) => l.startsWith("ok"))).toHaveLength(9);
+    // the dashboard's /api, "engine lets in your email only", the 7 public paths, and
+    // "everything else is behind Access"
+    expect(v.lines.filter((l) => l.startsWith("ok"))).toHaveLength(10);
   });
   it("follow-up 2: a Bypass on the whole public host fails (/, the dashboard's files, /api, letters)", () => {
     const v = accessVerdict([DOMAIN_WIDE, WHOLE_HOST_BYPASS], hosts);
@@ -185,10 +198,91 @@ describe("condition 1: claim pages are on the public Bypass host, never behind A
     expect(v.ok).toBe(false);
     expect(v.lines.join("\n")).toMatch(/engine\.ejtech\.co\.uk\/api would be public/);
   });
-  it("no public host: nothing is public, the check passes and says why", () => {
+  it("review fix 6: no public host FAILS (it used to skip)", () => {
     const v = accessVerdict([DOMAIN_WIDE], { ...hosts, publicHost: null });
-    expect(v).toMatchObject({ ok: true });
-    expect(v.lines.join("\n")).toMatch(/skip no PUBLIC_BASE_URL/);
+    expect(v.ok).toBe(false);
+    expect(v.lines.join("\n")).toMatch(/FAIL PUBLIC_BASE_URL is empty/);
+  });
+  it("review fix 6: 0.0.0.0/0, ::/0, a country rule and Everyone all count as open to everyone", () => {
+    expect(opensToEveryone({ everyone: {} })).toBe(true);
+    expect(opensToEveryone({ ip: { ip: "0.0.0.0/0" } })).toBe(true);
+    expect(opensToEveryone({ ip: { ip: "::/0" } })).toBe(true);
+    expect(opensToEveryone({ geo: { country_code: "GB" } })).toBe(true);
+    expect(opensToEveryone({ ip: { ip: "203.0.113.0/24" } })).toBe(false);
+    expect(opensToEveryone({ email: { email: "owner@example.com" } })).toBe(false);
+    for (const rule of [{ ip: { ip: "0.0.0.0/0" } }, { geo: { country_code: "GB" } }]) {
+      const open = { ...BYPASS, policies: [{ decision: "bypass", include: [rule] }] };
+      // a 0.0.0.0/0 or country Bypass on the whole host opens the dashboard's paths: fails
+      const wide = { ...open, name: "wide", domains: ["*.ejtech.co.uk"] };
+      expect(accessVerdict([wide], hosts).ok).toBe(false);
+    }
+  });
+  it("review fix 5: a guarding Access policy that isn't limited to the owner's email fails", () => {
+    expect(ownerOnly(DOMAIN_WIDE.policies[0] as never, "OWNER@example.com")).toBe(true);
+    const loose: [string, Record<string, unknown>[]][] = [
+      ["domain", [{ email_domain: { domain: "example.com" } }]],
+      ["everyone", [{ everyone: {} }]],
+      ["login methods", [{ login_method: { id: "otp" } }]],
+      ["other person", [{ email: { email: "owner@example.com" } }, { email: { email: "x@y.z" } }]],
+      ["group", [{ group: { id: "g1" } }]],
+      ["whole internet", [{ ip: { ip: "0.0.0.0/0" } }]],
+      ["country", [{ geo: { country_code: "GB" } }]],
+    ];
+    for (const [why, include] of loose) {
+      const app = { ...DOMAIN_WIDE, policies: [{ decision: "allow", include }] };
+      const v = accessVerdict([app, BYPASS], hosts);
+      expect(v.ok, why).toBe(false);
+      expect(v.lines.join("\n"), why).toMatch(/lets in more than your email/);
+    }
+    // a deny policy alongside the owner's allow is fine
+    const withDeny = {
+      ...DOMAIN_WIDE,
+      policies: [...DOMAIN_WIDE.policies, { decision: "deny", include: [{ everyone: {} }] }],
+    };
+    expect(accessVerdict([withDeny, BYPASS], hosts).ok).toBe(true);
+    // no owner email configured: fails rather than guess
+    expect(accessVerdict([DOMAIN_WIDE, BYPASS], { ...hosts, ownerEmail: null }).ok).toBe(false);
+  });
+  it("review fix 6: PUBLIC_BASE_URL is read from the shell, vars and env vars; disagreement fails", () => {
+    const cfg = (o: Record<string, unknown>) =>
+      JSON.stringify({ name: "ae", routes: [{ pattern: "engine.ejtech.co.uk" }], ...o });
+    expect(
+      wranglerHosts(cfg({}), { PUBLIC_BASE_URL: "https://sites.ejtech.co.uk" }).publicHost,
+    ).toBe("sites.ejtech.co.uk");
+    expect(
+      wranglerHosts(cfg({ env: { production: { vars: { PUBLIC_BASE_URL: "https://a.b.c/" } } } }))
+        .publicHost,
+    ).toBe("a.b.c");
+    const clash = wranglerHosts(cfg({ vars: { PUBLIC_BASE_URL: "https://a.b.c" } }), {
+      PUBLIC_BASE_URL: "https://d.e.f",
+    });
+    expect(clash.publicHost).toBeNull();
+    expect(clash.publicHostProblem).toMatch(/differs/);
+    expect(
+      wranglerHosts(cfg({ vars: { PUBLIC_BASE_URL: "not a url" } })).publicHostProblem,
+    ).toMatch(/isn't a URL/);
+    expect(wranglerHosts(cfg({}), { OWNER_EMAIL: " Owner@Example.com " }).ownerEmail).toBe(
+      "owner@example.com",
+    );
+  });
+  it("review fix 6: the live Worker's PUBLIC_BASE_URL binding is compared with the config", () => {
+    const pt = (text: string) => [{ type: "plain_text", name: "PUBLIC_BASE_URL", text }];
+    expect(liveHost(pt("https://sites.ejtech.co.uk"), null).host).toBe("sites.ejtech.co.uk");
+    expect(liveHost(pt("https://other.ejtech.co.uk"), "sites.ejtech.co.uk").problem).toMatch(
+      /differs/,
+    );
+    const secret = [{ type: "secret_text", name: "PUBLIC_BASE_URL" }];
+    expect(liveHost(secret, null).problem).toMatch(/secret the check can't read/);
+    expect(liveHost(secret, "sites.ejtech.co.uk").host).toBe("sites.ejtech.co.uk");
+    expect(liveHost([], null)).toMatchObject({ host: null, problem: null });
+  });
+  it("review fix 6: a failed --live check says the deploy is ALREADY LIVE", () => {
+    const src = readFileSync(
+      fileURLToPath(new URL("../../../scripts/check-access.ts", import.meta.url)),
+      "utf8",
+    );
+    expect(src).toMatch(/ALREADY LIVE/);
+    expect(src).not.toMatch(/nothing to check/);
   });
   it("reads the Cloudflare API's application shapes (destinations, the older self_hosted_domains)", () => {
     expect(

@@ -298,6 +298,7 @@ export function registerOutreachTools(
           subject: a.subject,
           body,
           task_id: task.task_id,
+          actor: task.playbook,
           headers: { "List-Unsubscribe": `<mailto:${sender}?subject=unsubscribe>` },
           ref: `${a.thread_id}#${a.attempt}`,
           business_id:

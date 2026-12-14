@@ -2,6 +2,7 @@ import {
   loadDecisionsConfig,
   loadInfraConfig,
   loadProductsConfig,
+  loadSmartleadConfig,
   loadTelegramConfig,
   loadTriggersConfig,
   loadUniverseConfig,
@@ -36,7 +37,12 @@ import {
   type WorkflowPort,
   weekStart,
 } from "@ae/infra";
-import { handleSmartleadWebhook, makeSuppressor } from "@ae/nodes";
+import {
+  enforcePauses,
+  handleSmartleadWebhook,
+  makeSuppressor,
+  precheckSmartleadDelivery,
+} from "@ae/nodes";
 import { reviewQueue } from "@ae/opportunity";
 import type { SmartleadApi, TelegramApi } from "@ae/ports";
 import {
@@ -59,6 +65,7 @@ import {
 } from "@ae/verification";
 import { Hono, type MiddlewareHandler } from "hono";
 import { z } from "zod";
+import { actorOf } from "./access.ts";
 import { mountAnalytics } from "./analytics-routes.ts";
 import { BRAIN_NOTES } from "./brain.generated.ts";
 import { CACHED_ROUTES, type CacheStore, cacheMiddleware } from "./cache.ts";
@@ -81,6 +88,7 @@ import {
 } from "./public-host.ts";
 import { mountQueue } from "./queue-routes.ts";
 import { mountResearch } from "./research-routes.ts";
+import { safeErrorLine } from "./safe-error.ts";
 import { mountSources } from "./sources-routes.ts";
 import { mountTickets } from "./tickets-routes.ts";
 import { mountV3 } from "./v3-routes.ts";
@@ -224,9 +232,8 @@ export function createApp(deps: AppDeps) {
     ...(deps.decide ? { decideTask: deps.decide } : {}),
     ...(deps.workflows ? { workflows: deps.workflows(env) } : {}),
   });
-  // biome-ignore lint/suspicious/noExplicitAny: Hono context type is generic across runtimes.
-  const accessUser = (c: any): string =>
-    c.req.header("cf-access-authenticated-user-email") ?? "archie (local dashboard)";
+  // Review fix 5: the actor comes from the verified Access token only (see access.ts actorOf).
+  const accessUser = actorOf;
   const viaDecision = async (
     // biome-ignore lint/suspicious/noExplicitAny: Hono context type is generic across runtimes.
     c: any,
@@ -784,18 +791,28 @@ export function createApp(deps: AppDeps) {
     return c.json({ checkout_url: session.url, session_id: session.id });
   });
 
+  // Review fix 9: the size limit and the signature are checked before anything reads the database.
   app.post("/webhooks/smartlead", async (c) => {
+    const secret = deps.smartlead?.webhookSecret ?? null;
+    if (!secret) return c.json({ error: "webhook_secret_not_set" }, 503);
+    const max = loadSmartleadConfig().webhook.max_body_bytes;
+    if (Number(c.req.header("content-length") ?? 0) > max)
+      return c.json({ error: "too_large" }, 413);
+    const req = {
+      raw: await c.req.text(),
+      id: c.req.header("webhook-id") ?? null,
+      timestamp: c.req.header("webhook-timestamp") ?? null,
+      signature: c.req.header("webhook-signature") ?? null,
+    };
+    const pre = await precheckSmartleadDelivery(req, secret, new Date());
+    if (pre) return c.json(pre.body, pre.status as 400);
+    // Only a signed delivery gets this far.
     const storage = deps.storage(c.env);
     const dryRun = !(await externalActionsAllowed(storage, loadInfraConfig(), "sme_outreach"));
     const r = await handleSmartleadWebhook(
       { storage, api: deps.smartlead?.api ?? null, now: () => new Date(), synthetic: false },
-      {
-        raw: await c.req.text(),
-        id: c.req.header("webhook-id") ?? null,
-        timestamp: c.req.header("webhook-timestamp") ?? null,
-        signature: c.req.header("webhook-signature") ?? null,
-      },
-      deps.smartlead?.webhookSecret ?? null,
+      req,
+      secret,
       { dryRun, suppress: suppressFor(c.env) },
     );
     return c.json(r.body, r.status as 200);
@@ -831,6 +848,16 @@ export function createApp(deps: AppDeps) {
         ...(t.enqueueAsk ? { enqueueAsk: t.enqueueAsk(c.env) } : {}),
       },
       update,
+    );
+    // Review fix 4: a /pause from Telegram reaches Smartlead at once (no calls unless something sends).
+    await enforcePauses(
+      {
+        storage: deps.storage(c.env),
+        api: deps.smartlead?.api ?? null,
+        now: () => new Date(),
+        synthetic: false,
+      },
+      "archie (telegram)",
     );
     return c.json({ ok: true });
   });
@@ -900,8 +927,17 @@ export function createApp(deps: AppDeps) {
       })
       .safeParse(await c.req.json().catch(() => null));
     if (!b.success) return c.json({ error: "bad_request" }, 400);
-    await setKillSwitch(deps.storage(c.env), b.data.scope, b.data.on, "archie (dashboard)");
-    return c.json({ ok: true });
+    const storage = deps.storage(c.env);
+    await setKillSwitch(storage, b.data.scope, b.data.on, "archie (dashboard)");
+    // Review fix 4: switching a kill switch ON pauses the Smartlead campaigns too, read back. The
+    // answer says what Smartlead confirmed; an unconfirmed pause is also an urgent incident.
+    const paused = b.data.on
+      ? await enforcePauses(
+          { storage, api: deps.smartlead?.api ?? null, now: () => new Date(), synthetic: false },
+          "archie (dashboard)",
+        )
+      : [];
+    return c.json({ ok: true, smartlead: paused });
   });
 
   // Controls → Suppress (Archie, 2026-12-02): a manual suppression from the dashboard. It goes through the
@@ -951,8 +987,16 @@ export function createApp(deps: AppDeps) {
   app.post("/api/controls/queue", async (c) => {
     const b = z.object({ paused: z.boolean() }).safeParse(await c.req.json().catch(() => null));
     if (!b.success) return c.json({ error: "bad_request" }, 400);
-    await setQueuePaused(deps.storage(c.env), b.data.paused, "archie (dashboard)");
-    return c.json({ ok: true });
+    const storage = deps.storage(c.env);
+    await setQueuePaused(storage, b.data.paused, "archie (dashboard)");
+    // Review fix 4: a paused queue pauses the Smartlead campaigns too (read back).
+    const paused = b.data.paused
+      ? await enforcePauses(
+          { storage, api: deps.smartlead?.api ?? null, now: () => new Date(), synthetic: false },
+          "archie (dashboard)",
+        )
+      : [];
+    return c.json({ ok: true, smartlead: paused });
   });
 
   app.post("/api/playbooks/:name/promote", async (c) => {
@@ -1120,7 +1164,8 @@ export function createApp(deps: AppDeps) {
     return c.json({ error: "not_found" }, 404);
   });
   app.onError((err, c) => {
-    console.error(err);
+    // Review fix 10: never the raw error object; a scrubbed one-line summary only.
+    console.error(safeErrorLine(err, c.req.method, c.req.url));
     return c.json({ error: "internal_error" }, 500);
   });
   return app;

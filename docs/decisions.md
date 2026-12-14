@@ -2695,3 +2695,76 @@ Plan: `brain/build-reports/os-country-aware-plan.md`. Gate: `docs/gates/os-m0b.m
   Fixes on one campaign or one inbox are unchanged.
 - **The go-live runbook is written** (`docs/runbooks/go-live.md`): from "Gate A complete" to the first
   campaign launch card. No new features after this (Archie).
+
+## 2026-12-14 — Review fixes 1–3: one spend gateway, one send gate
+
+An independent review of the branch found that the global cap wasn't the ceiling for every paid call,
+and that follow-ups skipped the send gate. Archie asked for structural fixes.
+
+- **One spend gateway** (`packages/infra/src/spend-gateway.ts`). Every model call (Claude, Gemini, the
+  Batch API) and every paid tool reserves its WORST-CASE cost before it runs: against the global day,
+  its ticket (or task) budget, its playbook's day and its agent's day. It settles the real cost after.
+  A refusal throws and the call never runs. An architecture test fails if new code builds a real model
+  or paid client anywhere else, meters a model without guarding it, or calls a model from a file
+  nobody has reviewed.
+- **No unreserved path.** A call that names no task, ticket or system budget is refused. Untasked calls
+  charge a named **system budget** (`packages/config/src/system-budgets.json`). Each one is a real
+  ticket per calendar month, capped at its monthly figure. When it is used up, calls are refused and the
+  ticket is blocked for budget until Archie tops it up on the normal card.
+- **Assumed system budget sizes** (rule 23, for Archie to confirm):
+  - replies £15 a month, at most £0.50 an hour (so mail sent to the reply address can't drive spend);
+  - idea questions £5; planner £10; lead explanations £5; workflows £5; Telegram asks £5;
+  - watcher explanations £30; website extraction £10; node eval runs £10.
+- **The budget counter sees all recorded spend.** Before, the Budget Durable Object read cost_events
+  once per scope per day and then ignored later rows. It now takes the larger of its own counter and
+  what's on record at each reservation.
+- **The caps count every real-money call:** live, planner and probe calls, and sandbox calls on the real
+  model. Only fake-model (synthetic) sandbox calls are left out. Before, only `live` counted.
+- **The ICP list ticket's cap is the list call's worst case**, worked out in code (£0.04 at today's
+  prices), not its expected cost (£0.006, which a worst-case hold could never fit). The card still
+  quotes the expected cost and shows the cap.
+- **The website extraction pipeline** (`ingestWebsites`, hand-run only, no Worker job calls it) keeps its
+  own meter and daily-cap check, because the verification package can't depend on infra. A test checks
+  it has no runtime caller.
+- **One send gate** (`assertCampaignMaySend` in `packages/nodes/src/email-provider.ts`). First emails
+  and follow-ups (replies in the thread) both need, in order:
+  1. the campaign active in the engine;
+  2. a valid dashboard launch approval by Archie for that campaign;
+  3. its settings read back safe from Smartlead;
+  4. the inbox healthy and under today's limit.
+
+  Follow-ups now count toward the inbox's daily limit. A paused campaign sends nothing.
+
+## 2026-12-14 — Review fixes 4–10 and the held first email
+
+- **Every pause reaches Smartlead and is read back (fix 4).** A pause by Archie (kill switch, queue
+  pause, dashboard or Telegram), a breaker, the watcher or the fixer now pauses the live Smartlead
+  campaign through the API (`pauseAtSmartlead`, swept by `enforcePauses`) and reads its status back. If
+  Smartlead doesn't confirm, an **urgent incident** says what Smartlead actually reports, never what we
+  meant to do. A queue pause by a spend cap ("budget"/"spend_cap") stops paid work but does not pause
+  Smartlead (it isn't about sending). Resuming means launching again from the dashboard card.
+- **The Worker lets in Archie's email only (fix 5).** `requireAccess` compares the verified token's email
+  with `OWNER_EMAIL` (a Worker secret Archie sets; never committed) and refuses anyone else, and anything
+  with no email (service tokens). With `OWNER_EMAIL` unset every request is refused. The actor on every
+  decision comes from the verified token (`actorOf`), never from a request header; an architecture test
+  fails if code reads the email header. The deploy check fails on any guarding Access policy that isn't
+  "Allow → exactly your email".
+- **The Access check (fix 6)** fails on an empty `PUBLIC_BASE_URL` (it used to skip), reads the host from
+  the shell/.dev.vars, every wrangler `vars` block and the live Worker's settings and fails if they
+  differ, treats `0.0.0.0/0`, `::/0`, country rules and Everyone as public, and a failed `--live` run
+  says the new version is already live. **The next deploy stops until `PUBLIC_BASE_URL` and
+  `OWNER_EMAIL` are set**, by design.
+- **Telegram plan approvals (fix 7)** count the plan's own budget (the larger of its `budgetGbp` and its
+  compiled worst case), not the estimate on the card, against the £50 limit and the rolling total.
+- **Deny-list (fix 8).** Resuming (breaker, postmaster, failing key), raising caps (budget split, "keep
+  running" on low runway), pool top-ups and launches are refused for the watcher and fixer inside the
+  decision effects themselves (`AGENT_DENIED_OPTIONS`), not only by `decide()`. The fixer gets a
+  pause-only `FixerStorage`, never the database. The kill-switch write scan now catches every spelling
+  and any unreadable key. A live send names its real actor (the task's playbook); one without an actor
+  is refused.
+- **Smartlead webhook (fix 9)** checks size (256 KB, config) and signature before any database read.
+- **Error logs (fix 10)** are one scrubbed line (no keys, tokens, emails, query strings or token paths),
+  never the raw error object.
+- **The held first email after Launch needs approving again.** Launch sends nothing by itself; an email
+  held for the launch goes back to Archie as a fresh draft card and sends only on a new approval. Why:
+  that approval was given before the campaign existed, and a launch approves a campaign, not an email.

@@ -445,7 +445,15 @@ export function registerClaimTools(
         );
       const body = `${a.body}\n\n${deps.cfg.sender.name}, ${deps.cfg.sender.company}\n${tradingDisclosure(deps.cfg.sender)}`;
       const r = await deps.email.send(
-        { to: a.to, from: sender, subject: a.subject, body, task_id: task.task_id, headers: {} },
+        {
+          to: a.to,
+          from: sender,
+          subject: a.subject,
+          body,
+          task_id: task.task_id,
+          actor: task.playbook,
+          headers: {},
+        },
         dryRun,
       );
       const id = await deps.storage.outbox.add({
@@ -597,6 +605,8 @@ export function fulfilmentWorkflow(d: FulfilmentDeps): WorkflowDef<{ claim_id: s
             untrusted: JSON.stringify(details),
             max_tokens: 800,
             meter: {
+              // Review fix 1+2: no task here, so charged to the "workflows" system budget.
+              system: "workflows",
               playbook: "claim_site",
               revenue_path: "claim_site",
               step_id: "draft_site",

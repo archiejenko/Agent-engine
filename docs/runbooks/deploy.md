@@ -158,7 +158,19 @@ The edge check comes from the Access app that covers the whole domain:
 3. Copy your **team domain**: `https://<team-name>.cloudflareaccess.com` (Zero Trust → Settings).
 4. Put both into `apps/api/wrangler.jsonc` under `vars` (`ACCESS_TEAM_DOMAIN`, `ACCESS_POLICY_AUD`).
    They are **not secret** (they identify the app; they don't grant access).
-5. Run the **Deploy** workflow again.
+5. **Your email, twice (review fix 5, 2026-12-14).** The Worker refuses any login that isn't your email,
+   and the deploy check refuses any Access policy that lets in more than your email. Neither value is
+   committed:
+   - Worker secret: `pnpm --filter @ae/api exec wrangler secret put OWNER_EMAIL` and type your email.
+     Until it's set every `/api` call answers `access_not_configured` (fail closed).
+   - GitHub: repository **Settings → Secrets and variables → Actions → New repository secret**, name
+     `OWNER_EMAIL`, value your email. (On your laptop: put `OWNER_EMAIL=...` in `.dev.vars`.)
+   Every policy on the Access apps that guard the dashboard must be **Allow → Include → Emails → your
+   address** and nothing else (no "Everyone", email domain, login method, group, IP range or country).
+6. Run the **Deploy** workflow again.
+
+Who did what: every decision and audit line records the email from the verified Access token, never a
+request header.
 
 The AUD tag never changes unless you delete and recreate that Access app. If you ever do, update the
 var and redeploy.
@@ -220,12 +232,22 @@ Steps (once, about 15 minutes):
 4. Make sure the rest of the public host is behind your login. If your `engine` Access app already covers
    `*.ejtech.co.uk`, nothing to do. If not, add `sites.ejtech.co.uk` (no path) to it. The more specific
    Bypass paths win over it.
-5. Give the deploy token read access to Access: **Account API tokens** → edit the token → add
-   **Account → Access: Apps and Policies → Read**. Without it the deploy stops with a 403 message.
+5. Give the deploy token read access to Access and to the Worker's settings: **Account API tokens** →
+   edit the token → add **Account → Access: Apps and Policies → Read** and **Account → Workers Scripts →
+   Read**. Without them the deploy stops with a 403 message.
 6. Run the Deploy workflow. The log shows `ok … is public ("public pages", Bypass)` for each path and
    `ok sites.ejtech.co.uk: everything but the public routes is behind Access`.
 
-With `PUBLIC_BASE_URL` empty (today), nothing answers on a public host and the check skips.
+**Review fix 6 (2026-12-14): `PUBLIC_BASE_URL` must be set before the next deploy.** An empty value now
+**fails** the check (it used to skip), so the next deploy stops until step 2 is done. The check reads the
+value wherever it is set (the deploy shell's `PUBLIC_BASE_URL` or `.dev.vars`, `vars` and every
+`env.<name>.vars` in wrangler.jsonc, and the live Worker's own setting) and fails if they disagree. If you
+keep it as a Worker *secret*, also put the same URL in the deploy shell, because a secret can't be read
+back. A policy that opens a guarded path to Everyone, to `0.0.0.0/0` or `::/0`, or to a whole country
+counts as public.
+
+**If the `--live` check fails after a deploy, the new version is already live.** The message says so.
+Fix Access straight away, or roll back (see Rollback below).
 
 ## API token (GitHub Actions)
 

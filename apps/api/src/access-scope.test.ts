@@ -60,7 +60,12 @@ const app = () =>
   createApp({
     runtime: "worker",
     storage: () => storage,
-    auth: requireAccess({ teamDomain: TEAM, policyAud: AUD, jwks }),
+    auth: requireAccess({
+      teamDomain: TEAM,
+      policyAud: AUD,
+      ownerEmail: "archie@example.com",
+      jwks,
+    }),
     hosts: { public: PUB },
     assets: async (req) => {
       assetCalls.push(new URL(req.url).pathname);

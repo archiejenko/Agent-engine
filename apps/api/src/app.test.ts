@@ -1,9 +1,10 @@
 import { PANEL_QUERIES } from "@ae/contracts";
 import type { Storage } from "@ae/storage";
 import { openSqliteStorage } from "@ae/storage/sqlite";
+import { Hono } from "hono";
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from "jose";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { requireAccess } from "./access.ts";
+import { actorOf, LOCAL_ACTOR, requireAccess } from "./access.ts";
 import { createApp } from "./app.ts";
 
 let storage: Storage;
@@ -150,7 +151,12 @@ describe("facts API (read-only)", () => {
 describe("Cloudflare Access check", () => {
   const TEAM = "https://ejtech.cloudflareaccess.com";
   const AUD = "test-aud-tag";
-  let sign: (claims: { aud?: string; iss?: string; expSeconds?: number }) => Promise<string>;
+  let sign: (claims: {
+    aud?: string;
+    iss?: string;
+    expSeconds?: number;
+    email?: string;
+  }) => Promise<string>;
   let jwks: ReturnType<typeof createLocalJWKSet>;
   let forge: () => Promise<string>;
 
@@ -159,8 +165,8 @@ describe("Cloudflare Access check", () => {
     const fake = await generateKeyPair("RS256");
     const jwk = { ...(await exportJWK(real.publicKey)), kid: "k1", alg: "RS256" };
     jwks = createLocalJWKSet({ keys: [jwk] });
-    sign = async ({ aud = AUD, iss = TEAM, expSeconds = 300 }) =>
-      new SignJWT({ email: "archie@example.com" })
+    sign = async ({ aud = AUD, iss = TEAM, expSeconds = 300, email = "archie@example.com" }) =>
+      new SignJWT({ email })
         .setProtectedHeader({ alg: "RS256", kid: "k1" })
         .setIssuer(iss)
         .setAudience(aud)
@@ -176,11 +182,15 @@ describe("Cloudflare Access check", () => {
         .sign(fake.privateKey);
   });
 
-  const appWith = (teamDomain: string | undefined, policyAud: string | undefined) =>
+  const appWith = (
+    teamDomain: string | undefined,
+    policyAud: string | undefined,
+    ownerEmail: string | undefined = "Archie@Example.com",
+  ) =>
     createApp({
       runtime: "worker",
       storage: () => storage,
-      auth: requireAccess({ teamDomain, policyAud, jwks }),
+      auth: requireAccess({ teamDomain, policyAud, ownerEmail, jwks }),
     });
 
   const get = (app: ReturnType<typeof appWith>, token?: string) =>
@@ -211,6 +221,44 @@ describe("Cloudflare Access check", () => {
 
   it("allows a valid Access token", async () => {
     expect((await get(appWith(TEAM, AUD), await sign({}))).status).toBe(200);
+  });
+
+  it("review fix 5: a valid token for anyone but the owner's email is refused", async () => {
+    const other = await get(appWith(TEAM, AUD), await sign({ email: "friend@example.com" }));
+    expect(other.status).toBe(403);
+    expect(await other.json()).toEqual({ error: "not_owner" });
+    // a token with no email at all (a service token) is refused too
+    const noEmail = await get(appWith(TEAM, AUD), await sign({ email: "" }));
+    expect(noEmail.status).toBe(403);
+  });
+
+  it("review fix 5: with OWNER_EMAIL unset, every request is refused (fail closed)", async () => {
+    const res = await get(appWith(TEAM, AUD, ""), await sign({}));
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: "access_not_configured" });
+  });
+
+  it("review fix 5: the actor comes from the verified token, never the email header", async () => {
+    const mini = new Hono();
+    mini.use(
+      "*",
+      requireAccess({ teamDomain: TEAM, policyAud: AUD, ownerEmail: "archie@example.com", jwks }),
+    );
+    mini.get("/who", (c) => c.text(actorOf(c)));
+    const res = await mini.request("/who", {
+      headers: {
+        "cf-access-jwt-assertion": await sign({}),
+        "cf-access-authenticated-user-email": "someone-else@example.com",
+      },
+    });
+    expect(await res.text()).toBe("archie@example.com");
+    // with no Access (local Node), the local label, whatever the header says
+    const local = new Hono();
+    local.get("/who", (c) => c.text(actorOf(c)));
+    const r2 = await local.request("/who", {
+      headers: { "cf-access-authenticated-user-email": "someone-else@example.com" },
+    });
+    expect(await r2.text()).toBe(LOCAL_ACTOR);
   });
 
   it("every /api/panels/* route is refused without Access (cockpit U1), and served with it", async () => {

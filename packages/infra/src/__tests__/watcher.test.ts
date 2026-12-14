@@ -11,6 +11,7 @@ import {
   assertAgentMay,
   DENIED_ACTIONS,
   type FixAction,
+  fixerStorage,
   fixForCheck,
   syncGuardrailConfig,
 } from "@ae/guardrails";
@@ -21,7 +22,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { promotePlaybook } from "../autonomy.ts";
 import { setSpendTier } from "../budget.ts";
 import { K, setKillSwitch, setQueuePaused } from "../controls.ts";
-import { decide } from "../decisions.ts";
+import { AGENT_DENIED_OPTIONS, decide } from "../decisions.ts";
 import { applyTicketBudget, createTicket, requestApproval, transitionTicket } from "../tickets.ts";
 import { ToolRegistry } from "../tools.ts";
 import { makeIncidentExplainer } from "../watcher/explain.ts";
@@ -249,8 +250,10 @@ describe("watcher + fixer: a simulated high bounce rate (gate row 5)", () => {
     const rogue: FixAction = {
       id: "rogue",
       describe: "Turn sending back on (must be refused)",
-      run: async (storage) => {
-        await setKillSwitch(storage, "global", false, "fixer");
+      // The fixer only gets a pause-only FixerStorage now; a rogue fix would have to reach the real
+      // storage some other way (here: a closure), and the deny-list still refuses it.
+      run: async () => {
+        await setKillSwitch(s, "global", false, "fixer");
         return { action: "rogue", before: null, after: null };
       },
       holds: async () => false,
@@ -549,6 +552,36 @@ const fnBody = (rel: string, name: string) => {
   return rest.slice(0, rest.indexOf("\n}\n"));
 };
 
+describe("review fix 8: the fixer gets a pause-only storage, never the whole database", () => {
+  it("FixerStorage offers reads and pauses only, and can't be extended", async () => {
+    const st = await openSqliteStorage(":memory:");
+    const fs = fixerStorage(st);
+    const shape = Object.fromEntries(
+      Object.entries(fs).map(([k, v]) => [k, Object.keys(v as object).sort()]),
+    );
+    expect(shape).toEqual({
+      opportunities: ["pause", "status"],
+      inboxes: ["list", "pause"],
+      queue: ["pause", "paused"],
+    });
+    expect(Object.isFrozen(fs)).toBe(true);
+    expect(Object.isFrozen(fs.queue)).toBe(true);
+    // The fixes get nothing else: no tickets, no controls, no decisions, no approvals.
+    expect("controls" in fs || "decisions" in fs || "tickets" in fs).toBe(false);
+    await fs.queue.pause();
+    expect(await st.controls.get<boolean>(K.queuePaused)).toBe(true);
+    await st.close();
+  });
+  it("fixes.ts and the watcher runner hand the fixes fixerStorage(), never the storage itself", () => {
+    expect(code("packages/guardrails/src/fixes.ts")).toMatch(/run\(fs: FixerStorage/);
+    expect(code("packages/guardrails/src/fixes.ts")).toMatch(/holds\(fs: FixerStorage/);
+    const run = code("packages/infra/src/watcher/run.ts");
+    expect(run).toMatch(/fix\.run\(fixerStorage\(d\.storage\)/);
+    expect(run).toMatch(/fix\.holds\(fixerStorage\(d\.storage\)/);
+    expect(run).not.toMatch(/fix\.(run|holds)\(d\.storage/);
+  });
+});
+
 describe("static: every action function calls assertAgentMay first", () => {
   const GUARDED: [file: string, fn: string, action: string][] = [
     ["packages/infra/src/decisions.ts", "decide", "decide"],
@@ -568,47 +601,96 @@ describe("static: every action function calls assertAgentMay first", () => {
   });
   it("the send path guards send_start, and the registry refuses the watcher's and fixer's playbooks", () => {
     expect(src("packages/nodes/src/email-provider.ts")).toMatch(
-      /assertAgentMay\(this\.actor, "send_start"\)/,
+      /assertAgentMay\(msg\.actor, "send_start"\)/,
     );
     expect(src("packages/infra/src/tools.ts")).toMatch(
       /deniedToolAction\(ctx\.task\.playbook, name\)/,
     );
   });
-  it("every action class on the deny-list is guarded somewhere (or reached only through decide)", () => {
-    const VIA_DECIDE = ["send_resume", "cap_raise", "pool_topup"]; // breaker resume, caps, pool: cards only
-    const guarded = new Set([...GUARDED.map((g) => g[2]), "send_start", ...VIA_DECIDE]);
+  it("every action class on the deny-list is guarded somewhere", () => {
+    // Review fix 8: resuming, cap raises and pool top-ups are decision options, refused for the
+    // watcher and the fixer inside apply() itself (AGENT_DENIED_OPTIONS), not only by decide().
+    const viaApply = new Set(
+      Object.values(AGENT_DENIED_OPTIONS).flatMap((o) => Object.values(o) as string[]),
+    );
+    for (const a of ["send_resume", "cap_raise", "pool_topup"])
+      expect(viaApply.has(a), a).toBe(true);
+    const guarded = new Set([...GUARDED.map((g) => g[2]), "send_start", ...viaApply]);
     for (const a of DENIED_ACTIONS) expect(guarded.has(a), a).toBe(true);
+    const applyBody =
+      code("packages/infra/src/decisions.ts").split("async function apply(")[1] ?? "";
+    const head = applyBody.slice(0, applyBody.indexOf("switch (x.type)"));
+    expect(head).toMatch(/AGENT_DENIED_OPTIONS\[x\.type\]\?\.\[option\]/);
+    expect(head).toMatch(/assertAgentMay\(o\.by, denied\)/);
   });
-  it("no new code writes a kill switch, autonomy level or the queue flag outside the guarded functions", () => {
+  it("the options that resume, raise or top up are exactly the non-safe ones on their cards", () => {
+    expect(AGENT_DENIED_OPTIONS.breaker?.resume).toBe("send_resume");
+    expect(AGENT_DENIED_OPTIONS.pool_topup?.record).toBe("pool_topup");
+    expect(AGENT_DENIED_OPTIONS.budget_split?.apply).toBe("cap_raise");
+    expect(AGENT_DENIED_OPTIONS.top_up_or_pause?.keep_running).toBe("cap_raise");
+    // safe defaults are never denied (rule 19: a default spends and sends nothing)
+    for (const opts of Object.values(AGENT_DENIED_OPTIONS))
+      for (const k of Object.keys(opts))
+        expect(["stay_paused", "keep", "cancel", "pause", "keep_paused"]).not.toContain(k);
+  });
+  it("no new code writes a kill switch, autonomy level, spend tier or the queue flag outside the guarded functions", () => {
+    // Review fix 8 (2026-12-14), broadened: every controls write in the source is found (any spelling:
+    // controls.set, controls["set"], a raw SQL write to the controls table), and its key must be a
+    // known non-safety key. A safety key, or a key the test can't read (a variable), is allowed only in
+    // the files listed here, each for the reason given.
     const ALLOWED = new Set([
       "packages/infra/src/controls.ts", // setKillSwitch, setQueuePaused (guarded); spend-cap pause
       "packages/infra/src/autonomy.ts", // promotePlaybook (guarded); auto-demote lowers only
       "packages/infra/src/promotion.ts", // reached only through decide (promotion card) or demotes
-      "packages/infra/src/budget.ts", // cap hit: pauses only
-      "packages/infra/src/decisions.ts", // apply(): only after decide (guarded)
+      "packages/infra/src/budget.ts", // setSpendTier (guarded); cap hit pauses; tier auto-reverts down
+      "packages/infra/src/spend-gateway.ts", // cap hit on a shared cap: pauses only
+      "packages/infra/src/decisions.ts", // apply(): only after decide (guarded); low runway pauses
+      "packages/guardrails/src/fixes.ts", // FixerStorage: pauses the queue only
       "apps/agent-runner/src/sandbox.ts", // sandbox scenarios: switches a playbook OFF only
+      "scripts/screens/seed.ts", // screenshot seed on a throwaway local DB, run by hand
+      "scripts/screens/public-copy.ts", // screenshot copy on a throwaway local DB, run by hand
     ]);
+    // Keys that are not part of the safety layer (bookkeeping, markers, schedules).
+    const BENIGN =
+      /^(K\.(phaseEnded|telegram|firstLoadLock)\b|moduleStatusKey\(|rateKey\(|timepointKey\(|marker$|ALLOCATION_CURRENT$|BACKFILL\.(approved|done)$|WAIT_KEY$|LAST_TICK$|flag$|["'`](watch:last_check|inbox:last_poll|provider:last_reply_answer)["'`]$)/;
+    const SAFETY =
+      /^(K\.(global|playbook|queuePaused|autonomy|spendTier|spendTierExpiry)\b|["'`](kill:|queue:|autonomy:|spend_tier))/;
+    const CALL = /controls\s*(?:\.\s*set|\[\s*["'`]set["'`]\s*\])\s*\(\s*([^,]+?)\s*,/g;
     const hits: string[] = [];
     const walk = (dir: string) => {
       for (const e of readdirSync(dir, { withFileTypes: true })) {
         const p = join(dir, e.name);
         if (e.isDirectory()) {
-          if (["node_modules", "__tests__", "dist", "gates"].includes(e.name)) continue;
+          if (["node_modules", "__tests__", "dist", "gates", ".wrangler"].includes(e.name))
+            continue;
           walk(p);
-        } else if (/\.ts$/.test(e.name) && !/\.test\.ts$/.test(e.name)) {
+        } else if (/\.tsx?$/.test(e.name) && !/\.test\.tsx?$/.test(e.name)) {
           const rel = p.slice(ROOT.length + 1);
-          if (
-            /controls\.set\(\s*K\.(global|playbook|autonomy|queuePaused)/.test(
-              readFileSync(p, "utf8"),
-            )
-          )
-            if (!ALLOWED.has(rel)) hits.push(rel);
+          if (rel.startsWith("packages/storage/")) continue; // the storage adapter itself
+          const text = readFileSync(p, "utf8");
+          if (/\b(INSERT\s+(OR\s+\w+\s+)?INTO|UPDATE|DELETE\s+FROM)\s+controls\b/i.test(text))
+            hits.push(`${rel}: raw SQL write to controls`);
+          for (const m of text.matchAll(CALL)) {
+            const key = (m[1] ?? "").trim();
+            if (BENIGN.test(key) && !SAFETY.test(key)) continue;
+            if (!ALLOWED.has(rel)) hits.push(`${rel}: controls.set(${key}, ...)`);
+          }
         }
       }
     };
     walk(join(ROOT, "packages"));
     walk(join(ROOT, "apps"));
+    walk(join(ROOT, "scripts"));
     expect(hits).toEqual([]);
+  });
+  it("the broadened scan catches a planted kill-switch write, however it's spelled", () => {
+    const CALL = /controls\s*(?:\.\s*set|\[\s*["'`]set["'`]\s*\])\s*\(\s*([^,]+?)\s*,/g;
+    for (const planted of [
+      'await storage.controls.set("kill:global", false, "fixer");',
+      "await s.controls['set'](K.global, false, 'x');",
+      "await s.controls.set(\n  someKey,\n  false, 'x');",
+    ])
+      expect([...planted.matchAll(CALL)].length, planted).toBe(1);
   });
 });
 

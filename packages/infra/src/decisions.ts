@@ -667,6 +667,26 @@ export async function requestAndDecide(
   return decide(d, x.id, r.option, by);
 }
 
+/**
+ * Review fix 8 (2026-12-14): decision options that resume sending, raise a cap or top up the pool. The
+ * watcher and the fixer can never choose them: apply() checks this before any effect, as well as
+ * decide()'s own "decide" check, so a new route into apply() can't skip it.
+ */
+export const AGENT_DENIED_OPTIONS: Readonly<
+  Record<
+    string,
+    Readonly<Record<string, "send_resume" | "cap_raise" | "pool_topup" | "campaign_launch">>
+  >
+> = {
+  breaker: { resume: "send_resume" },
+  postmaster_spam_rate: { resume: "send_resume", under: "send_resume", no_data: "send_resume" },
+  key_failing: { retry: "send_resume" },
+  budget_split: { apply: "cap_raise" },
+  top_up_or_pause: { keep_running: "cap_raise" },
+  pool_topup: { record: "pool_topup" },
+  provider_campaign_launch: { launch: "campaign_launch" },
+};
+
 async function apply(
   d: DecisionDeps,
   x: DecisionRow,
@@ -678,6 +698,8 @@ async function apply(
     by?: string;
   },
 ) {
+  const denied = AGENT_DENIED_OPTIONS[x.type]?.[option];
+  if (denied) assertAgentMay(o.by, denied);
   const { storage, cfg } = d;
   const id = x.source_ref.slice(x.source_ref.indexOf(":") + 1);
   switch (x.type) {

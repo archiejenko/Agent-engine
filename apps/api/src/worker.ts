@@ -95,6 +95,8 @@ function buildWith(
   const auth = requireAccess({
     teamDomain: env.ACCESS_TEAM_DOMAIN,
     policyAud: env.ACCESS_POLICY_AUD,
+    // Review fix 5: Archie's email, a Worker secret (`wrangler secret put OWNER_EMAIL`), never committed.
+    ownerEmail: vars.OWNER_EMAIL,
   });
   // v2 rule 9: test mode only. A live key leaves card payments switched off (and says so in the log).
   const stripeKeyOk = (() => {

@@ -10,7 +10,7 @@ import type { Storage } from "@ae/storage";
  * written on the fix ticket as a `fix_action` event.
  *
  * This file must not import anything that sends, approves, decides, raises a budget or tier, or flips
- * a kill switch (architecture test). It writes only through the storage calls named below.
+ * a kill switch (architecture test). Review fix 8: the fixes get a FixerStorage, which can only pause.
  */
 export interface FixTarget {
   /** "<opportunity_id>@<version>" for a campaign. */
@@ -27,9 +27,9 @@ export interface FixAction {
   id: string;
   /** What it does, in plain English (shown on the fix ticket). */
   describe: string;
-  run(storage: Storage, target: FixTarget): Promise<FixResult>;
+  run(fs: FixerStorage, target: FixTarget): Promise<FixResult>;
   /** Whether the state this fix leaves is still in place (read-only). A fix that holds isn't re-run. */
-  holds(storage: Storage, target: FixTarget): Promise<boolean>;
+  holds(fs: FixerStorage, target: FixTarget): Promise<boolean>;
   /**
    * A wide fix stops more than one campaign or inbox (the whole queue, every inbox on a domain).
    * Archie (2026-12-13): a wide fix sends him an urgent Telegram alert at once, every time, even
@@ -41,43 +41,86 @@ export interface FixAction {
 /** The task queue's pause flag (the same key infra's controls use). Pausing only; never un-pausing. */
 const QUEUE_PAUSED = "queue:paused";
 
+/**
+ * Review fix 8 (2026-12-14): the ONLY storage the fixer gets. Every write here pauses something; there is
+ * no way through it to resume, send, spend, raise, approve or decide. `fixerStorage()` builds it from the
+ * real storage; the fixes never see the whole database.
+ */
+export interface FixerStorage {
+  readonly opportunities: {
+    status(id: string, version: number): Promise<string | null>;
+    pause(id: string, version: number): Promise<void>;
+  };
+  readonly inboxes: {
+    list(): Promise<
+      { inbox_id: string; domain: string | null; health: string; daily_limit: number }[]
+    >;
+    pause(inboxId: string): Promise<void>;
+  };
+  readonly queue: {
+    paused(): Promise<boolean>;
+    pause(): Promise<void>;
+  };
+}
+
+export function fixerStorage(storage: Storage): FixerStorage {
+  return Object.freeze({
+    opportunities: Object.freeze({
+      status: async (id: string, v: number) =>
+        (await storage.portfolio.opportunities.get(id, v))?.status ?? null,
+      pause: (id: string, v: number) => storage.portfolio.opportunities.setStatus(id, v, "paused"),
+    }),
+    inboxes: Object.freeze({
+      list: async () =>
+        (await storage.guardrails.inboxes.list()).map((i) => ({
+          inbox_id: i.inbox_id,
+          domain: i.domain ?? null,
+          health: i.health,
+          daily_limit: i.daily_limit,
+        })),
+      pause: (inboxId: string) => storage.guardrails.inboxes.setHealth(inboxId, "paused", 0),
+    }),
+    queue: Object.freeze({
+      paused: async () => (await storage.controls.get<boolean>(QUEUE_PAUSED)) === true,
+      pause: () => storage.controls.set(QUEUE_PAUSED, true, "fixer"),
+    }),
+  });
+}
+
 export const FIXES: Readonly<Record<string, FixAction>> = {
   pause_campaign: {
     id: "pause_campaign",
     describe: "Pause the campaign (opportunity) so nothing more sends from it.",
-    async run(storage, t) {
+    async run(fs, t) {
       const [id, v] = String(t.opportunity ?? "").split("@") as [string, string | undefined];
       if (!id || !v) throw new Error("pause_campaign needs an opportunity id@version");
-      const before = (await storage.portfolio.opportunities.get(id, Number(v)))?.status ?? null;
+      const before = await fs.opportunities.status(id, Number(v));
       if (before === null) throw new Error(`no opportunity ${t.opportunity}`);
-      if (before !== "paused")
-        await storage.portfolio.opportunities.setStatus(id, Number(v), "paused");
-      const after = (await storage.portfolio.opportunities.get(id, Number(v)))?.status ?? null;
+      if (before !== "paused") await fs.opportunities.pause(id, Number(v));
+      const after = await fs.opportunities.status(id, Number(v));
       return { action: "pause_campaign", before: { status: before }, after: { status: after } };
     },
-    async holds(storage, t) {
+    async holds(fs, t) {
       const [id, v] = String(t.opportunity ?? "").split("@");
-      return (await storage.portfolio.opportunities.get(id ?? "", Number(v)))?.status === "paused";
+      return (await fs.opportunities.status(id ?? "", Number(v))) === "paused";
     },
   },
   pause_inbox: {
     id: "pause_inbox",
     describe: "Pause the sending inbox (daily limit 0) so nothing sends from it.",
-    async run(storage, t) {
-      const list = await storage.guardrails.inboxes.list();
-      const i = list.find((x) => x.inbox_id === t.inbox_id);
+    async run(fs, t) {
+      const i = (await fs.inboxes.list()).find((x) => x.inbox_id === t.inbox_id);
       if (!i) throw new Error(`no inbox ${t.inbox_id}`);
-      if (i.health !== "paused")
-        await storage.guardrails.inboxes.setHealth(i.inbox_id, "paused", 0);
-      const a = (await storage.guardrails.inboxes.list()).find((x) => x.inbox_id === t.inbox_id);
+      if (i.health !== "paused") await fs.inboxes.pause(i.inbox_id);
+      const a = (await fs.inboxes.list()).find((x) => x.inbox_id === t.inbox_id);
       return {
         action: "pause_inbox",
         before: { health: i.health, daily_limit: i.daily_limit },
         after: { health: a?.health, daily_limit: a?.daily_limit },
       };
     },
-    async holds(storage, t) {
-      const i = (await storage.guardrails.inboxes.list()).find((x) => x.inbox_id === t.inbox_id);
+    async holds(fs, t) {
+      const i = (await fs.inboxes.list()).find((x) => x.inbox_id === t.inbox_id);
       return i?.health === "paused";
     },
   },
@@ -85,21 +128,19 @@ export const FIXES: Readonly<Record<string, FixAction>> = {
     id: "pause_domain_inboxes",
     describe: "Pause every inbox on the sending domain.",
     wide: true,
-    async run(storage, t) {
-      const list = (await storage.guardrails.inboxes.list()).filter((x) => x.domain === t.domain);
+    async run(fs, t) {
+      const list = (await fs.inboxes.list()).filter((x) => x.domain === t.domain);
       if (!list.length) throw new Error(`no inbox on ${t.domain}`);
-      for (const i of list)
-        if (i.health !== "paused")
-          await storage.guardrails.inboxes.setHealth(i.inbox_id, "paused", 0);
-      const after = (await storage.guardrails.inboxes.list()).filter((x) => x.domain === t.domain);
+      for (const i of list) if (i.health !== "paused") await fs.inboxes.pause(i.inbox_id);
+      const after = (await fs.inboxes.list()).filter((x) => x.domain === t.domain);
       return {
         action: "pause_domain_inboxes",
         before: list.map((i) => ({ inbox_id: i.inbox_id, health: i.health })),
         after: after.map((i) => ({ inbox_id: i.inbox_id, health: i.health })),
       };
     },
-    async holds(storage, t) {
-      const list = (await storage.guardrails.inboxes.list()).filter((x) => x.domain === t.domain);
+    async holds(fs, t) {
+      const list = (await fs.inboxes.list()).filter((x) => x.domain === t.domain);
       return list.length > 0 && list.every((i) => i.health === "paused");
     },
   },
@@ -107,18 +148,18 @@ export const FIXES: Readonly<Record<string, FixAction>> = {
     id: "pause_queue",
     describe: "Pause the task queue so no new paid work starts (Archie resumes it).",
     wide: true,
-    async run(storage) {
-      const before = (await storage.controls.get<boolean>(QUEUE_PAUSED)) ?? false;
-      if (!before) await storage.controls.set(QUEUE_PAUSED, true, "fixer");
-      const after = (await storage.controls.get<boolean>(QUEUE_PAUSED)) ?? false;
+    async run(fs) {
+      const before = await fs.queue.paused();
+      if (!before) await fs.queue.pause();
+      const after = await fs.queue.paused();
       return {
         action: "pause_queue",
         before: { queue_paused: before },
         after: { queue_paused: after },
       };
     },
-    async holds(storage) {
-      return (await storage.controls.get<boolean>(QUEUE_PAUSED)) === true;
+    async holds(fs) {
+      return fs.queue.paused();
     },
   },
 };

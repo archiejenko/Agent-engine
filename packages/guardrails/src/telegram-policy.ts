@@ -115,6 +115,23 @@ export async function telegramMayDecide(
     if (!t) return no("the ticket can't be found");
     amount = Math.max(amount, t.budget_cap_gbp);
   }
+  if (x.type === "graph_plan") {
+    // Review fix 7 (2026-12-14): approving a plan lets it spend up to its own budget, so that (not the
+    // estimated value on the card) is what counts against the £50 limit and the rolling total. The
+    // plan is read fresh; one that can't be read is dashboard-only (fail closed).
+    const ctx = (x.context ?? {}) as { graph_id?: unknown; version?: unknown };
+    const m = /^graph:(.+)@(\d+)$/.exec(x.source_ref);
+    const graphId = typeof ctx.graph_id === "string" ? ctx.graph_id : m?.[1];
+    const version = typeof ctx.version === "number" ? ctx.version : m ? Number(m[2]) : NaN;
+    const row =
+      graphId && Number.isFinite(version) ? await storage.graphSpecs.get(graphId, version) : null;
+    if (!row) return no("the plan can't be found");
+    const specBudget = (row.spec as { budgetGbp?: unknown } | null)?.budgetGbp;
+    const budgets = [row.worst_case_cost_gbp, typeof specBudget === "number" ? specBudget : null];
+    if (budgets.every((b) => b === null || !Number.isFinite(b)))
+      return no("the plan has no budget to measure: decide it on the dashboard");
+    for (const b of budgets) if (b !== null && Number.isFinite(b)) amount = Math.max(amount, b);
+  }
   if (amount > max) return no(`${gbp(amount)} is above the ${gbp(max)} Telegram limit`);
   // Follow-up 3: the rolling total. decide() re-checks this atomically when it records the approval.
   const roll = cfg.rolling_24h;

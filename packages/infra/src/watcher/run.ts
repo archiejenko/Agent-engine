@@ -1,5 +1,5 @@
 import { loadWatcherConfig, type WatcherConfig } from "@ae/config";
-import { AgentLimitError, type FixAction, fixForCheck } from "@ae/guardrails";
+import { AgentLimitError, type FixAction, fixerStorage, fixForCheck } from "@ae/guardrails";
 import type { Storage, TicketRow } from "@ae/storage";
 import { raiseIncident } from "../incidents.ts";
 import { openFindingTicket, transitionTicket } from "../tickets.ts";
@@ -139,7 +139,7 @@ async function attemptFix(
     },
   );
   try {
-    const r = await fix.run(d.storage, finding.target ?? {});
+    const r = await fix.run(fixerStorage(d.storage), finding.target ?? {});
     await d.storage.tickets.addEvent({
       event_id: `${fixTicket.ticket_id}:fix_action`,
       ticket_id: fixTicket.ticket_id,
@@ -279,7 +279,7 @@ export async function watcherTick(d: WatcherDeps): Promise<WatcherTickResult> {
         );
       continue;
     }
-    if (!created && (await fix.holds(d.storage, f.target ?? {}))) continue;
+    if (!created && (await fix.holds(fixerStorage(d.storage), f.target ?? {}))) continue;
     await attemptFix(d, ticket, f, fix, cfg, out);
   }
   return out;

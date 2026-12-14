@@ -21,6 +21,7 @@ import {
 import type { Storage } from "@ae/storage";
 import type { Hono } from "hono";
 import { z } from "zod";
+import { actorOf } from "./access.ts";
 
 const SIMPLE = (title: string, extra = "") =>
   renderPublicPage(title, tradingDisclosure(loadInfraConfig().sender), extra);
@@ -118,7 +119,7 @@ export function mountLetters(
         "print_batch",
         `batch:${b.id}`,
         body.data.decision,
-        c.req.header("cf-access-authenticated-user-email") ?? "archie (local dashboard)",
+        actorOf(c),
         { exclude: body.data.exclude },
       );
       const letters = await s.letters.list({ batchId: b.id, limit: 1000 });

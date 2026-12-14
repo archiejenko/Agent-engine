@@ -5,37 +5,89 @@ import {
   type AccessApp,
   type AccessPolicy,
   accessVerdict,
+  liveHost,
   toAccessApp,
   wranglerHosts,
 } from "../apps/api/src/access-check.ts";
-import { ROOT } from "./lib.ts";
+import { loadDevVars, ROOT } from "./lib.ts";
 
 // Archie's condition (v4 Phase 4c, 2026-12-04): a check that fails if a claim route sits behind Access.
 // `pnpm cf:deploy` runs this before deploying (and with --live after). It only reads: the Access apps
-// (Cloudflare API, needs the deploy token's "Access: Apps and Policies Read") and wrangler.jsonc.
-// With PUBLIC_BASE_URL empty, claim pages answer on no host, so there is nothing to check: it skips.
+// (Cloudflare API, needs the deploy token's "Access: Apps and Policies Read"), the Worker's settings
+// and wrangler.jsonc.
+// Review fixes 5 and 6 (2026-12-14):
+// - an empty PUBLIC_BASE_URL FAILS (it used to skip);
+// - PUBLIC_BASE_URL is read from the shell / .dev.vars, wrangler.jsonc "vars" and every "env.*.vars",
+//   and the live Worker's own binding; any disagreement fails;
+// - every Access app guarding the dashboard must let in OWNER_EMAIL only (no Everyone, 0.0.0.0/0,
+//   country, domain or login-method rules).
 const { values } = parseArgs({ options: { live: { type: "boolean", default: false } } });
-const w = wranglerHosts(readFileSync(join(ROOT, "apps/api/wrangler.jsonc"), "utf8"));
+const env = { ...loadDevVars(), ...process.env } as Record<string, string | undefined>;
+const w = wranglerHosts(readFileSync(join(ROOT, "apps/api/wrangler.jsonc"), "utf8"), env);
 
 function done(ok: boolean, lines: string[]) {
   for (const l of lines) console.log(l);
   if (!ok) {
     console.error(
-      "Access check failed: nothing was deployed. See docs/runbooks/deploy.md → Public host.",
+      values.live
+        ? "Access check FAILED AFTER DEPLOYING: the new version is ALREADY LIVE. Fix Access now (or roll back with `npx wrangler rollback`). See docs/runbooks/deploy.md → Public host."
+        : "Access check failed: nothing was deployed. See docs/runbooks/deploy.md → Public host.",
     );
     process.exit(1);
   }
 }
 
-if (w.publicHost === null) {
-  done(true, ["skip PUBLIC_BASE_URL is empty: claim pages answer on no host, nothing to check"]);
-  process.exit(0);
+if (w.publicHostProblem) done(false, [`FAIL ${w.publicHostProblem}`]);
+
+const account = process.env.CLOUDFLARE_ACCOUNT_ID;
+const token = process.env.CLOUDFLARE_API_TOKEN;
+const api = async (path: string) => {
+  const r = await fetch(`https://api.cloudflare.com/client/v4/accounts/${account}${path}`, {
+    headers: { authorization: `Bearer ${token}` },
+    signal: AbortSignal.timeout(15_000),
+  });
+  const body = (await r.json().catch(() => ({}))) as {
+    success?: boolean;
+    result?: unknown;
+    result_info?: { total_pages?: number };
+  };
+  if (!r.ok || body.success === false)
+    throw new Error(
+      `Cloudflare API ${path} answered HTTP ${r.status}${r.status === 403 ? ' (give the deploy token "Access: Apps and Policies Read" and "Workers Scripts Read")' : ""}`,
+    );
+  return body;
+};
+
+// The live Worker's own PUBLIC_BASE_URL (a var set in the dashboard, or a secret). A 404 means the
+// Worker doesn't exist yet (first deploy): the config alone decides.
+const startLines: string[] = [];
+let resolvedHost: string | null = w.publicHost;
+if (account && token && w.workerName) {
+  type Binding = { type?: string; name?: string; text?: string };
+  let bindings: Binding[] | null = null;
+  try {
+    const b = await api(`/workers/scripts/${w.workerName}/settings`);
+    bindings = (b.result as { bindings?: Binding[] } | undefined)?.bindings ?? [];
+  } catch (e) {
+    if (!/HTTP 404/.test((e as Error).message)) done(false, [`FAIL ${(e as Error).message}`]);
+  }
+  const l = liveHost(bindings, w.publicHost);
+  if (l.problem) done(false, [`FAIL ${l.problem}`]);
+  if (l.line) startLines.push(l.line);
+  resolvedHost = l.host;
 }
-const publicHost = w.publicHost;
+
+if (resolvedHost === null) {
+  done(false, [
+    ...startLines,
+    "FAIL PUBLIC_BASE_URL is empty everywhere the check looks (shell, .dev.vars, wrangler.jsonc vars, the live Worker): set the public host before deploying",
+  ]);
+}
+const publicHost = resolvedHost as string;
 
 if (values.live) {
   // After the deploy: the public host answers claim paths itself (no Access login), and never /api.
-  const lines: string[] = [];
+  const lines: string[] = [...startLines];
   let ok = true;
   const probe = async (url: string) =>
     fetch(url, { redirect: "manual", headers: { accept: "text/html" } });
@@ -87,35 +139,18 @@ if (values.live) {
   process.exit(0);
 }
 
-const lines: string[] = [];
+const lines: string[] = [...startLines];
 let ok = true;
 if (!w.customDomains.includes(publicHost)) {
   ok = false;
   lines.push(`FAIL ${publicHost} isn't a Custom Domain in wrangler.jsonc "routes"`);
 }
-const account = process.env.CLOUDFLARE_ACCOUNT_ID;
-const token = process.env.CLOUDFLARE_API_TOKEN;
 if (!account || !token) {
   done(false, [
     ...lines,
     "FAIL CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN are needed to read the Access apps",
   ]);
 }
-const api = async (path: string) => {
-  const r = await fetch(`https://api.cloudflare.com/client/v4/accounts/${account}${path}`, {
-    headers: { authorization: `Bearer ${token}` },
-  });
-  const body = (await r.json().catch(() => ({}))) as {
-    success?: boolean;
-    result?: unknown;
-    result_info?: { total_pages?: number };
-  };
-  if (!r.ok || body.success === false)
-    throw new Error(
-      `Cloudflare API ${path} answered HTTP ${r.status}${r.status === 403 ? ' (give the deploy token "Access: Apps and Policies Read")' : ""}`,
-    );
-  return body;
-};
 const apps: AccessApp[] = [];
 try {
   for (let page = 1; page <= 20; page++) {
@@ -132,5 +167,9 @@ try {
 } catch (e) {
   done(false, [...lines, `FAIL ${(e as Error).message}`]);
 }
-const v = accessVerdict(apps, { publicHost, dashboardHost: w.dashboardHost });
+const v = accessVerdict(apps, {
+  publicHost,
+  dashboardHost: w.dashboardHost,
+  ownerEmail: w.ownerEmail,
+});
 done(ok && v.ok, [...lines, ...v.lines]);
