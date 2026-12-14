@@ -48,6 +48,7 @@ const TYPE: Record<string, string> = {
   icp_research: "Offer research",
   outbound_overallocation: "Campaign full",
   outbound_held: "Held leads",
+  reply_review: "Reply to classify",
 };
 
 function due(deadline: string) {

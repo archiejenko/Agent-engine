@@ -4,7 +4,13 @@ import { openSqliteStorage } from "@ae/storage/sqlite";
 import { Hono } from "hono";
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from "jose";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { actorOf, LOCAL_ACTOR, requireAccess } from "./access.ts";
+import {
+  actorOf,
+  LOCAL_ACTOR,
+  NoVerifiedActorError,
+  RUNTIME_KEY,
+  requireAccess,
+} from "./access.ts";
 import { createApp } from "./app.ts";
 
 let storage: Storage;
@@ -254,11 +260,49 @@ describe("Cloudflare Access check", () => {
     expect(await res.text()).toBe("archie@example.com");
     // with no Access (local Node), the local label, whatever the header says
     const local = new Hono();
+    local.use("*", async (c, next) => {
+      c.set(RUNTIME_KEY as never, "node" as never);
+      await next();
+    });
     local.get("/who", (c) => c.text(actorOf(c)));
     const r2 = await local.request("/who", {
       headers: { "cf-access-authenticated-user-email": "someone-else@example.com" },
     });
     expect(await r2.text()).toBe(LOCAL_ACTOR);
+  });
+
+  it("review follow-up: on the Worker, no verified email means actorOf throws (never 'archie (local dashboard)')", async () => {
+    // A bare context with no runtime marker, or the Worker's, and no verified email: refused.
+    for (const runtime of [undefined, "worker"]) {
+      const w = new Hono();
+      w.use("*", async (c, next) => {
+        if (runtime) c.set(RUNTIME_KEY as never, runtime as never);
+        await next();
+      });
+      w.get("/who", (c) => c.text(actorOf(c)));
+      w.onError((e, c) => c.text(e instanceof NoVerifiedActorError ? "refused" : "other", 403));
+      const r = await w.request("/who", {
+        headers: { "cf-access-authenticated-user-email": "archie@example.com" },
+      });
+      expect(await r.text()).toBe("refused");
+    }
+    // Through the real app on the Worker runtime with no auth wired in: a route that records an actor
+    // (a manual suppression names who asked) answers 403 no_verified_actor and records nothing.
+    const s = await openSqliteStorage(":memory:");
+    const body = JSON.stringify({ email: "x@example.co.uk", reason: "asked by phone" });
+    const post = (runtime: "worker" | "node") =>
+      createApp({ runtime, storage: () => s } as never).request("/api/suppressions", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body,
+      });
+    const res = await post("worker");
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: "no_verified_actor" });
+    expect(await s.suppressions.isSuppressed("x@example.co.uk")).toBe(false);
+    // The same request on local Node is recorded as the local dashboard.
+    expect((await post("node")).status).toBe(200);
+    expect(await s.suppressions.isSuppressed("x@example.co.uk")).toBe(true);
   });
 
   it("every /api/panels/* route is refused without Access (cockpit U1), and served with it", async () => {

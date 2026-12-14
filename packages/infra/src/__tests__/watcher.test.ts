@@ -628,6 +628,9 @@ describe("static: every action function calls assertAgentMay first", () => {
     expect(AGENT_DENIED_OPTIONS.pool_topup?.record).toBe("pool_topup");
     expect(AGENT_DENIED_OPTIONS.budget_split?.apply).toBe("cap_raise");
     expect(AGENT_DENIED_OPTIONS.top_up_or_pause?.keep_running).toBe("cap_raise");
+    // Review follow-up L4 (2026-12-14): a ticket top-up and a spend-tier raise are cap raises too.
+    expect(AGENT_DENIED_OPTIONS.ticket_budget?.top_up).toBe("cap_raise");
+    expect(AGENT_DENIED_OPTIONS.spend_tier?.raise).toBe("cap_raise");
     // safe defaults are never denied (rule 19: a default spends and sends nothing)
     for (const opts of Object.values(AGENT_DENIED_OPTIONS))
       for (const k of Object.keys(opts))

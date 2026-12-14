@@ -79,6 +79,7 @@
     "outbound_capacity": { "noted": "no", "not_now": "no" },
     "outbound_overallocation": { "noted": "no" },
     "outbound_held": { "release": "no", "keep": "no" },
-    "icp_research": { "research": "spend", "cancel": "no" }
+    "icp_research": { "research": "spend", "cancel": "no" },
+    "reply_review": { "opt_out": "no", "not_opt_out": "no", "wait_for_budget": "no" }
   }
 }

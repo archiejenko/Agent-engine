@@ -129,7 +129,9 @@ describe("one spend gateway (review fix 1+2)", () => {
     await expect(m.complete(req({ system: "roomy" }))).rejects.toBeInstanceOf(SpendCapError);
     expect(fake.calls).toHaveLength(0);
     // A full GLOBAL cap is shared: the queue pauses and Archie is alerted (guardrail 6).
-    expect(await storage.controls.get(K.queuePaused)).toBe(true);
+    expect(await storage.controls.get(K.budgetPaused)).toBe(true);
+    // Review M1: never the safety pause's key.
+    expect(await storage.controls.get(K.queuePaused)).not.toBe(true);
     expect((await storage.alerts.list({ limit: 10 })).some((a) => a.kind === "spend_cap")).toBe(
       true,
     );
@@ -159,7 +161,7 @@ describe("one spend gateway (review fix 1+2)", () => {
     await expect(m.complete(req({ system: "tiny" }))).rejects.toBeInstanceOf(SpendCapError);
     expect((await storage.tickets.get("tkt_sys_tiny_202612"))?.status).toBe("blocked");
     // A full system ticket stops only its own calls; the queue runs on.
-    expect(await storage.controls.get(K.queuePaused)).not.toBe(true);
+    expect(await storage.controls.get(K.budgetPaused)).not.toBe(true);
   });
 
   it("an hourly system cap (inbound replies) refuses within the hour and opens again next hour", async () => {
@@ -170,7 +172,7 @@ describe("one spend gateway (review fix 1+2)", () => {
     );
     await expect(m.complete(req({ system: "hourly" }))).rejects.toBeInstanceOf(SpendCapError);
     expect(fake.calls).toHaveLength(0);
-    expect(await storage.controls.get(K.queuePaused)).not.toBe(true);
+    expect(await storage.controls.get(K.budgetPaused)).not.toBe(true);
     clock = new Date("2026-12-14T11:01:00Z");
     await m.complete(req({ system: "hourly" }));
     expect(fake.calls).toHaveLength(1);
@@ -297,7 +299,7 @@ describe("Batch API items go through the same gateway (review fix 1+2)", () => {
     // Room again (next day): it goes out and is charged to the system ticket.
     clock = new Date("2026-12-15T10:00:00Z");
     infra.caps.global_per_day_gbp = 50;
-    await storage.controls.set(K.queuePaused, false, "test");
+    await storage.controls.set(K.budgetPaused, false, "test");
     const next = await runModelBatches(storage, batch, { gateway: gateway() });
     expect(next).toMatchObject({ submitted: 1, finished: 1 });
     const cost = (await storage.costEvents.range(ALL)).at(-1);

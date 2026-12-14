@@ -21,7 +21,7 @@ import {
   scopesFor,
   spendTier,
 } from "./budget.ts";
-import { K, SpendCapError } from "./controls.ts";
+import { pauseQueueForBudget, SpendCapError } from "./controls.ts";
 import { blockTicketForBudget } from "./tickets.ts";
 
 /**
@@ -292,7 +292,7 @@ export class SpendGateway {
           task_id: task_id ?? "",
         });
       else if (!r.scope.startsWith("task:") && !r.scope.startsWith("system:"))
-        await storage.controls.set(K.queuePaused, true, "budget");
+        await pauseQueueForBudget(storage, "budget");
       // One alert per full scope and cap (the key carries the day, month or hour; a top-up re-arms it).
       const flag = `spend_refused:${r.scope}:${r.cap}`;
       if (!(await storage.controls.get<boolean>(flag))) {

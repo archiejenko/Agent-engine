@@ -2768,3 +2768,30 @@ and that follow-ups skipped the send gate. Archie asked for structural fixes.
 - **The held first email after Launch needs approving again.** Launch sends nothing by itself; an email
   held for the launch goes back to Archie as a fresh draft card and sends only on a new approval. Why:
   that approval was given before the campaign existed, and a launch approves a campaign, not an email.
+
+## 2026-12-14 — Re-review fixes before merge (M1–M3, L4, actor)
+
+- **Budget pauses have their own key (M1).** A spend cap now writes `queue:budget_paused`, never
+  `queue:paused`, so a cap refusal can't overwrite or hide a safety pause from the fixer, the watcher,
+  Telegram or the dashboard. Paid work stops if either key is on. Sending (`enforcePauses` and the launch
+  sweep) treats a kill switch or `queue:paused` as blocking, whatever the budget key says. An old launch
+  card approved during a safety pause is refused and the campaign stays paused. Resuming the queue clears
+  both keys. **On upgrade, a deployed `queue:paused` written by "budget" now counts as a safety pause.**
+  That fails safe: Archie resumes it once.
+- **No reply is dropped (M2).** The deterministic opt-out and complaint rules run on every reply first,
+  before and regardless of budget. If the model can't classify a reply (budget refused or any error), the
+  contact goes on the suppression list straight away (source `manual`, "pending review"), so no more
+  emails of any kind go to them. A `reply_review` card asks Archie to mark it opt-out or not, or wait
+  for budget (safe default). The replies job looks back 35 days (`send_rules.reply.retry_lookback_days`),
+  so a held reply is retried and classified once budget returns. Once Archie answers the card, it isn't
+  retried. **The suppression is permanent** because the list only grows (rule 14), even if the reply turns
+  out not to be an opt-out. We chose losing one contact over emailing someone who may have asked us to stop.
+- **Scrubbed logs (M3).** Both `console.error` lines in `runtime-worker.ts` go through `safeLogLine`.
+  Smartlead HTTP errors redact email addresses from the path and the body. A test checks every console
+  call in the runtime Worker uses `safeLogLine`.
+- **Agents can't raise ticket budgets or spend tiers (L4).** `ticket_budget.top_up` and
+  `spend_tier.raise` are in `AGENT_DENIED_OPTIONS`.
+- **No fallback actor on the Worker.** `actorOf` returns "archie (local dashboard)" only on the local
+  Node runtime. On the Worker, with no verified email, it throws and the request gets a 403
+  `no_verified_actor`.
+- L1–L3 and L5–L8 are in `docs/backlog.md` (items 5–11).

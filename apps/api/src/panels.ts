@@ -21,6 +21,7 @@ import {
   loadBundledPlaybooks,
   needsYou,
   playbookDailyCap,
+  queuePaused,
   runwayFigures,
   spendTier,
 } from "@ae/infra";
@@ -841,7 +842,7 @@ const health: PanelDef = {
   run: async (c) => {
     const s = c.storage;
     const killed = (await s.controls.get<boolean>(K.global)) ?? c.cfg.kill_switch_default_on;
-    const paused = (await s.controls.get<boolean>(K.queuePaused)) ?? false;
+    const paused = await queuePaused(s);
     const beats = (await s.runtimeStatus.all()).filter((b) => b.name !== "poll_cursor");
     const staleMin = loadTriggersConfig().fallback_poll.feed_stale_minutes;
     const ages = beats.map((b) => Math.round((c.now.getTime() - Date.parse(b.at)) / 60_000));

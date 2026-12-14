@@ -92,7 +92,9 @@ describe("the global daily cap is the ceiling", () => {
     await expect(call(reg, 3)).rejects.toThrow(/budget global:/);
     expect(calls()).toBe(2);
     // The refusal pauses the queue and alerts, like any cap.
-    expect(await storage.controls.get("queue:paused")).toBe(true);
+    // Review M1: a cap refusal pauses paid work under its own key, never queue:paused.
+    expect(await storage.controls.get("queue:budget_paused")).toBe(true);
+    expect(await storage.controls.get("queue:paused")).not.toBe(true);
   });
 
   it("a paid tool can't run live with no budget to reserve against", async () => {

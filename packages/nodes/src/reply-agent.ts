@@ -1,7 +1,9 @@
 import {
+  loadDecisionsConfig,
   loadModelsConfig,
   loadOffersConfig,
   loadSendRulesConfig,
+  nightSafeDeadline,
   type SendRulesConfig,
 } from "@ae/config";
 import type { NodeResult, OffersConfig } from "@ae/contracts";
@@ -11,7 +13,7 @@ import type { Rung } from "@ae/storage";
 import { getVerifiedFacts } from "@ae/verification";
 import { type BriefSentence, checkSentence } from "./brief.ts";
 import { providerRepliesSince } from "./email-provider.ts";
-import { handleReplyNode, type InboundMessage } from "./handle-reply.ts";
+import { classifyByRules, handleReplyNode, type InboundMessage } from "./handle-reply.ts";
 import { callCost } from "./icp-research.ts";
 import { done, failed, lanesFor, parseJson, type RealtimeEnv } from "./types.ts";
 
@@ -187,11 +189,113 @@ export interface ClassifyResult {
   max_wait_minutes: number;
   /** Classified later than `classify_within_minutes` after arriving. */
   late: number;
+  /** Review M2: replies the classifier couldn't handle this tick (kept; retried next tick). */
+  unclassified: number;
+  /** Review M2: contacts newly held (suppressed pending review) with a card for Archie. */
+  held_for_review: number;
+}
+
+/** Review M2: the card for a reply nobody could classify. Source ref `reply_review:<message id>`. */
+export const REPLY_REVIEW = "reply_review";
+const reviewMarker = (messageId: string) => `reply_review:${messageId}`;
+
+/**
+ * Review M2: has Archie classified this reply himself (on its card)? Then it is never retried: his
+ * answer stands. A card that defaulted ("wait for budget") keeps the automatic retries going.
+ */
+async function answeredByArchie(env: RealtimeEnv, messageId: string): Promise<boolean> {
+  const mark = await env.storage.controls.get<{ decision_id?: string }>(reviewMarker(messageId));
+  if (!mark?.decision_id) return false;
+  const x = await env.storage.decisions.get(mark.decision_id);
+  return (
+    x?.status === "decided" && (x.chosen_option === "opt_out" || x.chosen_option === "not_opt_out")
+  );
+}
+
+/**
+ * Review M2: a reply that couldn't be classified is NEVER dropped. Once per reply: the contact (its
+ * address and business) is suppressed through the one suppression function, so no further email of any
+ * kind goes to them (the list only grows, rule 14: nothing lifts it automatically), and ONE card asks
+ * Archie to classify it by hand or top up the replies budget. The reply itself stays unclassified, so the
+ * job keeps retrying it. Returns true when the contact was newly held.
+ */
+async function holdForReview(
+  env: RealtimeEnv,
+  m: Awaited<ReturnType<typeof providerRepliesSince>>[number],
+  why: { failure: string; detail: string },
+  suppress: SuppressFn,
+): Promise<boolean> {
+  const marker = reviewMarker(m.message_id);
+  if (await env.storage.controls.get(marker)) return false;
+  const touch = await env.storage.touches.get(m.touch_id);
+  const budget = why.failure === "budget_refused";
+  await suppress({
+    email: m.from,
+    business_id: touch?.business_id ?? null,
+    source: "manual",
+    market: touch?.market ?? "UK",
+    reason: `pending review: a reply couldn't be classified (${budget ? "replies budget refused" : "classifier error"})`,
+  });
+  const dcfg = loadDecisionsConfig();
+  const hours = dcfg.deadline_hours[REPLY_REVIEW] ?? 168;
+  const card = await env.storage.decisions.open({
+    type: REPLY_REVIEW,
+    source_ref: marker,
+    summary: `A reply from ${m.from} couldn't be classified (${budget ? "the replies budget is used up" : "the classifier failed"}). They are suppressed: nothing more will be sent to them. Is it an opt-out?`,
+    money_at_stake_gbp: 0,
+    money_kind: "none",
+    options: [
+      {
+        key: "opt_out",
+        label: "It's an opt-out",
+        effect: "Recorded as an opt-out. They stay suppressed. Spends nothing, sends nothing.",
+      },
+      {
+        key: "not_opt_out",
+        label: "Not an opt-out",
+        effect:
+          "Recorded as classified by you; no more automatic retries. They stay on the suppression list (it only grows): reply to them yourself from the inbox if you want to.",
+      },
+      {
+        key: "wait_for_budget",
+        label: "Wait for the budget",
+        effect: budget
+          ? "Nothing changes now. It is classified automatically once the replies budget has room (top it up on its System budget card). They stay suppressed."
+          : "Nothing changes now. It is retried automatically every 5 minutes. They stay suppressed.",
+      },
+    ],
+    recommended: "wait_for_budget",
+    safe_default: "wait_for_budget",
+    deadline: nightSafeDeadline(
+      new Date(env.now().getTime() + hours * 3_600_000).toISOString(),
+      dcfg.night_deadlines,
+    ),
+    context: {
+      message_id: m.message_id,
+      touch_id: m.touch_id,
+      from: m.from,
+      subject: m.subject.slice(0, 200),
+      body: m.body.slice(0, 2000),
+      received_at: m.received_at,
+      failure: why.failure,
+      detail: why.detail.slice(0, 300),
+      untrusted: true,
+      drill: "/inbox",
+    },
+    synthetic: env.synthetic,
+  });
+  await env.storage.controls.set(marker, { decision_id: card.id }, "reply_agent");
+  return true;
 }
 
 /**
  * Classifies every stored provider reply not yet classified (one tick of the reply agent). Idempotent:
  * the reply id is the key, so a reply is classified once.
+ *
+ * Review M2 (2026-12-14): the deterministic opt-out rules run on EVERY reply first, before and whatever
+ * the model budget: a rule opt-out or complaint is suppressed at once. A reply the model couldn't handle
+ * is kept (never saved as classified), its contact suppressed pending review, Archie gets one card, and
+ * it is retried every tick within `reply.retry_lookback_days`.
  */
 export async function classifyReplies(
   env: RealtimeEnv,
@@ -206,20 +310,46 @@ export async function classifyReplies(
     suppressed: 0,
     max_wait_minutes: 0,
     late: 0,
+    unclassified: 0,
+    held_for_review: 0,
   };
   const pending = await providerRepliesSince(env.storage, o.since);
   const known = await env.storage.replies.known(pending.map((p) => p.message_id));
   for (const m of pending) {
     if (known.has(m.message_id)) continue;
+    // 1. The rules, on every reply, before any model and whatever its budget (no model, no spend).
+    const ruled = classifyByRules({ ...m });
+    if (ruled === "opt_out" || ruled === "complaint") {
+      const touch = await env.storage.touches.get(m.touch_id);
+      await o.suppress({
+        email: m.from,
+        business_id: touch?.business_id ?? null,
+        source: ruled,
+        market: touch?.market ?? "UK",
+        reason:
+          ruled === "opt_out"
+            ? "replied asking not to be contacted (rule)"
+            : "complaint or hostile reply (rule)",
+      });
+      out.suppressed++;
+    }
+    // 2. Archie already classified it on its card: his answer stands.
+    if (await answeredByArchie(env, m.message_id)) continue;
     const r = await handleReplyNode({ message: { ...m } }, env);
-    if (r.status !== "done") continue;
+    if (r.status !== "done") {
+      // 3. Never dropped: held for review (once) and retried next tick.
+      out.unclassified++;
+      if (r.status === "failed" && (await holdForReview(env, m, r, o.suppress)))
+        out.held_for_review++;
+      continue;
+    }
     out.classified++;
     if (r.output.method === "rule") out.by_rule++;
     else out.by_model++;
     const wait = (now.getTime() - new Date(m.received_at).getTime()) / 60_000;
     out.max_wait_minutes = Math.max(out.max_wait_minutes, Math.round(wait * 10) / 10);
     if (wait > cfg.reply.classify_within_minutes) out.late++;
-    // The webhook already suppressed rule-found opt-outs; the model's are suppressed here, at once.
+    // Rule-found opt-outs were suppressed above; the model's are suppressed here, at once.
     if (r.output.route === "suppress" && r.output.method === "llm") {
       const touch = await env.storage.touches.get(m.touch_id);
       await o.suppress({

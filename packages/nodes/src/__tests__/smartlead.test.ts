@@ -6,22 +6,28 @@ import {
   loadInfraConfig,
   loadSmartleadConfig,
 } from "@ae/config";
-import { AgentLimitError } from "@ae/guardrails";
+import { AgentLimitError, fixerStorage } from "@ae/guardrails";
 import {
   allocateForTest,
   createTask,
   decide,
   expireDecisions,
+  K,
   KeyRing,
   parsePlaybook,
   processInbox,
+  queuePaused,
   registerOutreachTools,
+  SpendCapError,
+  SpendGateway,
   setKillSwitch,
+  setQueuePaused,
   syncDecisions,
   ToolRegistry,
 } from "@ae/infra";
 import {
   FakeKeyStore,
+  FakeModel,
   FakeSmartleadApi,
   InMemoryQueue,
   signStandardWebhook,
@@ -1034,7 +1040,8 @@ describe("review fix 4: every pause reaches Smartlead and is confirmed", () => {
 
   it("the fixer pausing the queue pauses Smartlead; a spend cap pausing the queue does not", async () => {
     const id = (await launchInbox()) as string;
-    await storage.controls.set("queue:paused", true, "budget");
+    // Review M1: a spend cap writes its own key; it is not a sending pause.
+    await storage.controls.set(K.budgetPaused, true, "budget");
     expect(await enforcePauses(deps)).toEqual([]);
     expect(status(id)).toBe("ACTIVE");
     await storage.controls.set("queue:paused", true, "fixer");
@@ -1105,5 +1112,100 @@ describe("the held first email after Launch: back to Archie as a fresh draft car
     expect((await storage.tasks.get(task.task_id))?.status).toBe("failed");
     await storage.tasks.update(task.task_id, { error: "tool send_email blocked: rate limit" });
     expect(await reofferHeldEmails(deps, "other_campaign")).toEqual([]);
+  });
+});
+
+describe("review M1: a spend-cap refusal never overwrites or hides a safety pause", () => {
+  /** A real cap refusal through the spend gateway (the global day has no room for one call). */
+  const capRefusal = async () => {
+    const infra = structuredClone(loadInfraConfig());
+    infra.caps.global_per_day_gbp = 0;
+    const model = new SpendGateway({ storage, infra }).model(
+      new FakeModel({ p: () => '{"class":"question"}' }),
+    );
+    await expect(
+      model.complete({
+        prompt_id: "p",
+        prompt_version: 1,
+        role: "checker",
+        system: "s",
+        user: "u",
+        max_tokens: 50,
+        meter: { system: "replies" },
+      }),
+    ).rejects.toBeInstanceOf(SpendCapError);
+  };
+  const oldLaunchCard = async () => {
+    await ensureCampaign(deps, "inbox_a").catch(() => null);
+    const id = (await storage.inboxProviders.get("inbox_a"))?.campaign_id as string;
+    const card = await storage.decisions.openFor(LAUNCH_DECISION, launchRef(id));
+    return { id, card };
+  };
+  const approve = (cardId: string) =>
+    decide(
+      { storage, cfg, dcfg: loadDecisionsConfig(), now: () => new Date() },
+      cardId,
+      "launch",
+      "archie",
+      {},
+      { channel: "dashboard" },
+    );
+  const starts = () =>
+    api.calls.filter(
+      (c) => c.op === "setCampaignStatus" && (c.args as { status: string }).status === "START",
+    );
+
+  it("fixer pause, then a cap refusal, then the old launch card approved: the campaign stays paused", async () => {
+    const { id, card } = await oldLaunchCard();
+    expect(card?.options.some((o) => o.key === "launch")).toBe(true);
+    // 1. The fixer pauses the queue (a safety pause).
+    await fixerStorage(storage).queue.pause();
+    // 2. A spend cap refuses a call: it writes its OWN key and leaves the safety pause untouched.
+    await capRefusal();
+    expect(await storage.controls.get(K.budgetPaused)).toBe(true);
+    expect(await storage.controls.get(K.queuePaused)).toBe(true);
+    const row = (await storage.controls.all()) as Record<string, unknown>;
+    expect(row[K.queuePaused]).toBe(true);
+    expect(await queuePaused(storage)).toBe(true);
+    // 3. Archie approves the old launch card on the dashboard.
+    await approve(card?.id as string);
+    // The launch step on its own refuses: a safety pause is in force, whatever the budget key says.
+    const l = await launchApprovedCampaigns(deps);
+    expect(l.started).toEqual([]);
+    expect(l.refused[0]?.why).toMatch(/the task queue is paused/);
+    // The full sweep (kill switch off, so it would launch) starts nothing either.
+    const r = await providerSweep(deps, { dryRun: false });
+    expect(r.launched).toEqual([]);
+    // No START call, still paused on both sides.
+    expect(starts()).toHaveLength(0);
+    expect(api.campaigns.get(id)?.status).not.toBe("ACTIVE");
+    expect((await storage.providerCampaigns.get(id))?.engine_status).toBe("paused");
+  });
+
+  it("the cap refusal can't clear the safety pause's author: enforcePauses still pauses a live campaign", async () => {
+    const id = (await launchInbox()) as string;
+    expect(api.campaigns.get(id)?.status).toBe("ACTIVE");
+    await capRefusal(); // a budget pause alone is not a sending pause
+    expect(await enforcePauses(deps)).toEqual([]);
+    expect(api.campaigns.get(id)?.status).toBe("ACTIVE");
+    await fixerStorage(storage).queue.pause();
+    await capRefusal(); // written after the safety pause: must not hide it
+    const out = await enforcePauses(deps);
+    expect(out).toEqual([
+      expect.objectContaining({ campaign_id: id, confirmed: true, smartlead_status: "PAUSED" }),
+    ]);
+    expect(api.campaigns.get(id)?.status).toBe("PAUSED");
+  });
+
+  it("a budget pause alone stops paid work but not a launch; Archie's resume clears both keys", async () => {
+    const { id, card } = await oldLaunchCard();
+    await capRefusal();
+    expect(await queuePaused(storage)).toBe(true);
+    await approve(card?.id as string);
+    await providerSweep(deps, { dryRun: false });
+    expect(api.campaigns.get(id)?.status).toBe("ACTIVE");
+    await setQueuePaused(storage, false, "archie (dashboard)");
+    expect(await queuePaused(storage)).toBe(false);
+    expect(await storage.controls.get(K.budgetPaused)).toBe(false);
   });
 });

@@ -4,6 +4,7 @@ import {
   loadMapsCategories,
   loadModelsConfig,
   loadOriginsConfig,
+  loadSendRulesConfig,
   loadTriggersConfig,
   loadUniverseConfig,
   type TriggersConfig,
@@ -631,7 +632,11 @@ async function repliesJob(rt: JobRuntime, now: Date) {
       model: s.model,
     },
     {
-      since: new Date(now.getTime() - 2 * 86_400_000).toISOString(),
+      // Review M2: long enough that a reply skipped while the replies budget was used up is retried
+      // (and classified) once the budget has room again; classified replies are skipped cheaply.
+      since: new Date(
+        now.getTime() - loadSendRulesConfig().reply.retry_lookback_days * 86_400_000,
+      ).toISOString(),
       suppress: s.suppress,
     },
   );

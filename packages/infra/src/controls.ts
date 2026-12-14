@@ -12,7 +12,18 @@ import { dailyCapProblems } from "@ae/verification";
 export const K = {
   global: "kill:global",
   playbook: (p: string) => `kill:playbook:${p}`,
+  /**
+   * A SAFETY pause of the task queue: Archie (dashboard, Telegram), the fixer, a low-runway card. It
+   * stops paid work AND counts as a sending pause (Smartlead campaigns are paused, no launch starts).
+   * Only `setQueuePaused` (and the fixer's pause-only storage) write it; a spend cap never does.
+   */
   queuePaused: "queue:paused",
+  /**
+   * Review M1 (2026-12-14): a MONEY pause of the task queue, written only when a spend cap refuses a
+   * call. Its own key, so a cap refusal can never overwrite or hide a safety pause. It stops paid work
+   * (`queuePaused()` reads both keys) but is not a sending pause.
+   */
+  budgetPaused: "queue:budget_paused",
   autonomy: (p: string) => `autonomy:${p}`,
   spendTier: (p: string) => `spend_tier:${p}`,
   /** A temporary tier's expiry: { reverts_to, until_phase, by_date } (Archie, 2026-12-07). */
@@ -92,10 +103,30 @@ export async function setKillSwitch(
 export async function setQueuePaused(storage: Storage, paused: boolean, by: string) {
   if (!paused) assertAgentMay(by, "queue_resume");
   await storage.controls.set(K.queuePaused, paused, by);
+  // Archie's resume clears a spend-cap pause too (one "resume" button, as before review M1).
+  if (!paused && (await storage.controls.get<boolean>(K.budgetPaused)))
+    await storage.controls.set(K.budgetPaused, false, by);
 }
 
+/**
+ * Review M1: the ONLY writer for a spend-cap pause. Never touches `queue:paused`, so a safety pause
+ * already in force keeps its value and its author.
+ */
+export async function pauseQueueForBudget(storage: Storage, by: "budget" | "spend_cap") {
+  await storage.controls.set(K.budgetPaused, true, by);
+}
+
+/** Is paid work paused, for any reason (a safety pause or a spend cap)? */
 export async function queuePaused(storage: Storage): Promise<boolean> {
-  return (await storage.controls.get<boolean>(K.queuePaused)) ?? false;
+  return (
+    (await storage.controls.get<boolean>(K.queuePaused)) === true ||
+    (await storage.controls.get<boolean>(K.budgetPaused)) === true
+  );
+}
+
+/** Is the queue under a SAFETY pause (anything but a spend cap)? A sending pause (review M1). */
+export async function queueSafetyPaused(storage: Storage): Promise<boolean> {
+  return (await storage.controls.get<boolean>(K.queuePaused)) === true;
 }
 
 export async function playbookAutonomy(
@@ -132,8 +163,7 @@ export async function checkSpend(
     })),
   );
   if (problems.length) {
-    if (!problems[0]?.startsWith("task budget"))
-      await storage.controls.set(K.queuePaused, true, "spend_cap");
+    if (!problems[0]?.startsWith("task budget")) await pauseQueueForBudget(storage, "spend_cap");
     await storage.alerts.raise("spend_cap", `Spend cap hit: ${problems.join(", ")}`, {
       task_id: task.task_id,
       playbook: task.playbook,

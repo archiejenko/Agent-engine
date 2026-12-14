@@ -55,13 +55,28 @@ export function requireAccess(config: AccessConfig): MiddlewareHandler {
 /** The actor label for local Node runs, which have no Access in front of them. */
 export const LOCAL_ACTOR = "archie (local dashboard)";
 
+/** Context key the app sets on every request: which runtime is answering ("node" or "worker"). */
+export const RUNTIME_KEY = "aeRuntime";
+
+/** Thrown when a Worker request has no verified Access email to record as the actor (fail closed). */
+export class NoVerifiedActorError extends Error {
+  constructor() {
+    super("no verified Access email on this request: refused rather than recorded as Archie");
+    this.name = "NoVerifiedActorError";
+  }
+}
+
 /**
  * Review fix 5: who is acting, for every decision and audit line. Only the email `requireAccess`
- * verified from the Access token (never the Access email header, which a
- * request could carry itself). Local Node runs have no Access and get LOCAL_ACTOR.
+ * verified from the Access token (never the Access email header, which a request could carry itself).
+ * Local Node runs have no Access and get LOCAL_ACTOR. Review follow-up (2026-12-14): on the Worker (or
+ * wherever the runtime isn't known to be local Node) a missing email THROWS: nothing is ever recorded
+ * as Archie without his verified token.
  */
 // biome-ignore lint/suspicious/noExplicitAny: Hono context type is generic across runtimes.
 export function actorOf(c: any): string {
   const v = c.get("accessEmail") as string | null | undefined;
-  return v ?? LOCAL_ACTOR;
+  if (v) return v;
+  if (c.get(RUNTIME_KEY) === "node") return LOCAL_ACTOR;
+  throw new NoVerifiedActorError();
 }

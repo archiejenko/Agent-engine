@@ -2,7 +2,7 @@ import { loadAgentsConfig, loadTelegramConfig, type TelegramConfig } from "@ae/c
 import { rollingSince, telegramMayDecide } from "@ae/guardrails";
 import type { TelegramApi, TelegramButton } from "@ae/ports";
 import type { DecisionRow, Storage } from "@ae/storage";
-import { K, setKillSwitch, setQueuePaused } from "../controls.ts";
+import { K, queuePaused, setKillSwitch, setQueuePaused } from "../controls.ts";
 import { type DecisionDeps, DecisionError, decide, effectiveDeadline } from "../decisions.ts";
 import { createTicket, requestApproval } from "../tickets.ts";
 import { dashboardLink, decidedLine, esc, londonTime, safe } from "./format.ts";
@@ -351,7 +351,7 @@ async function onCommand(
     case "status": {
       const kill =
         (await s.controls.get<boolean>(K.global)) ?? d.decisions.cfg.kill_switch_default_on;
-      const paused = (await s.controls.get<boolean>(K.queuePaused)) ?? false;
+      const paused = await queuePaused(s);
       const { total } = await todaySpend(s, now);
       const open = await s.decisions.list({ status: "open", limit: 1000 });
       const blocked = await s.tickets.list({ status: ["blocked"], limit: 1000 });

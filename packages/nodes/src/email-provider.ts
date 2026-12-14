@@ -15,7 +15,7 @@ import {
   isSuppressed,
   pickInbox,
 } from "@ae/guardrails";
-import { K, raiseIncident, type SuppressFn, ToolBlockedError } from "@ae/infra";
+import { K, queueSafetyPaused, raiseIncident, type SuppressFn, ToolBlockedError } from "@ae/infra";
 import {
   type EmailSender,
   type InboundEmail,
@@ -516,16 +516,31 @@ export async function pauseAtSmartlead(
 
 /** The controls the pause enforcer reads. */
 const KILL_GLOBAL = K.global;
-/** Queue pauses that are about money, not sending: a full spend cap (no Smartlead pause for these). */
-const BUDGET_PAUSERS = new Set(["budget", "spend_cap"]);
 const KILL_OUTREACH = K.playbook("sme_outreach");
-const QUEUE_PAUSED = K.queuePaused;
+
+/**
+ * Review M1 (2026-12-14): the SENDING pause in force, if any: the global or sme_outreach kill switch, or
+ * a safety pause of the queue (`queue:paused`: Archie, the fixer, a low-runway card). A spend-cap pause
+ * lives under its own key (`queue:budget_paused`) and is never read here, so a cap refusal can neither
+ * stand in for a safety pause nor overwrite or hide one. Null when nothing blocks sending.
+ */
+export async function sendingPause(storage: ProviderDeps["storage"]): Promise<string | null> {
+  const c = storage.controls;
+  if (
+    (await c.get<boolean>(KILL_GLOBAL)) === true ||
+    (await c.get<boolean>(KILL_OUTREACH)) === true
+  )
+    return "a kill switch is on";
+  if (await queueSafetyPaused(storage)) return "the task queue is paused";
+  return null;
+}
 
 /**
  * Review fix 4: every pause, by Archie, a breaker, the watcher or the fixer, reaches Smartlead. Works out
  * which campaigns must not send and pauses each one that might still be sending (engine row active or
  * approved, or Smartlead last seen sending), with the read-back above:
- * - the global or sme_outreach kill switch on, or the queue paused by anyone but a spend cap: every campaign;
+ * - the global or sme_outreach kill switch on, or a safety pause of the queue (review M1: whatever the
+ *   spend-cap pause key says): every campaign;
  * - an inbox paused (breaker, fixer, postmaster or Archie): that inbox's campaign;
  * - an opportunity paused or killed (fixer or Archie): every campaign holding a queued lead of its
  *   businesses.
@@ -536,14 +551,7 @@ export async function enforcePauses(
   d: ProviderDeps,
   actor = "provider_sweep",
 ): Promise<SmartleadPauseResult[]> {
-  const c = d.storage.controls;
-  const queuePaused =
-    (await c.get<boolean>(QUEUE_PAUSED)) === true &&
-    !BUDGET_PAUSERS.has((await c.updatedBy(QUEUE_PAUSED)) ?? "");
-  const all =
-    (await c.get<boolean>(KILL_GLOBAL)) === true ||
-    (await c.get<boolean>(KILL_OUTREACH)) === true ||
-    queuePaused;
+  const blocking = await sendingPause(d.storage);
   const why = new Map<string, string>();
   const rows = await d.storage.providerCampaigns.list();
   const live = rows.filter(
@@ -553,16 +561,7 @@ export async function enforcePauses(
       (r.observed_status !== null && isSending(r.observed_status)),
   );
   if (!live.length) return [];
-  if (all)
-    for (const r of live)
-      why.set(
-        r.campaign_id,
-        queuePaused &&
-          (await c.get<boolean>(KILL_GLOBAL)) !== true &&
-          (await c.get<boolean>(KILL_OUTREACH)) !== true
-          ? "the task queue is paused"
-          : "a kill switch is on",
-      );
+  if (blocking) for (const r of live) why.set(r.campaign_id, blocking);
   const inboxes = await d.storage.guardrails.inboxes.list();
   for (const r of live) {
     if (why.has(r.campaign_id)) continue;
@@ -605,9 +604,14 @@ export async function launchApprovedCampaigns(d: ProviderDeps, actor = "provider
     if (row.engine_status !== "launch_approved") continue;
     assertAgentMay(actor, "campaign_launch");
     const at = d.now().toISOString();
-    const bad = await validLaunchApproval(d, row);
+    // Review M1: no campaign starts while a sending pause is in force (a kill switch, or a safety pause
+    // of the queue, whatever the spend-cap pause says). The approval isn't used up; the campaign stays
+    // paused and Archie launches it again once the pause is lifted.
+    const paused = await sendingPause(d.storage);
     let checks: LaunchChecks | null = null;
-    let why = bad;
+    let why = paused
+      ? `${paused}: no campaign starts while it is`
+      : await validLaunchApproval(d, row);
     if (!why) {
       try {
         checks = await launchChecks(d, row.inbox_id, row.campaign_id);

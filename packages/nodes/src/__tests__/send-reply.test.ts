@@ -1,11 +1,20 @@
 import {
+  loadDecisionsConfig,
   loadInfraConfig,
   loadOffersConfig,
   loadSendRulesConfig,
   type SendRulesConfig,
 } from "@ae/config";
 import type { CampaignAllocation, Claim, OffersConfig } from "@ae/contracts";
-import { allocateForTest, insertTaskWithTicket, setKillSwitch, ToolRegistry } from "@ae/infra";
+import {
+  allocateForTest,
+  decide,
+  insertTaskWithTicket,
+  SpendGateway,
+  setKillSwitch,
+  syncDecisions,
+  ToolRegistry,
+} from "@ae/infra";
 import { FakeModel } from "@ae/ports";
 import type { Storage } from "@ae/storage";
 import { openSqliteStorage } from "@ae/storage/sqlite";
@@ -19,6 +28,7 @@ import {
   classifyReplies,
   isPricingException,
   positiveNextStep,
+  REPLY_REVIEW,
   replySendMode,
 } from "../reply-agent.ts";
 import { sendNode } from "../send.ts";
@@ -465,6 +475,123 @@ describe("reply agent", () => {
     const a = (await storage.campaignAllocations.forBusiness(id))[0];
     expect(a?.state).toBe("held");
     expect(await storage.suppressions.isSuppressed(`info@${DOMAIN}`)).toBe(true);
+  });
+
+  describe("review M2: a reply that can't be classified is never dropped", () => {
+    const LEAD = `info@${DOMAIN}`;
+    const LOOKBACK_DAYS = loadSendRulesConfig().reply.retry_lookback_days;
+    /** What the replies job passes: the configured lookback from `now`. */
+    const tickAt = (now: Date, model: Parameters<typeof envAt>[1]) =>
+      classifyReplies(envAt(now, model), {
+        since: new Date(now.getTime() - LOOKBACK_DAYS * 86_400_000).toISOString(),
+        suppress: suppress(),
+      });
+    /** A classifier behind the real spend gateway whose global day has no room: every call refused. */
+    const refused = (inner: FakeModel) => {
+      const full = structuredClone(infra);
+      full.caps.global_per_day_gbp = 0;
+      return new SpendGateway({ storage, infra: full, now: () => NOW }).model(
+        inner,
+      ) as unknown as FakeModel;
+    };
+    const cards = () => storage.decisions.list({ type: REPLY_REVIEW, limit: 100 });
+
+    it("the job looks back long enough for a monthly budget to refill", () => {
+      expect(LOOKBACK_DAYS).toBeGreaterThanOrEqual(31);
+    });
+
+    it("budget refused: the contact is suppressed pending review, one card opens, and the reply is classified once budget returns", async () => {
+      await enrichedLead();
+      // No rule matches this wording: only the model could call it an opt-out.
+      await reply({ id: "evM2a", body: "We'd rather you didn't write again", at: NOW });
+      const inner = new FakeModel({
+        handle_reply: () => JSON.stringify({ class: "opt_out", confidence: 0.95 }),
+      });
+      const r1 = await tickAt(new Date(NOW.getTime() + 60_000), refused(inner));
+      expect(r1).toMatchObject({ classified: 0, unclassified: 1, held_for_review: 1 });
+      expect(inner.calls).toHaveLength(0); // refused before it ran: nothing spent
+      // Not saved as classified: it will be retried.
+      expect((await storage.replies.known(["smartlead:evM2a"])).size).toBe(0);
+      // Suppressed now: no further email of any kind to them.
+      expect(await storage.suppressions.isSuppressed(LEAD)).toBe(true);
+      const [card] = await cards();
+      expect(card).toMatchObject({ status: "open", safe_default: "wait_for_budget" });
+      expect(card?.options.map((o) => o.key)).toEqual([
+        "opt_out",
+        "not_opt_out",
+        "wait_for_budget",
+      ]);
+      // Next tick, still no budget: retried, but no second card and no second hold.
+      const r2 = await tickAt(new Date(NOW.getTime() + 6 * 60_000), refused(inner));
+      expect(r2).toMatchObject({ unclassified: 1, held_for_review: 0 });
+      expect(await cards()).toHaveLength(1);
+      // Ten days later (well past the old 2-day window) the budget has room: classified at last.
+      const later = new Date(NOW.getTime() + 10 * 86_400_000);
+      const r3 = await tickAt(later, inner);
+      expect(r3).toMatchObject({ classified: 1, by_model: 1, suppressed: 1 });
+      expect(inner.calls).toHaveLength(1);
+      expect((await storage.replies.known(["smartlead:evM2a"])).size).toBe(1);
+      // The card has nothing left to ask: the decisions sync closes it.
+      await syncDecisions({ storage, cfg: infra, dcfg: loadDecisionsConfig(), now: () => later });
+      expect((await cards())[0]?.status).toBe("superseded");
+    });
+
+    it("any classifier error: held the same way; once Archie classifies it on the card, it is never retried", async () => {
+      await enrichedLead();
+      await reply({ id: "evM2b", body: "Who is this from exactly?", at: NOW });
+      const broken = new FakeModel({
+        handle_reply: () => {
+          throw new Error("upstream 529");
+        },
+      });
+      const r1 = await tickAt(new Date(NOW.getTime() + 60_000), broken);
+      expect(r1).toMatchObject({ unclassified: 1, held_for_review: 1 });
+      expect(await storage.suppressions.isSuppressed(LEAD)).toBe(true);
+      const [card] = await cards();
+      expect(card?.context).toMatchObject({ failure: "model_error" });
+      await decide(
+        { storage, cfg: infra, dcfg: loadDecisionsConfig(), now: () => NOW },
+        card?.id as string,
+        "not_opt_out",
+        "archie",
+        {},
+        { channel: "dashboard" },
+      );
+      const calls = broken.calls.length;
+      const r2 = await tickAt(new Date(NOW.getTime() + 6 * 60_000), broken);
+      expect(r2).toMatchObject({ unclassified: 0, held_for_review: 0 });
+      expect(broken.calls.length).toBe(calls); // Archie's answer stands: no more model calls
+      // The suppression list only grows: still suppressed (rule 14).
+      expect(await storage.suppressions.isSuppressed(LEAD)).toBe(true);
+    });
+
+    it("a defaulted card keeps the automatic retries going", async () => {
+      await enrichedLead();
+      await reply({ id: "evM2c", body: "Hmm, maybe", at: NOW });
+      const inner = new FakeModel({
+        handle_reply: () => JSON.stringify({ class: "not_now", confidence: 0.9 }),
+      });
+      await tickAt(new Date(NOW.getTime() + 60_000), refused(inner));
+      const [card] = await cards();
+      await storage.decisions.close(card?.id as string, {
+        status: "defaulted",
+        chosen_option: "wait_for_budget",
+        decided_by: "system",
+      });
+      const r = await tickAt(new Date(NOW.getTime() + 2 * 86_400_000), inner);
+      expect(r).toMatchObject({ classified: 1, by_model: 1 });
+    });
+
+    it("the opt-out rules run on every reply, before and whatever the budget: no model, no card", async () => {
+      await enrichedLead();
+      await reply({ id: "evM2d", body: "Please unsubscribe me from this list", at: NOW });
+      const inner = new FakeModel({});
+      const r = await tickAt(new Date(NOW.getTime() + 60_000), refused(inner));
+      expect(r).toMatchObject({ classified: 1, by_rule: 1, suppressed: 1, held_for_review: 0 });
+      expect(inner.calls).toHaveLength(0);
+      expect(await storage.suppressions.isSuppressed(LEAD)).toBe(true);
+      expect(await cards()).toHaveLength(0);
+    });
   });
 
   it("holdSuppressed holds approved, queued and enriched leads, and leaves sent ones alone", async () => {

@@ -849,7 +849,7 @@ describe("Ask", () => {
     expect(r).toBe("refused");
     expect(model.calls).toHaveLength(0);
     expect(api.sent.at(-1)?.text).toMatch(/Can't answer: budget/);
-    expect(await storage.controls.get(K.queuePaused)).not.toBe(true);
+    expect(await storage.controls.get(K.budgetPaused)).not.toBe(true);
   });
   it("with no room in the global cap: 'can't answer: budget', nothing is spent, and the full shared cap pauses the queue (guardrail 6)", async () => {
     const { prompt } = await askAbout(20);
@@ -873,7 +873,7 @@ describe("Ask", () => {
       0,
     );
     expect(model.calls).toHaveLength(0);
-    expect(await storage.controls.get(K.queuePaused)).toBe(true);
+    expect(await storage.controls.get(K.budgetPaused)).toBe(true);
   });
 });
 

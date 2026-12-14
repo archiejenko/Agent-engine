@@ -1,5 +1,6 @@
 import { loadInfraConfig } from "@ae/config";
 import type { NodeResult } from "@ae/contracts";
+import { SpendCapError } from "@ae/infra";
 import type { ReplyClass } from "@ae/storage";
 import { done, failed, parseJson, type RealtimeEnv } from "./types.ts";
 
@@ -154,17 +155,21 @@ export async function handleReplyNode(
       max_tokens: 200,
       urgency: "realtime",
       // Review fix 1+2: a reply with no task or ticket is charged to the "replies" system budget, which
-      // has an hourly cap, so emails sent to the reply address can't drive unbounded spend. Refused:
-      // the reply goes to Archie as a question (below) and nothing is spent.
+      // has an hourly cap, so emails sent to the reply address can't drive unbounded spend.
       meter: { system: "replies", ...(env.meter ?? {}) },
     });
     const p = parseJson<{ class: string; confidence: number }>(r.text);
     const allowed: ReplyClass[] = ["positive", "question", "not_now", "opt_out"];
     if (p && allowed.includes(p.class as ReplyClass) && p.confidence >= 0.7)
       cls = p.class as ReplyClass;
-  } catch {
-    await save("question", "llm");
-    return failed("model_error", "the classifier failed: handed to Archie as a question");
+  } catch (e) {
+    // Review M2 (2026-12-14): NOTHING is saved, so the reply stays unclassified and is retried (the
+    // replies job looks back `reply.retry_lookback_days`). Before, a failure was saved as "question",
+    // which marked the reply done: a model-only opt-out was then never suppressed. The caller holds the
+    // contact (suppressed pending review) and opens Archie's card.
+    return e instanceof SpendCapError
+      ? failed("budget_refused", `the replies budget refused the classifier: ${e.message}`)
+      : failed("model_error", `the classifier failed: ${(e as Error).message}`.slice(0, 300));
   }
   await save(cls, "llm");
   return done({ class: cls, route: ROUTE[cls], method: "llm" });

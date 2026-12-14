@@ -7,7 +7,7 @@ import {
 import { CLOSED_STATUSES } from "@ae/contracts";
 import { assertAgentMay } from "@ae/guardrails";
 import type { Storage, StoredTask } from "@ae/storage";
-import { K, phaseEnded, SpendCapError } from "./controls.ts";
+import { K, pauseQueueForBudget, phaseEnded, SpendCapError } from "./controls.ts";
 import { blockTicketForBudget } from "./tickets.ts";
 
 /**
@@ -360,8 +360,7 @@ export async function reserveForStep(
         asked: amount,
         task_id: task.task_id,
       });
-    else if (!r.scope.startsWith("task:"))
-      await storage.controls.set(K.queuePaused, true, "budget");
+    else if (!r.scope.startsWith("task:")) await pauseQueueForBudget(storage, "budget");
     await storage.alerts.raise(
       "spend_cap",
       `Budget refused for ${task.playbook}: ${r.scope} has £${Math.max(0, r.cap - r.used).toFixed(2)} left of £${r.cap.toFixed(2)}`,

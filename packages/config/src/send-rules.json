@@ -24,6 +24,7 @@
   },
   "reply": {
     "classify_within_minutes": 5,
+    "retry_lookback_days": 35,
     "booking_url": null,
     "pricing_exception_words": [
       "discount",

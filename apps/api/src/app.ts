@@ -27,6 +27,7 @@ import {
   outreachRoutes,
   playbookDailyCap,
   playbookStats,
+  queuePaused,
   recordOutcome,
   requestAndDecide,
   setKillSwitch,
@@ -65,7 +66,7 @@ import {
 } from "@ae/verification";
 import { Hono, type MiddlewareHandler } from "hono";
 import { z } from "zod";
-import { actorOf } from "./access.ts";
+import { actorOf, NoVerifiedActorError, RUNTIME_KEY } from "./access.ts";
 import { mountAnalytics } from "./analytics-routes.ts";
 import { BRAIN_NOTES } from "./brain.generated.ts";
 import { CACHED_ROUTES, type CacheStore, cacheMiddleware } from "./cache.ts";
@@ -223,6 +224,11 @@ const LedgerBody = z.object({
 /** The shared Hono app. Runtime-specific wiring lives in node.ts and worker.ts. Read-only in Phase 1. */
 export function createApp(deps: AppDeps) {
   const app = new Hono();
+  // Review follow-up: actorOf reads this, so only a local Node run may fall back to the local actor.
+  app.use("*", async (c, next) => {
+    c.set(RUNTIME_KEY as never, deps.runtime as never);
+    await next();
+  });
   const universe = loadUniverseConfig();
   // v3: every approval goes through the one decisions path (rule 18).
   const decisionDeps = (env: unknown): DecisionDeps => ({
@@ -910,7 +916,9 @@ export function createApp(deps: AppDeps) {
     }
     return c.json({
       kill_global: (await s.controls.get<boolean>(K.global)) ?? infra.kill_switch_default_on,
-      queue_paused: (await s.controls.get<boolean>(K.queuePaused)) ?? false,
+      queue_paused: await queuePaused(s),
+      // Review M1: a spend-cap pause has its own key; shown so Archie can tell the two apart.
+      queue_budget_paused: (await s.controls.get<boolean>(K.budgetPaused)) ?? false,
       telegram_enabled: (await s.controls.get<boolean>(K.telegram)) ?? false,
       caps: infra.caps,
       playbooks: stats,
@@ -1164,6 +1172,8 @@ export function createApp(deps: AppDeps) {
     return c.json({ error: "not_found" }, 404);
   });
   app.onError((err, c) => {
+    // A Worker request with no verified actor is refused, never recorded as Archie (fail closed).
+    if (err instanceof NoVerifiedActorError) return c.json({ error: "no_verified_actor" }, 403);
     // Review fix 10: never the raw error object; a scrubbed one-line summary only.
     console.error(safeErrorLine(err, c.req.method, c.req.url));
     return c.json({ error: "internal_error" }, 500);

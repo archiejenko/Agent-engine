@@ -67,6 +67,7 @@ import {
 } from "@ae/storage";
 import { CompaniesHouseClient, defaultContext, HttpChangeStream } from "@ae/verification";
 import { outboundClients } from "./outbound-clients.ts";
+import { safeLogLine } from "./safe-error.ts";
 
 /**
  * The v2 runtime on Cloudflare (decision D3): Cron → Queue → consumer, a dead-letter queue, Workflows,
@@ -264,7 +265,8 @@ export async function queue(batch: MessageBatch<Job>, env: Env) {
       await handleJob(rt, m.body);
       m.ack();
     } catch (e) {
-      console.error("job failed", m.body?.kind, (e as Error).message);
+      // Review M3: one scrubbed line, never the raw message (a provider error can quote an address).
+      console.error(safeLogLine(`job ${String(m.body?.kind ?? "?")}`, e));
       m.retry();
     }
   }
@@ -564,7 +566,7 @@ export function cloudflareWorkflowPort(env: Env): WorkflowPort {
         const graph = (await storage.workflows.get(id))?.workflow === GRAPH_WORKFLOW;
         await (await (graph ? env.GRAPH : env.ENGINE).get(id)).sendEvent({ type, payload });
       } catch (e) {
-        console.error("sendEvent failed", id, type, (e as Error).message);
+        console.error(safeLogLine(`sendEvent ${type} for ${id}`, e));
       }
     },
   };

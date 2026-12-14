@@ -11,6 +11,7 @@ import {
   MapKv,
   promotePlaybook,
   reserveForStep,
+  setQueuePaused,
   setSpendTier,
   settleStep,
   spendTier,
@@ -88,8 +89,9 @@ export async function runV2Phase3Gate(storage: Storage, root: string) {
   );
   const granted = results.filter((r) => r.status === "fulfilled").length;
   const refused = results.length - granted;
-  const queuePausedAfter = (await storage.controls.get<boolean>(K.queuePaused)) ?? false;
-  await storage.controls.set(K.queuePaused, false, "gate");
+  // Review M1: a cap refusal pauses paid work under its own key (never the safety pause's).
+  const queuePausedAfter = (await storage.controls.get<boolean>(K.budgetPaused)) ?? false;
+  await setQueuePaused(storage, false, "gate");
   // Settle the granted ones at a real (smaller) cost; the freed headroom becomes usable again.
   const ids = results.flatMap((r, i) =>
     r.status === "fulfilled" ? [[r.value, tasks[i]] as const] : [],
@@ -177,7 +179,7 @@ export async function runV2Phase3Gate(storage: Storage, root: string) {
       exploreRefusals++;
     }
   }
-  await storage.controls.set(K.queuePaused, false, "gate");
+  await setQueuePaused(storage, false, "gate");
   const normal = await task("exploit-1", "sme_letter");
   const exploitStillRuns = await reserveForStep(
     storage,

@@ -335,9 +335,17 @@ export const SendRulesConfig = z
         booking_url: z.string().url().startsWith("https://").nullable(),
         /** Words that make a reply a pricing exception: always to Archie, never answered by an agent. */
         pricing_exception_words: z.array(z.string().min(2)).min(1),
+        /**
+         * Review M2 (2026-12-14): how far back the replies job looks for replies not yet classified. A
+         * reply the classifier couldn't handle (budget refused, an error) is never dropped: it is retried
+         * every tick inside this window, so it is classified once the replies budget has room again
+         * (a monthly budget refills within 31 days).
+         */
+        retry_lookback_days: z.number().int().min(2).max(90).default(35),
       })
       .default({
         classify_within_minutes: 5,
+        retry_lookback_days: 35,
         booking_url: null,
         pricing_exception_words: [
           "discount",

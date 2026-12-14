@@ -248,7 +248,9 @@ export async function runCorePhase2Gate(storage: Storage, root: string) {
   const asks = (await cs.decisions.list({ type: "ticket_budget", limit: 10 })).filter(
     (d) => d.status === "open",
   );
-  const queuePaused = (await cs.controls.get<boolean>(K.queuePaused)) === true;
+  const queuePaused =
+    (await cs.controls.get<boolean>(K.queuePaused)) === true ||
+    (await cs.controls.get<boolean>(K.budgetPaused)) === true;
   const [costEvent] = await cs.costEvents.range({ from: "2000-01-01", to: "2100-01-01" });
   await expireDecisions({
     storage: cs,
@@ -284,6 +286,7 @@ export async function runCorePhase2Gate(storage: Storage, root: string) {
     ),
   );
   await cs.controls.set(K.queuePaused, false, "gate");
+  await cs.controls.set(K.budgetPaused, false, "gate");
 
   // 6. A model call holds its worst case first: a refused hold means the model is never called.
   let modelCalls = 0;

@@ -59,6 +59,10 @@ export interface SmartleadApi {
   accounts(): Promise<SmartleadAccount[]>;
 }
 
+/** Review M3: every email address in a provider's text, replaced (an error body can quote a lead). */
+export const redactEmails = (text: string) =>
+  text.replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, "[email]");
+
 export class SmartleadHttpError extends Error {
   constructor(
     readonly status: number,
@@ -101,11 +105,13 @@ export class HttpSmartleadApi implements SmartleadApi {
         continue;
       }
       const text = await res.text();
-      // Never echo the request (it carries the key in a header only) and keep error text short.
+      // Never echo the request (it carries the key in a header only) and keep error text short. Review
+      // M3: Smartlead's error bodies can quote a lead's address, so addresses are redacted before the
+      // text goes into an error that may be logged.
       if (!res.ok)
         throw new SmartleadHttpError(
           res.status,
-          `smartlead ${method} ${path.split("?")[0]}: ${res.status} ${text.slice(0, 200)}`,
+          `smartlead ${method} ${redactEmails(path.split("?")[0] ?? "")}: ${res.status} ${redactEmails(text).slice(0, 200)}`,
         );
       return (text ? JSON.parse(text) : {}) as T;
     }

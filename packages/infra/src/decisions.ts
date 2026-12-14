@@ -487,6 +487,10 @@ async function supersedeStale(d: DecisionDeps) {
     else if (kind === "graph") {
       const { graph_id, version } = parsePlanRef(x.source_ref);
       live = (await storage.graphSpecs.get(graph_id, version))?.status === "ready";
+    } else if (kind === "reply_review") {
+      // Review M2: classified automatically on a later retry: the card has nothing left to ask (the
+      // contact stays suppressed either way).
+      live = !(await storage.replies.known([id])).has(id);
     } else if (kind === "card") {
       const { card_id, version } = parseCardRef(x.source_ref);
       const st = (await storage.ideaCards.get(card_id, version))?.status;
@@ -682,6 +686,8 @@ export const AGENT_DENIED_OPTIONS: Readonly<
   postmaster_spam_rate: { resume: "send_resume", under: "send_resume", no_data: "send_resume" },
   key_failing: { retry: "send_resume" },
   budget_split: { apply: "cap_raise" },
+  ticket_budget: { top_up: "cap_raise" },
+  spend_tier: { raise: "cap_raise" },
   top_up_or_pause: { keep_running: "cap_raise" },
   pool_topup: { record: "pool_topup" },
   provider_campaign_launch: { launch: "campaign_launch" },
@@ -1051,6 +1057,10 @@ async function apply(
       await openResearchTicket(d, x, { offer_research_id, url: c.url });
       return;
     }
+    case "reply_review":
+      // Review M2: record-only. The contact is already suppressed (the list only grows); Archie's answer
+      // is the decision itself, which the replies job reads so it stops retrying that reply.
+      return;
     case "outbound_held":
       // source_ref "held:<opportunity id>:<day>". One batched card per campaign per day (outbound
       // Phase 7); only Archie's "release" moves anything (held → released), a default keeps them held.

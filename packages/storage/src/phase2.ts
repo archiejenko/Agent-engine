@@ -577,10 +577,6 @@ export function phase2(db: SqlDriver, bodies: Bodies) {
           [key, j(value), nowIso(), by],
         );
       },
-      /** Who last set a control (review fix 4: a budget pause of the queue isn't a sending pause). */
-      updatedBy: async (key: string): Promise<string | null> =>
-        ((await db.all<Row>("SELECT updated_by FROM controls WHERE key = ?", [key]))[0]
-          ?.updated_by as string | null | undefined) ?? null,
       all: async () =>
         Object.fromEntries(
           (await db.all<Row>("SELECT key, value FROM controls ORDER BY key")).map((r) => [

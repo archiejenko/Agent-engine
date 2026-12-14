@@ -493,7 +493,7 @@ describe("sme_outreach at L0", () => {
       t2.task_id,
     );
     expect(r2.status).toBe("failed");
-    expect(await storage.controls.get(K.queuePaused)).toBe(true);
+    expect(await storage.controls.get(K.budgetPaused)).toBe(true);
     await expect(makeRunner(new FakeModel({})).run(t2.task_id)).rejects.toThrow(/paused/);
     expect((await storage.alerts.list({ limit: 10 })).some((a) => a.kind === "spend_cap")).toBe(
       true,
