@@ -130,3 +130,7 @@ phase; commit + push per phase with CI green. Branch: `claude/nifty-curie-91l1nq
 - 2026-12-13: **Phase 5 approved.** Wide fixes (the whole queue, a whole domain) now send an urgent
   Telegram alert at once. Go-live runbook: `docs/runbooks/go-live.md`. **No new features; next is
   Archie's go-live.**
+- 2026-12-14: **Departments plan (audit + build order) approved:** `brain/build-reports/departments-plan.md`.
+  About 60% already exists (tickets, Telegram, spend gateway, keys, reply agent, model port). Gaps: department
+  spec, per-department inbox DO, timers, memory + lessons, proceed/block/defer policy, provider stats.
+  No code yet: **waiting for Archie's decisions A–J** (plan §4).
