@@ -43,6 +43,7 @@ import salesLinkJson from "./sales-link.json" with { type: "json" };
 import sicSectorsJson from "./sic-sectors.json" with { type: "json" };
 import smartleadJson from "./smartlead.json" with { type: "json" };
 import sourcesJson from "./sources.json" with { type: "json" };
+import systemBudgetsJson from "./system-budgets.json" with { type: "json" };
 import telegramJson from "./telegram.json" with { type: "json" };
 import ticketRoutingJson from "./ticket-routing.json" with { type: "json" };
 import triggersJson from "./triggers.json" with { type: "json" };
@@ -465,6 +466,7 @@ export const rawConfig = {
   decisions: decisionsJson,
   agents: agentsJson,
   watcher: watcherJson,
+  system_budgets: systemBudgetsJson,
   ticket_routing: ticketRoutingJson,
   keys: keysJson,
   idea_categories: ideaCategoriesJson,
@@ -833,11 +835,33 @@ export const WatcherConfig = z.object({
   // The 2-attempt limit is Archie's rule; the config can lower it, never raise it.
   fixes: z.object({ max_attempts: z.number().int().min(0).max(2) }),
   explain: z.object({
+    // Review fix 1+2: the explainer's cost is held at its worst case by the spend gateway (from
+    // max_tokens), so there is no separate estimate.
     max_tokens: z.number().int().min(50).max(1000),
-    estimate_gbp: z.number().positive(),
   }),
 });
 export type WatcherConfig = z.infer<typeof WatcherConfig>;
+/**
+ * Review fix 1+2 (2026-12-14): named system budgets for model and paid calls that have no task and no
+ * ticket (system-budgets.json). Each is a monthly ticket; per_hour_gbp is an optional hard hourly cap.
+ */
+export const SystemBudgetsConfig = z.object({
+  _note: z.string().optional(),
+  assumed: z.boolean(),
+  budgets: z.record(
+    z.string().regex(/^[a-z_]+$/),
+    z.object({
+      title: z.string().min(1),
+      playbook: z.string().min(1),
+      monthly_gbp: z.number().nonnegative(),
+      per_hour_gbp: z.number().positive().optional(),
+    }),
+  ),
+});
+export type SystemBudgetsConfig = z.infer<typeof SystemBudgetsConfig>;
+export function loadSystemBudgetsConfig(raw: unknown = systemBudgetsJson): SystemBudgetsConfig {
+  return SystemBudgetsConfig.parse(raw);
+}
 export function loadWatcherConfig(raw: unknown = watcherJson): WatcherConfig {
   return WatcherConfig.parse(raw);
 }
@@ -1340,6 +1364,12 @@ export const SmartleadConfig = z
         .array(z.enum(["EMAIL_SENT", "EMAIL_REPLY", "EMAIL_BOUNCE", "LEAD_UNSUBSCRIBED"]))
         .min(1),
       tolerance_seconds: z.number().int().min(30).max(900),
+      /** Review fix 9: deliveries larger than this are refused (413) before anything else is read. */
+      max_body_bytes: z
+        .number()
+        .int()
+        .min(1024)
+        .max(5 * 1024 * 1024),
     }),
     bounce_breaker_window_hours: z.number().int().positive(),
   })

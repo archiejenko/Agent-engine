@@ -14,5 +14,5 @@
   "record_only_checks": ["stalled_run", "negative_trend", "spend_velocity", "blocked_ticket"],
   "fixes": { "max_attempts": 2 },
   "_explain_note": "One model call per NEW incident (the 'explainer' role's model, models.json), to explain it in plain English; under the watcher's daily cap (agents.json) and the global cap. Refused or failing: the deterministic summary stands.",
-  "explain": { "max_tokens": 300, "estimate_gbp": 0.01 }
+  "explain": { "max_tokens": 300 }
 }

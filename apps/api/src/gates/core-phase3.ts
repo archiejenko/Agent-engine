@@ -2,7 +2,6 @@ import type { GateCriterion } from "@ae/agent-runner";
 import {
   loadDecisionsConfig,
   loadInfraConfig,
-  loadModelsConfig,
   loadTelegramConfig,
   nightSafeDeadline,
 } from "@ae/config";
@@ -17,7 +16,6 @@ import {
   K,
   LocalBudgetPort,
   MapKv,
-  meteredModel,
   requestApproval,
   setKillSwitch,
   telegramTick,
@@ -275,17 +273,14 @@ export async function runCorePhase3Gate(storage: Storage, _root: string) {
   await post(press(await codeFor(ax.id, "__ask")));
   const prompt = api.sent.at(-1) as { message_id: number };
   await post(say("What will this cost?", prompt.message_id));
-  const models = loadModelsConfig();
   const asked = await answerAsk(
     {
       storage,
       api,
       chatId: CHAT,
       infra,
-      model: meteredModel(new FakeModel({ telegram_ask: () => "About £2 a day." }), {
-        storage,
-        models,
-      }),
+      // The raw client: answerAsk puts it behind the spend gateway (review fix 1+2).
+      model: new FakeModel({ telegram_ask: () => "About £2 a day." }),
       budget: new LocalBudgetPort(new BudgetBook(new MapKv())),
       now: () => clock,
     },

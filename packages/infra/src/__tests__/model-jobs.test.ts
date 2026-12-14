@@ -15,7 +15,9 @@ const req = (user = "Brief: Acme"): ModelRequest => ({
   max_tokens: 400,
   urgency: "batch",
   cache: "1h",
-  meter: { mode: "sandbox", synthetic: true },
+  // Every batched call is charged somewhere before it is submitted (review fix 1+2): graph nodes
+  // charge their task; this test charges a named system budget.
+  meter: { mode: "sandbox", synthetic: true, system: "planner" },
 });
 const job = (custom_id = "n_run1_write_message_1") => ({
   custom_id,
@@ -39,7 +41,7 @@ describe("batched model calls (v4 Phase 3)", () => {
     expect(await batchedCall(storage, req(), job())).toEqual({ status: "waiting" });
     expect(model.calls).toHaveLength(0); // nothing calls the model directly
     const tick = await runModelBatches(storage, batch);
-    expect(tick).toEqual({ submitted: 1, batches: 1, finished: 1, failed: 0 });
+    expect(tick).toEqual({ submitted: 1, batches: 1, finished: 1, failed: 0, refused: 0 });
     const r = await batchedCall(storage, req(), job());
     expect(r.status).toBe("done");
     expect(r.status === "done" && r.result.text).toBe("Hello Acme");

@@ -64,6 +64,12 @@ export interface CostMeter {
   shape?: string | null;
   mode?: "live" | "sandbox" | "probe" | "planner";
   synthetic?: boolean;
+  /**
+   * Review fix 1+2 (2026-12-14): the named system budget (packages/config/src/system-budgets.json) a
+   * call with no task and no ticket is charged to, e.g. "replies". A call that names none of task,
+   * ticket or system is refused by the spend gateway before it runs.
+   */
+  system?: string | null;
 }
 
 export interface ModelResult {

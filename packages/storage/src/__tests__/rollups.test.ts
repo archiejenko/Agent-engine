@@ -67,10 +67,13 @@ describe("daily_rollups (data layer plan, step 4)", () => {
     expect(rows.reduce((a, r) => a + r.cost_events, 0)).toBe(events.length);
   });
 
-  it("spend from the rollups matches the events: live, not dry run, steps left out, never sandbox or planner", async () => {
+  it("spend from the rollups matches the events: real money (live, planner, real-model sandbox), not dry run, steps left out", async () => {
     const s = await openSqliteStorage(":memory:");
     await s.costEvents.add(ev({ amount_gbp: 0.5 }));
+    // Review fix 1+2: the caps count every real-money call. A sandbox call on the real model and a
+    // planner call both count; a sandbox call on the fake model (synthetic) does not.
     await s.costEvents.add(ev({ mode: "sandbox", amount_gbp: 3 }));
+    await s.costEvents.add(ev({ mode: "sandbox", synthetic: true, amount_gbp: 40 }));
     await s.costEvents.add(ev({ mode: "planner", amount_gbp: 2 }));
     await s.costEvents.add(ev({ dry_run: true, amount_gbp: 9, category: "tool" }));
     await s.costEvents.add(
@@ -82,15 +85,15 @@ describe("daily_rollups (data layer plan, step 4)", () => {
       }),
     );
     const ex = { excludeSteps: ["print_and_post"] };
-    expect(await s.costEvents.spendSince(DAY, ex)).toBeCloseTo(0.5, 12);
-    expect(await s.costEvents.spendSince(DAY)).toBeCloseTo(1.7, 12);
+    expect(await s.costEvents.spendSince(DAY, ex)).toBeCloseTo(5.5, 12);
+    expect(await s.costEvents.spendSince(DAY)).toBeCloseTo(6.7, 12);
     expect(await s.costEvents.spendSince(DAY, { playbook: "sme_letter", ...ex })).toBeCloseTo(
       0,
       12,
     );
     expect(await s.costEvents.spendSince(DAY, { playbook: "sme_letter" })).toBeCloseTo(1.2, 12);
     // A mid-day `since` sums the events themselves: the same answer.
-    expect(await s.costEvents.spendSince("2026-11-26T00:00:01.000Z", ex)).toBeCloseTo(0.5, 12);
+    expect(await s.costEvents.spendSince("2026-11-26T00:00:01.000Z", ex)).toBeCloseTo(5.5, 12);
   });
 
   it("a failed write records neither the event nor its rollup", async () => {

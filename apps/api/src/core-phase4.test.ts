@@ -10,7 +10,13 @@ import {
   setKillSwitch,
   ticketForTask,
 } from "@ae/infra";
-import { fakeGeminiHandlers, ideaCosts, outboundAnalytics, planGenerate } from "@ae/nodes";
+import {
+  fakeGeminiHandlers,
+  ideaCosts,
+  listBuildCapGbp,
+  outboundAnalytics,
+  planGenerate,
+} from "@ae/nodes";
 import { FakeModel, FakeWebFetcher } from "@ae/ports";
 import type { Storage, TicketRow } from "@ae/storage";
 import { openSqliteStorage } from "@ae/storage/sqlite";
@@ -169,7 +175,7 @@ describe("core Phase 4: outbound wiring (tickets from URL to campaign)", () => {
       cost_to_serve_basis: "assumed",
       cost_to_acquire_gbp: costs.cost_to_acquire_gbp,
       cost_to_acquire_basis: "assumed",
-      budget_cap_gbp: loadOriginsConfig().list_build.expected_cost_gbp,
+      budget_cap_gbp: listBuildCapGbp(),
     });
     // Cost to acquire = cost per lead ÷ P(paid), recomputed by hand from config: £0.0543 × 300.
     expect(costs.cost_to_acquire_gbp).toBe(16.29);

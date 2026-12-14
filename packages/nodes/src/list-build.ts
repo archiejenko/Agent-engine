@@ -1,8 +1,38 @@
-import { loadOriginsConfig, type OriginsConfig } from "@ae/config";
+import {
+  loadModelsConfig,
+  loadOriginsConfig,
+  type ModelsConfig,
+  type OriginsConfig,
+} from "@ae/config";
 import { type IcpDraft, ListBuildOutput, type NodeResult } from "@ae/contracts";
+import { worstCaseGbp } from "@ae/verification";
 import { callCost } from "./icp-research.ts";
 import { resolveSighting, type SightingResolution } from "./origins.ts";
 import { done, failed, type GroundedEnv, parseJson } from "./types.ts";
+
+/** The most the list call's request (bar the ICP itself) can carry, in characters: a generous bound. */
+const LIST_INPUT_BOUND_CHARS = 4000;
+
+/**
+ * Review fix 1+2: the ICP idea ticket's cap is the most its ONE list-building call can cost, worked out
+ * in code (the prompt, a bound on the request, the full max_tokens of output, at the price the spend
+ * gateway holds it at). The gateway holds a call's worst case before it runs, so a cap at the expected
+ * cost (origins.json, assumed) could never pass; the expected cost stays what the card quotes.
+ */
+export function listBuildCapGbp(
+  origins: OriginsConfig = loadOriginsConfig(),
+  models: ModelsConfig = loadModelsConfig(),
+): number {
+  const worst = worstCaseGbp(models, {
+    prompt_id: LIST_PROMPT.id,
+    prompt_version: LIST_PROMPT.version,
+    role: "researcher",
+    system: LIST_PROMPT.system,
+    user: "x".repeat(LIST_INPUT_BOUND_CHARS),
+    max_tokens: origins.list_build.max_tokens,
+  });
+  return Math.ceil(Math.max(worst, origins.list_build.expected_cost_gbp) * 100) / 100;
+}
 
 /**
  * list_build@1 (outbound Phase 4, PLAN-outbound.md §4.2; Gemini Flash, decision D3). Input: one ICP

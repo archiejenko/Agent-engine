@@ -8,18 +8,20 @@ import {
 import { CLOSED_STATUSES } from "@ae/contracts";
 import type { ModelClient, TelegramApi } from "@ae/ports";
 import type { Storage, StoredTask } from "@ae/storage";
-import { type BudgetPort, scopesFor } from "../budget.ts";
-import { priceOfCall, worstCaseGbp } from "../metered-model.ts";
+import type { BudgetPort } from "../budget.ts";
+import { SpendCapError } from "../controls.ts";
+import { SpendGateway } from "../spend-gateway.ts";
 import { scrubError } from "../tickets.ts";
 import { esc, redact, safe } from "./format.ts";
 
 /**
  * Core build Phase 3: answers Archie's Ask from Telegram.
  *
- * One model call, metered (a cost row stamped with the ticket and agent) and HELD on the hard budget
- * first: the ticket's cap, the agent's daily cap and the global daily cap. If any of them has no room,
- * Archie gets "can't answer: budget" and nothing is spent. A refused Ask never pauses the queue (it's
- * Archie's own question, not agent work).
+ * One model call through the spend gateway (review fix 1+2): charged to the open ticket, or to the
+ * "telegram_ask" system budget when there is none, and HELD there, on the agent's daily cap and on the
+ * global daily cap before it runs. If any of them has no room, Archie gets "can't answer: budget" and
+ * nothing is spent. A full shared cap (global or agent day) pauses the queue, as it does for every
+ * other call; a full ticket or system budget stops only this Ask.
  *
  * The ticket's events and the decision's context go to the model as DATA inside one JSON document;
  * the system prompt says so, and only Archie's question is a question (rule 4).
@@ -30,7 +32,8 @@ export interface AskDeps {
   api: TelegramApi;
   chatId: string;
   infra: InfraConfig;
-  /** The service's metered model (every call writes a cost row). Null: Asks are refused. */
+  /** The raw model client, or the service's gateway model; either way it runs through the gateway.
+   * Null: Asks are refused. */
   model: ModelClient | null;
   /** The hard budget (the Budget Durable Object on Cloudflare). Null: Asks are refused (fail closed). */
   budget: BudgetPort | null;
@@ -122,38 +125,29 @@ export async function answerAsk(
       mode: "live" as const,
       playbook,
       ticket_id: openTicket?.ticket_id ?? null,
+      // No open ticket: the "telegram_ask" system budget pays.
+      system: "telegram_ask",
       step_id: "telegram_ask",
     },
   };
 
-  // Hold the worst case on the hard budget first: the agent's day, the global day, the open ticket.
-  const models = loadModelsConfig();
-  const worst = worstCaseGbp(models, req);
-  const pseudo = {
-    task_id: `telegram-ask:${promptMessageId}`,
-    playbook,
-    ticket_id: openTicket?.ticket_id ?? null,
-    budget_gbp: worst,
-    cost_gbp: 0,
-    state: {},
-  } as unknown as StoredTask;
-  const scopes = await scopesFor(d.storage, d.infra, pseudo, now);
-  const holdId = crypto.randomUUID();
-  const r = await d.budget.reserve(holdId, worst, scopes);
-  if (!r.ok) {
-    if (!(await finish("refused", `budget: ${r.scope}`))) return "skipped";
-    await reply(
-      `Can't answer: budget (${esc(r.scope.split(":").slice(0, 2).join(" "))} has £${Math.max(0, r.cap - r.used).toFixed(2)} left). Nothing was spent.`,
-    );
-    return "refused";
-  }
+  // Through the one spend gateway: the worst case is held before the call; a refusal throws.
+  const model = new SpendGateway({
+    storage: d.storage,
+    infra: d.infra,
+    budget: d.budget,
+    now: () => now,
+  }).model(d.model);
   let text: string;
   try {
-    const res = await d.model.complete(req);
-    await d.budget.settle(holdId, priceOfCall(models, res.model, res.usage));
+    const res = await model.complete(req);
     text = res.text.trim().slice(0, 2000) || "I couldn't find an answer in the ticket's history.";
   } catch (e) {
-    await d.budget.release(holdId);
+    if (e instanceof SpendCapError) {
+      if (!(await finish("refused", `budget: ${e.message}`))) return "skipped";
+      await reply(`Can't answer: budget (${esc(e.message.slice(0, 200))}). Nothing was spent.`);
+      return "refused";
+    }
     const why = scrubError((e as Error).message);
     if (!(await finish("failed", why))) return "skipped";
     await reply(`Couldn't answer: ${esc(why.slice(0, 200))}`);

@@ -746,3 +746,146 @@ describe("tickets move only through the state machine", () => {
     expect(writers).toEqual([]);
   });
 });
+
+/**
+ * Review fix 1+2 (2026-12-14): every model call (Claude, Gemini, the Batch API) and every paid tool goes
+ * through ONE guarded gateway (packages/infra/src/spend-gateway.ts) that holds its worst case against
+ * the global cap, its ticket or system budget and its agent cap before the call runs. These checks fail
+ * if new code builds a real model or paid client somewhere else, meters a model without guarding it, or
+ * calls a model from a file nobody has reviewed.
+ */
+describe("spend: one gateway for every model and paid call (review fix 1+2)", () => {
+  const src = files.filter((f) => !/__tests__\/|\.test\.ts$/.test(f));
+  const text = (f: string) => readFileSync(join(ROOT, f), "utf8");
+  // Hand-run scripts and gate harnesses wire their own clients (with fake fetches or by hand); the
+  // ports package defines the clients.
+  const HAND_RUN = [/^scripts\//, /^apps\/api\/src\/gates\//, /^apps\/agent-runner\/src\/gates\//];
+
+  it("real model and paid clients are built only in the composition files that hand them to the gateway or the tool registry", () => {
+    const RAW =
+      /new\s+(AnthropicModelClient|AnthropicBatchModel|GeminiModelClient|GeminiBatchModel|TregClient|NeverBounceClient|RoutingRestClient|HttpMcpToolClient)\b/;
+    const ALLOWED = [
+      /^packages\/ports\/src\//,
+      // The Worker's wiring: the model goes into AgentService (which wraps it in the gateway), the
+      // batch client into runModelBatches (holds per item), MCP and REST clients into the tool
+      // registry (holds per paid call), Gemini into jobs.ts (gateway.model).
+      /^apps\/api\/src\/runtime-worker\.ts$/,
+      /^apps\/api\/src\/outbound-clients\.ts$/,
+      // Builds extractor clients for compare-extractors.ts (hand-run); no runtime caller (checked below).
+      /^packages\/verification\/src\/sources\/website\/models\.ts$/,
+      ...HAND_RUN,
+    ];
+    expect(src.filter((f) => !ALLOWED.some((a) => a.test(f)) && RAW.test(text(f)))).toEqual([]);
+  });
+
+  it("websiteExtractorModels has no runtime caller", () => {
+    const callers = src.filter(
+      (f) =>
+        /websiteExtractorModels\s*\(/.test(text(f)) &&
+        f !== "packages/verification/src/sources/website/models.ts" &&
+        !HAND_RUN.some((a) => a.test(f)),
+    );
+    expect(callers).toEqual([]);
+  });
+
+  it("only the gateway meters or guards a model (no metered-but-unguarded path)", () => {
+    const ALLOWED = [
+      "packages/infra/src/spend-gateway.ts",
+      "packages/verification/src/metered-model.ts", // the definitions
+      // The website pipeline (hand-run, `ingestWebsites`: no Worker job calls it; verification can't
+      // depend on infra). It checks the daily caps itself before it runs.
+      "packages/verification/src/sources/website/pipeline.ts",
+    ];
+    const offenders = src.filter(
+      (f) =>
+        /\b(meteredModel|guardedModel)\s*\(/.test(text(f)) &&
+        !ALLOWED.includes(f) &&
+        !HAND_RUN.some((a) => a.test(f)),
+    );
+    expect(offenders).toEqual([]);
+    const pipelineCallers = src.filter(
+      (f) =>
+        /\bingestWebsites\s*\(/.test(text(f)) &&
+        f !== "packages/verification/src/sources/website/pipeline.ts" &&
+        !HAND_RUN.some((a) => a.test(f)),
+    );
+    expect(pipelineCallers).toEqual([]);
+  });
+
+  it("the service, the runner and the Gemini jobs wrap their model in the gateway; nothing runs unreserved", () => {
+    expect(text("apps/agent-runner/src/service.ts")).toMatch(
+      /this\.model\s*=\s*this\.gateway\.model\(/,
+    );
+    expect(text("packages/infra/src/runner.ts")).toMatch(/new SpendGateway\(/);
+    expect(text("packages/infra/src/runner.ts")).not.toMatch(/\b(meteredModel|guardedModel)\b/);
+    expect(text("apps/agent-runner/src/jobs.ts")).toMatch(/gateway\.model\(g\)/);
+    // Paid tools: the registry holds through the gateway before a priced call.
+    expect(text("packages/infra/src/tools.ts")).toMatch(/new SpendGateway\(/);
+  });
+
+  it("only model-jobs.ts submits Batch API work (each item is held before it goes)", () => {
+    const submitters = src.filter(
+      (f) =>
+        /\.submit\s*\(/.test(text(f)) &&
+        !/^packages\/ports\/src\//.test(f) &&
+        f !== "packages/infra/src/model-jobs.ts" &&
+        !HAND_RUN.some((a) => a.test(f)),
+    );
+    expect(submitters).toEqual([]);
+  });
+
+  it("every file that calls a model's complete() is on the reviewed list (each takes a gateway model)", () => {
+    // Reviewed 2026-12-14. Each receives its model from AgentService (gateway), from a gateway made in
+    // the same file, or from a caller that passes one; adding a file here means checking that again.
+    const REVIEWED = new Set([
+      "apps/agent-runner/src/planner.ts", // service.gateway.model, mode planner, system "planner"
+      "packages/opportunity/src/explain.ts", // service.model; system "lead_explain"
+      "packages/verification/src/metered-model.ts", // the meter itself (inside the gateway)
+      "packages/verification/src/sources/website/ingest.ts", // system "website_extract"
+      "packages/nodes/src/reply-agent.ts", // service.model; system "replies" (hourly cap)
+      "packages/nodes/src/handle-reply.ts", // service.model; system "replies" (hourly cap)
+      "packages/nodes/src/icp-research.ts", // jobs.ts gateway.model(gemini)
+      "packages/nodes/src/list-build.ts", // jobs.ts gateway.model(gemini)
+      "packages/nodes/src/evals.ts", // node evals (hand-run scripts/eval-nodes.ts)
+      "packages/ports/src/model.ts", // FakeBatchModel answering with its fake model
+      "packages/infra/src/idea-cards.ts", // service.model; system "idea_questions"
+      "packages/infra/src/telegram/ask.ts", // SpendGateway in the same file
+      "packages/infra/src/watcher/explain.ts", // SpendGateway in the same file
+      "packages/infra/src/keys.ts", // keyedModel: the key-injecting layer under the gateway
+      "packages/infra/src/playbooks/sme_outreach.ts", // ctx.model = the runner's gateway model
+      "packages/infra/src/playbooks/sme_letter.ts", // ctx.model = the runner's gateway model
+      "packages/infra/src/playbooks/post_reply.ts", // ctx.model = the runner's gateway model
+      "packages/infra/src/claim.ts", // workflows: service.model; system "workflows"
+      "packages/infra/src/spend-gateway.ts", // the gateway
+    ]);
+    const callers = src.filter(
+      (f) =>
+        /\.complete\s*\(\s*(\{|[a-z][A-Za-z]*\b|scrub\()/.test(text(f)) &&
+        /\bModel(Client|Request)\b|prompt_id/.test(text(f)) &&
+        !HAND_RUN.some((a) => a.test(f)) &&
+        !/^apps\/dashboard\//.test(f),
+    );
+    expect(callers).toContain("apps/agent-runner/src/planner.ts"); // the scan finds real callers
+    expect(callers.filter((f) => !REVIEWED.has(f))).toEqual([]);
+  });
+});
+
+describe("review fix 5: the acting user comes from the verified Access token only", () => {
+  it("no code reads the cf-access-authenticated-user-email header", () => {
+    const bad = files
+      .filter((f) => !/\.test\.ts$/.test(f))
+      .filter((f) =>
+        /cf-access-authenticated-user-email/i.test(readFileSync(join(ROOT, f), "utf8")),
+      );
+    expect(bad).toEqual([]);
+  });
+  it("accessEmail is set in one place: requireAccess, after checking the owner's email", () => {
+    const setters = files
+      .filter((f) => !/\.test\.ts$/.test(f))
+      .filter((f) => /set\(\s*"accessEmail"/.test(readFileSync(join(ROOT, f), "utf8")));
+    expect(setters).toEqual(["apps/api/src/access.ts"]);
+    const src = readFileSync(join(ROOT, "apps/api/src/access.ts"), "utf8");
+    expect(src.indexOf("not_owner")).toBeGreaterThan(0);
+    expect(src.indexOf("not_owner")).toBeLessThan(src.indexOf('c.set("accessEmail"'));
+  });
+});

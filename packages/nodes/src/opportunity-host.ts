@@ -12,6 +12,7 @@ import {
   type OpportunityHost,
   publishedAddress,
   runModelBatches,
+  type SpendGateway,
   type ToolRegistry,
 } from "@ae/infra";
 import { pickArm } from "@ae/opportunity";
@@ -43,6 +44,8 @@ export interface OpportunityHostDeps {
   /** The Batch API port; null where the scheduled batch job is the only one that sends batches. */
   batch: BatchModelPort | null;
   meter?: CostMeter;
+  /** Review fix 1+2: the service's spend gateway (shared budget) for Batch API holds. */
+  gateway?: SpendGateway;
 }
 
 export function opportunityHost(d: OpportunityHostDeps): OpportunityHost {
@@ -68,7 +71,8 @@ export function opportunityHost(d: OpportunityHostDeps): OpportunityHost {
       };
     },
     async batchTick() {
-      if (d.batch) await runModelBatches(d.storage, d.batch);
+      if (d.batch)
+        await runModelBatches(d.storage, d.batch, d.gateway ? { gateway: d.gateway } : {});
     },
     async decideDraft(task, inputs, decision, editedText): Promise<NodeOutcome> {
       const draft = inputs.draft as EmailDraft | undefined;

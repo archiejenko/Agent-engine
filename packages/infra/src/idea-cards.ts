@@ -689,7 +689,8 @@ export async function askQuestion(d: IdeaDeps, cardId: string, question: string,
     user: JSON.stringify({ card: c, question }),
     json_schema: IDEA_ANSWER_SCHEMA,
     max_tokens: 800,
-    meter: { mode: "planner", opportunity_id: cardId },
+    // Review fix 1+2: charged to the "idea_questions" system budget by the spend gateway.
+    meter: { mode: "planner", opportunity_id: cardId, system: "idea_questions" },
   });
   let a: PlannerAnswer | null = null;
   try {

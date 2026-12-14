@@ -3,17 +3,12 @@ import type { Role } from "@ae/contracts";
 import { assertAllocated } from "@ae/guardrails";
 import { costGbp, type ModelClient } from "@ae/ports";
 import type { Storage, StoredTask } from "@ae/storage";
-import { type BudgetPort, releaseStep, reserveForStep, settleStep } from "./budget.ts";
+import type { BudgetPort } from "./budget.ts";
 import { checkSpend, queuePaused, SpendCapError } from "./controls.ts";
 import { playbooksPausedByKeys } from "./keys.ts";
-import {
-  type CostMode,
-  guardedModel,
-  meteredModel,
-  taskMeter,
-  withMeter,
-} from "./metered-model.ts";
+import { type CostMode, taskMeter, withMeter } from "./metered-model.ts";
 import type { LoadedPlaybook } from "./playbook.ts";
+import { SpendGateway } from "./spend-gateway.ts";
 import type { ToolCallRecord, ToolRegistry, ToolResult } from "./tools.ts";
 
 /**
@@ -107,34 +102,18 @@ export class PlaybookRunner {
   private readonly model: ModelClient;
 
   constructor(private readonly d: RunnerDeps) {
-    const metered = meteredModel(d.model, {
+    // Review fix 1+2 (2026-12-14): every model call goes through the ONE spend gateway, which charges
+    // it to its task (the step's cost label) and holds its worst case on the task, ticket, playbook,
+    // agent and global day before it runs. There is no "no task, no hold" path any more: a call with no
+    // task, ticket or system budget is refused. A service hands its gateway model straight through.
+    this.model = new SpendGateway({
       storage: d.storage,
+      infra: d.infra,
       models: d.models,
+      budget: d.budget ?? null,
       ...(d.costMode ? { mode: d.costMode } : {}),
       ...(d.now ? { now: d.now } : {}),
-    });
-    // Core build Phase 2: every model call holds its worst-case cost on the hard budget (task,
-    // ticket, playbook, agent, global day) before it runs, and settles the real cost after.
-    this.model = guardedModel(metered, {
-      models: d.models,
-      guard: async (meter, worst) => {
-        const budget = this.d.budget;
-        const task = meter.task_id ? await this.d.storage.tasks.get(meter.task_id) : null;
-        if (!budget || !task) return null;
-        const id = await reserveForStep(
-          this.d.storage,
-          this.d.infra,
-          budget,
-          task,
-          worst,
-          this.now(),
-        );
-        return {
-          settle: (actual: number) =>
-            settleStep(this.d.storage, budget, id, task, worst, actual).then(() => undefined),
-        };
-      },
-    });
+    }).model(d.model);
   }
 
   private now() {

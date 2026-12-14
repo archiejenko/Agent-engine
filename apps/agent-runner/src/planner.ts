@@ -5,7 +5,6 @@ import {
   bundledGraph,
   bundledPrompt,
   MAX_PLAN_ATTEMPTS,
-  meteredModel,
   openPlanDecision,
   planGraphId,
   splitFrontMatter,
@@ -149,15 +148,12 @@ const summarise = (r: SandboxRunResult) => ({
 export async function planCard(d: PlannerDeps, cardId: string): Promise<PlanResult> {
   const { service } = d;
   const storage = service.storage;
-  // Every planner call writes its own cost event at call time (mode "planner": never live spend).
-  const model = withMeter(
-    meteredModel(d.model ?? service.model, {
-      storage,
-      models: service.graphDeps.models,
-      mode: "planner",
-    }),
-    { mode: "planner" },
-  );
+  // Review fix 1+2: every planner call goes through the spend gateway, charged to the "planner" system
+  // budget, holding its worst case on it and the global day before it runs.
+  const model = withMeter(service.gateway.model(d.model ?? service.model), {
+    mode: "planner",
+    system: "planner",
+  });
   const policy = loadGraphPolicy();
   const prompt = await plannerPrompt();
   const row = await storage.ideaCards.latest(cardId);

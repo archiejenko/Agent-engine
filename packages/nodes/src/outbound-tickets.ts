@@ -16,6 +16,7 @@ import {
   transitionTicket,
 } from "@ae/infra";
 import type { TicketRow } from "@ae/storage";
+import { listBuildCapGbp } from "./list-build.ts";
 import type { IcpTam } from "./origins.ts";
 import { costPerLead, pPaid } from "./plan-generate.ts";
 
@@ -107,14 +108,14 @@ export async function openIcpIdeaTickets(
           `Proposed by ICP research ${x.offer_research_id} (a hypothesis, not tested).`,
           tamLine(icp.tam),
           costs.working,
-          `Approving builds a list of up to ${origins.list_build.max_candidates} businesses (about £${origins.list_build.expected_cost_gbp} of model calls). Nothing is sent: campaigns come later, on the plan card.`,
+          `Approving builds a list of up to ${origins.list_build.max_candidates} businesses (about £${origins.list_build.expected_cost_gbp} of model calls, at most £${listBuildCapGbp(origins).toFixed(2)}). Nothing is sent: campaigns come later, on the plan card.`,
         ].join("\n"),
         created_by: "researcher",
         assigned_agent: "list_builder",
         subject_ref: icpSubject(icp.segment_id),
         parent_ticket_id: research?.ticket_id ?? null,
         market: icp.market,
-        budget_cap_gbp: origins.list_build.expected_cost_gbp,
+        budget_cap_gbp: listBuildCapGbp(origins),
         cost_to_serve_gbp: costs.cost_to_serve_gbp,
         cost_to_serve_basis: "assumed",
         cost_to_acquire_gbp: costs.cost_to_acquire_gbp,
@@ -124,7 +125,7 @@ export async function openIcpIdeaTickets(
     if (t.status === "proposed")
       t = await requestApproval(d, t.ticket_id, {
         actor: "researcher",
-        money_at_stake_gbp: origins.list_build.expected_cost_gbp,
+        money_at_stake_gbp: listBuildCapGbp(origins),
       });
     out.push(t);
   }

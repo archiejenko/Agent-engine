@@ -146,6 +146,8 @@ export async function collectWebsiteClaims(
     untrusted: forModel.pages.map((t) => `--- ${t.url}\n${t.text}`).join("\n\n"),
     json_schema: WEBSITE_EXTRACT.schema,
     max_tokens: 2000,
+    // Review fix 1+2: charged to the "website_extract" system budget by the spend gateway.
+    meter: { system: "website_extract", playbook: "website_ingest" },
   });
   result.model_usage = { ...res.usage, model: res.model };
   let parsed: { facts?: { field: string; value: unknown; evidence: string }[] } = {};

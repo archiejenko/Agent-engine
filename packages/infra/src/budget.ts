@@ -28,7 +28,12 @@ export interface SyncKv {
 export interface ScopeLimit {
   key: string;
   cap: number;
-  /** Spend already on record when this scope is first seen (from the run log), so caps survive restarts. */
+  /**
+   * Spend on record for this scope RIGHT NOW (cost_events, or the task's own cost), read fresh for every
+   * reservation. The book counts the higher of this and its own settled total (review fix 1+2,
+   * 2026-12-14): before, it was read only the first time a scope was seen, so spend written to
+   * cost_events by any other path later that day never reached the counter.
+   */
   seed_spent?: number;
 }
 interface ScopeState {
@@ -51,8 +56,12 @@ export class BudgetBook {
   private scope(s: ScopeLimit): ScopeState {
     const k = `scope:${s.key}`;
     const cur = this.kv.get<ScopeState>(k);
-    if (cur) return { ...cur, cap: s.cap }; // caps can change (tier raised); usage carries over
-    return { cap: s.cap, reserved: 0, spent: s.seed_spent ?? 0 };
+    const onRecord = s.seed_spent ?? 0;
+    // Caps can change (tier raised); usage carries over. Spent is the higher of what this book settled
+    // and what the ledger holds now: never the sum (a settled call is in both), never only the first
+    // read (spend from any other path still counts).
+    if (cur) return { ...cur, cap: s.cap, spent: Math.max(cur.spent, onRecord) };
+    return { cap: s.cap, reserved: 0, spent: onRecord };
   }
 
   /** All-or-nothing: either every scope has room and all are reserved, or nothing changes. */

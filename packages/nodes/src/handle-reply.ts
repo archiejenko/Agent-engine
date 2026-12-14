@@ -153,7 +153,10 @@ export async function handleReplyNode(
       json_schema: REPLY_PROMPT.schema,
       max_tokens: 200,
       urgency: "realtime",
-      ...(env.meter ? { meter: env.meter } : {}),
+      // Review fix 1+2: a reply with no task or ticket is charged to the "replies" system budget, which
+      // has an hourly cap, so emails sent to the reply address can't drive unbounded spend. Refused:
+      // the reply goes to Archie as a question (below) and nothing is spent.
+      meter: { system: "replies", ...(env.meter ?? {}) },
     });
     const p = parseJson<{ class: string; confidence: number }>(r.text);
     const allowed: ReplyClass[] = ["positive", "question", "not_now", "opt_out"];

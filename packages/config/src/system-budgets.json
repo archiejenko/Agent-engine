@@ -1,0 +1,52 @@
+{
+  "_note": "Review fix 1+2 (2026-12-14): every model or paid call that has no task and no ticket is charged to one of these named system budgets. Each is a real ticket per calendar month (subject system:<name>:<YYYY-MM>), capped at monthly_gbp; when it is used up the call is refused and the ticket is blocked for budget until Archie tops it up through the normal ticket budget card. per_hour_gbp, where set, is an extra hard cap per clock hour (replies: so emails sent to the reply address can't drive unbounded spend). The global daily cap (infra.json) stays the ceiling over all of them. ASSUMED (rule 23): placeholder sizes until Archie confirms or changes them. Agents can never change this file (rule 14).",
+  "assumed": true,
+  "budgets": {
+    "replies": {
+      "title": "Reply classification and handling",
+      "playbook": "_replies",
+      "monthly_gbp": 15,
+      "per_hour_gbp": 0.5
+    },
+    "idea_questions": {
+      "title": "Answers to questions on idea cards",
+      "playbook": "_planner",
+      "monthly_gbp": 5
+    },
+    "planner": {
+      "title": "The graph planner",
+      "playbook": "_planner",
+      "monthly_gbp": 10
+    },
+    "lead_explain": {
+      "title": "Plain-English lead explanations",
+      "playbook": "_lead_explain",
+      "monthly_gbp": 5
+    },
+    "workflows": {
+      "title": "Fulfilment workflows (claim-this-site drafts)",
+      "playbook": "claim_site",
+      "monthly_gbp": 5
+    },
+    "telegram_ask": {
+      "title": "Telegram questions with no open ticket",
+      "playbook": "_telegram_ask",
+      "monthly_gbp": 5
+    },
+    "watcher": {
+      "title": "Watcher incident explanations",
+      "playbook": "_watcher",
+      "monthly_gbp": 30
+    },
+    "website_extract": {
+      "title": "Website fact extraction",
+      "playbook": "website_ingest",
+      "monthly_gbp": 10
+    },
+    "node_evals": {
+      "title": "Node eval runs (pnpm eval:nodes --real, by hand)",
+      "playbook": "_evals",
+      "monthly_gbp": 10
+    }
+  }
+}

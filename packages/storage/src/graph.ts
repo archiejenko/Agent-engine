@@ -11,6 +11,15 @@ const pj = (v: unknown) => (typeof v === "string" ? JSON.parse(v) : null);
 const nowIso = () => new Date().toISOString();
 const bool = (v: unknown) => Number(v) === 1;
 
+/**
+ * Review fix 1+2 (2026-12-14): which cost events count against the caps. Before, only mode "live", so
+ * the planner's and probes' real model calls (mode "planner" / "probe") and a sandbox run on the REAL
+ * model never reached the global day. Now every mode that can be real money counts; a sandbox row
+ * counts only when it isn't synthetic (a fake-model sandbox costs nothing).
+ */
+export const CAP_SPEND =
+  "(mode IN ('live', 'planner', 'probe') OR (mode = 'sandbox' AND synthetic = 0))";
+
 export type GraphSpecStatus =
   | "drafting"
   | "probing"
@@ -606,8 +615,8 @@ export function graphStorage(db: SqlDriver) {
         ]);
       },
       /**
-       * Core build Phase 2: what counts against a ticket's cap (all time) or an agent's daily cap: mode
-       * "live" and not dry-run, synthetic included, exactly like the other caps.
+       * Core build Phase 2: what counts against a ticket's cap (all time) or an agent's daily cap: real
+       * money (CAP_SPEND) and not dry-run, synthetic included, exactly like the other caps.
        */
       spendFor: async (o: {
         ticket?: string;
@@ -618,7 +627,7 @@ export function graphStorage(db: SqlDriver) {
         /** Steps the caps leave out (infra.json caps.exclude_steps: print and postage). */
         excludeSteps?: string[];
       }): Promise<number> => {
-        const where = ["mode = 'live'", "dry_run = 0"];
+        const where = [CAP_SPEND, "dry_run = 0"];
         const args: SqlValue[] = [];
         if (o.excludeSteps?.length) {
           where.push(
@@ -653,7 +662,7 @@ export function graphStorage(db: SqlDriver) {
         );
       },
       /**
-       * Spend since `since` that counts against the caps: mode "live" and not dry-run (a simulated paid
+       * Spend since `since` that counts against the caps: real money (CAP_SPEND) and not dry-run (a simulated paid
        * action costs nothing). Synthetic rows count, as they always have, so caps still bite in simulated
        * worlds; real-money views exclude them themselves. Optionally one playbook, leaving out steps.
        *
@@ -672,7 +681,7 @@ export function graphStorage(db: SqlDriver) {
         const sum = async (sql: string, args: SqlValue[]) =>
           Number((await all(sql, args))[0]?.s ?? 0);
         if (isDayStart(since)) {
-          const where = ["day >= ?", "mode = 'live'", "dry_run = 0"];
+          const where = ["day >= ?", CAP_SPEND, "dry_run = 0"];
           const args: SqlValue[] = [since.slice(0, 10)];
           if (o.playbook) {
             where.push("playbook = ?");
@@ -685,7 +694,7 @@ export function graphStorage(db: SqlDriver) {
           if (!ex.length) return total;
           const exWhere = [
             "at >= ?",
-            "mode = 'live'",
+            CAP_SPEND,
             "dry_run = 0",
             `step_id IN (${ex.map(() => "?").join(", ")})`,
           ];
@@ -702,7 +711,7 @@ export function graphStorage(db: SqlDriver) {
             ))
           );
         }
-        const where = ["at >= ?", "mode = 'live'", "dry_run = 0"];
+        const where = ["at >= ?", CAP_SPEND, "dry_run = 0"];
         const args: SqlValue[] = [since];
         if (o.playbook) {
           where.push("playbook = ?");

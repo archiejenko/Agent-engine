@@ -426,29 +426,31 @@ export function storageSuite(adapter: string, makeHarness: () => Promise<Harness
           ...o,
         });
       await ev({});
-      await ev({ mode: "sandbox", amount_gbp: 1 }); // never live
+      await ev({ mode: "sandbox", amount_gbp: 1 }); // a real model in the sandbox: real money, counts
+      await ev({ mode: "sandbox", synthetic: true, amount_gbp: 7 }); // the fake model: never counts
       await ev({ dry_run: true, amount_gbp: 1, category: "tool" }); // simulated: not incurred
       await ev({ step_id: "print_and_post", amount_gbp: 2 }); // excluded step
       const since = "2026-11-08T00:00:00Z";
       expect(
         await s.costEvents.spendSince(since, { excludeSteps: ["print_and_post"] }),
-      ).toBeCloseTo(0.05, 12);
+      ).toBeCloseTo(1.05, 12);
       expect(await s.costEvents.spendSince(since, { playbook: "other" })).toBe(0);
-      expect(await s.costEvents.spendSince(since)).toBeCloseTo(2.05, 12);
+      expect(await s.costEvents.spendSince(since)).toBeCloseTo(3.05, 12);
       // Core build Phase 2: spend per ticket and per agent (for caps) counts live, non-simulated
       // calls. Like the global day, fake-model (synthetic) spend counts, so rehearsals hit caps too.
       await ev({ ticket_id: ticket.ticket_id, agent: "campaign_manager", amount_gbp: 0.3 });
       await ev({ ticket_id: ticket.ticket_id, agent: "campaign_manager", dry_run: true });
+      // A real-model sandbox call is real money (review fix 1+2): it counts.
       await ev({ ticket_id: ticket.ticket_id, agent: "campaign_manager", mode: "sandbox" });
       await ev({ ticket_id: ticket.ticket_id, agent: "campaign_manager", synthetic: true });
-      // The earlier rows above are for task a, so storage gave them its ticket too (£2.05, £2 of it
-      // print and postage, which the caps leave out).
-      expect(await s.costEvents.spendFor({ ticket: ticket.ticket_id })).toBeCloseTo(2.4, 12);
+      // The earlier rows above are for task a, so storage gave them its ticket too (£3.05 counted: £2
+      // of it print and postage, which the caps leave out; the £7 fake-model sandbox row never counts).
+      expect(await s.costEvents.spendFor({ ticket: ticket.ticket_id })).toBeCloseTo(3.45, 12);
       expect(
         await s.costEvents.spendFor({ ticket: ticket.ticket_id, excludeSteps: ["print_and_post"] }),
-      ).toBeCloseTo(0.4, 12);
+      ).toBeCloseTo(1.45, 12);
       expect(await s.costEvents.spendFor({ agent: "campaign_manager", since })).toBeCloseTo(
-        0.35,
+        0.4,
         12,
       );
       expect(await s.costEvents.spendFor({ agent: "researcher" })).toBe(0);

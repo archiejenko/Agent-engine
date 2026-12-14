@@ -55,6 +55,8 @@ export async function explainOpportunity(model: ModelClient, o: Opportunity) {
     system: EXPLAIN.system,
     user: JSON.stringify({ module: o.module, score: Number(o.score.toFixed(3)), signals: o.trace }),
     max_tokens: 400,
+    // Review fix 1+2: charged to the "lead_explain" system budget by the spend gateway.
+    meter: { system: "lead_explain" },
   };
   const res = await model.complete(req);
   const problems = checkRationale(res.text, o);

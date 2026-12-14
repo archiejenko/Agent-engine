@@ -46,7 +46,6 @@ import {
   LocalBudgetPort,
   LocalWorkflowEngine,
   localWorkflowPort,
-  meteredModel,
   openContractCard,
   outreachRoutes,
   type PlaybookImpl,
@@ -67,6 +66,7 @@ import {
   runGraphNodeJob,
   SME_LETTER,
   SME_OUTREACH,
+  SpendGateway,
   type SuppressFn,
   sendGraphDecision,
   settleGraphRuns,
@@ -286,6 +286,8 @@ export class AgentService {
   readonly playbooks: Map<string, LoadedPlaybook>;
   readonly tools: ToolRegistry;
   readonly model: ModelClient;
+  /** Review fix 1+2: the one spend gateway (model calls, Batch API items, Gemini clients, paid tools). */
+  readonly gateway: SpendGateway;
   /** Non-urgent model work (v4 Phase 3): submitted and collected by the `model_batches` job. */
   readonly batch: BatchModelPort;
   readonly suppress: SuppressFn;
@@ -320,14 +322,21 @@ export class AgentService {
     this.infra = d.infra ?? loadInfraConfig();
     this.queue = d.queue ?? new InMemoryQueue();
     this.playbooks = d.playbooks;
-    // Every model call the service makes (runner, workflows, planner, Q&A) writes its cost event at
-    // call time (data layer plan, commit 0). Wrapping is idempotent, so the runner's own wrap is a no-op.
-    this.model = meteredModel(d.model ?? fakeModel(), {
+    // One hard budget for every model call, Batch API item and paid tool (integrations I1).
+    const budget = d.budget ?? new LocalBudgetPort();
+    // Review fix 1+2 (2026-12-14): the ONE spend gateway. Every model call the service makes (runner,
+    // workflows, planner, replies, idea answers, lead explanations, Telegram questions, the watcher) is
+    // charged to a task, ticket or system budget, holds its worst case before it runs and writes its
+    // cost event when it returns. A call that names nobody is refused.
+    this.gateway = new SpendGateway({
       storage: d.storage,
+      infra: this.infra,
       models: d.models ?? loadModelsConfig(),
+      budget,
       mode: this.sandbox ? "sandbox" : "live",
       ...(d.now ? { now: d.now } : {}),
     });
+    this.model = this.gateway.model(d.model ?? fakeModel());
     this.batch = d.batch ?? new FakeBatchModel(d.model ?? fakeModel());
     // The registry's per-minute limits run on the service's clock (a test or gate clock included).
     this.tools = new ToolRegistry(
@@ -337,8 +346,6 @@ export class AgentService {
     );
     this.tools.keys = d.keys ?? null;
     this.tools.sandbox = this.sandbox;
-    // One hard budget for the runner and for variable-cost tools (integrations I1).
-    const budget = d.budget ?? new LocalBudgetPort();
     this.tools.budget = budget;
     const ctx = d.ctx ?? defaultContext();
     this.ctx = ctx;
@@ -428,6 +435,7 @@ export class AgentService {
         synthetic: this.synthetic,
         tools: this.tools,
         batch: this.batch,
+        gateway: this.gateway,
       }),
       storage: d.storage,
       cfg: this.infra,

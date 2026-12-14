@@ -1,24 +1,26 @@
 import {
   type InfraConfig,
-  loadAgentsConfig,
   loadInfraConfig,
-  loadModelsConfig,
   loadWatcherConfig,
   type WatcherConfig,
 } from "@ae/config";
 import type { ModelClient } from "@ae/ports";
 import type { Storage } from "@ae/storage";
-import { meteredModel } from "@ae/verification";
+import { SpendGateway } from "../spend-gateway.ts";
 import type { IncidentExplainer } from "./run.ts";
 
 /**
  * Core build Phase 5: the ONLY model call the watcher makes. One plain-English explanation per NEW
  * incident (the runner calls it only when an incident was just created, so a finding seen again costs
- * nothing). Before the call, today's watcher spend plus this call's estimate must fit under the
- * watcher's daily cap (agents.json, £1) AND the global daily cap; otherwise there is no call and the
- * incident keeps its deterministic summary. The call is metered as the watcher (playbook "_watcher").
- * The incident's evidence is our own data, but it can quote fetched text (an error message), so it goes
- * in `untrusted`, never in the instructions.
+ * nothing).
+ *
+ * Review fix 1+2 and 9 (2026-12-14): the call goes through the spend gateway like every other model
+ * call. It is charged to the "watcher" system budget (system-budgets.json) and holds its WORST-CASE cost
+ * on that month's ticket, the watcher's daily cap (agents.json, £1) and the global daily cap BEFORE it
+ * runs. (Before, it compared an estimate with spend already recorded, then called: two explanations at
+ * once could both pass the check.) A refused hold throws; the runner records it on the incident and the
+ * deterministic summary stands. The incident's evidence can quote fetched text (an error message), so
+ * it goes in `untrusted`, never in the instructions.
  */
 export const WATCHER_PLAYBOOK = "_watcher";
 
@@ -33,16 +35,13 @@ export function makeIncidentExplainer(
   },
 ): IncidentExplainer {
   const cfg = o.cfg ?? loadWatcherConfig();
-  const infra = o.infra ?? loadInfraConfig();
-  const agent = loadAgentsConfig().agents.find((a) => a.id === "watcher");
-  const model = meteredModel(client, { storage, models: loadModelsConfig(), now: o.now });
-  return async (ticket, finding) => {
-    const day = `${o.now().toISOString().slice(0, 10)}T00:00:00.000Z`;
-    const est = cfg.explain.estimate_gbp;
-    const mine = await storage.costEvents.spendFor({ agent: "watcher", since: day });
-    const all = await storage.costEvents.spendSince(day);
-    if (!agent || mine + est > agent.daily_cap_gbp || all + est > infra.caps.global_per_day_gbp)
-      return null;
+  // A service hands its gateway model straight through; anything else is put behind one here.
+  const model = new SpendGateway({
+    storage,
+    infra: o.infra ?? loadInfraConfig(),
+    now: o.now,
+  }).model(client);
+  return async (_ticket, finding) => {
     const res = await model.complete({
       prompt_id: "watcher_explain",
       prompt_version: 1,
@@ -54,7 +53,7 @@ export function makeIncidentExplainer(
       max_tokens: cfg.explain.max_tokens,
       urgency: "realtime",
       meter: {
-        ticket_id: ticket.ticket_id,
+        system: "watcher",
         playbook: WATCHER_PLAYBOOK,
         step_id: "explain",
         synthetic: o.synthetic === true,

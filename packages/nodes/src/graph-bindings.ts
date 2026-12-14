@@ -9,6 +9,7 @@ import {
   contactBlock,
   type EmailDraft,
   runModelBatches,
+  type SpendGateway,
   type ToolRegistry,
 } from "@ae/infra";
 import type { BatchModelPort, CostMeter } from "@ae/ports";
@@ -386,14 +387,20 @@ export async function driveOpportunityRun(
   compiled: CompiledGraph,
   bindings: Bindings,
   state: RunState,
-  o: { storage: Storage; batch: BatchModelPort | null; maxBatchRounds?: number },
+  o: {
+    storage: Storage;
+    batch: BatchModelPort | null;
+    maxBatchRounds?: number;
+    /** Review fix 1+2: the caller's spend gateway; absent, runModelBatches makes one (items still hold). */
+    gateway?: SpendGateway;
+  },
   resume?: Parameters<typeof runGraph>[3],
 ): Promise<RunState> {
   let s = await runGraph(compiled, bindings, state, resume);
   let rounds = 0;
   while (s.status === "waiting" && s.waitingItem === "event:model_batch" && o.batch) {
     if (rounds++ >= (o.maxBatchRounds ?? 5)) break;
-    await runModelBatches(o.storage, o.batch);
+    await runModelBatches(o.storage, o.batch, o.gateway ? { gateway: o.gateway } : {});
     const node = compiled.spec.nodes.find((n) => n.id === s.waitingOn);
     if (!node) break;
     const out = await bindings.run({

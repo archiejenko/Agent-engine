@@ -24,7 +24,6 @@ import {
   type LocalWorkflowEngine,
   loadTriggerScope,
   makeIncidentExplainer,
-  meteredModel,
   openBackfillDecision,
   openPostmasterCards,
   openSpotChecks,
@@ -45,6 +44,7 @@ import {
   cellDefinitions,
   claimApprovedIcps,
   classifyReplies,
+  enforcePauses,
   failResearchTicket,
   finishIcpTicket,
   httpDownload,
@@ -179,7 +179,30 @@ export function scheduledJobs(): Job[] {
   ];
 }
 
+/** Jobs that can pause something (the fixer, a Telegram /pause, a defaulted or decided card). */
+const PAUSING_JOBS = new Set<Job["kind"]>(["watcher", "telegram", "decisions"]);
+
 export async function handleJob(rt: JobRuntime, job: Job): Promise<unknown> {
+  const out = await runJob(rt, job);
+  // Review fix 4: whatever such a job paused reaches Smartlead now, read back, not at the next sweep.
+  // Pausing only: it calls Smartlead just for a campaign that might still be sending.
+  if (PAUSING_JOBS.has(job.kind)) {
+    const api = rt.provider?.().api ?? null;
+    if (api)
+      await enforcePauses(
+        {
+          storage: rt.service.storage,
+          api,
+          now: () => rt.now?.() ?? new Date(),
+          synthetic: rt.service.synthetic,
+        },
+        job.kind === "watcher" ? "fixer" : job.kind,
+      );
+  }
+  return out;
+}
+
+async function runJob(rt: JobRuntime, job: Job): Promise<unknown> {
   const storage = rt.service.storage;
   const triggers = rt.triggers ?? loadTriggersConfig();
   const now = rt.now?.() ?? new Date();
@@ -227,7 +250,10 @@ export async function handleJob(rt: JobRuntime, job: Job): Promise<unknown> {
     case "reverify":
       return rt.refresh(job.entity_id);
     case "model_batches": {
-      const r = await runModelBatches(storage, rt.service.batch, { now: () => now });
+      const r = await runModelBatches(storage, rt.service.batch, {
+        now: () => now,
+        gateway: rt.service.gateway,
+      });
       await storage.runtimeStatus.beat("model_batches", r);
       return r;
     }
@@ -293,11 +319,12 @@ export async function handleJob(rt: JobRuntime, job: Job): Promise<unknown> {
       const listsAllowed =
         approvedIcps.length > 0 &&
         (await externalActionsAllowed(storage, rt.service.infra, LIST_BUILD_PLAYBOOK));
-      // Core build Phase 4: every Gemini call writes a cost event (agent, provider and ticket filled in),
-      // so research and list spend shows on Analytics and counts against the caps that read cost events.
+      // Review fix 1+2: every Gemini call goes through the spend gateway: charged to its research or
+      // idea ticket (the meter below), its worst case held on the ticket, agent and global day before
+      // it runs, and its cost event written when it returns.
       const metered = async (model: string) => {
         const g = (await rt.gemini?.(model)) ?? null;
-        return g ? meteredModel(g, { storage, models: loadModelsConfig(), now: () => now }) : null;
+        return g ? rt.service.gateway.model(g) : null;
       };
       const research = researchAllowed ? await metered(oc.icp_research.model) : null;
       const lists = listsAllowed ? await metered(oc.list_build.model) : null;
@@ -458,7 +485,7 @@ export async function handleJob(rt: JobRuntime, job: Job): Promise<unknown> {
         chatId: t.chatId,
         infra: rt.service.infra,
         model: rt.service.model,
-        budget: rt.service.tools.budget ?? null,
+        budget: rt.service.gateway.budget,
         now: () => now,
       };
       if (job.kind === "telegram_ask") return answerAsk(ask, job.prompt_message_id);

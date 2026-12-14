@@ -149,7 +149,8 @@ export async function answerReplyNode(
       json_schema: ANSWER_PROMPT.schema,
       max_tokens: 600,
       urgency: "realtime",
-      ...(env.meter ? { meter: env.meter } : {}),
+      // Review fix 1+2: with no task or ticket, charged to the "replies" system budget (hourly cap).
+      meter: { system: "replies", ...(env.meter ?? {}) },
     });
     text = r.text;
     cost = callCost(r, loadModelsConfig().roles.writer.model);

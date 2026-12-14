@@ -9,10 +9,11 @@ import {
 } from "@ae/guardrails";
 import type { CostMeter } from "@ae/ports";
 import type { Storage, StoredTask } from "@ae/storage";
-import { type BudgetPort, releaseStep, reserveForStep, settleStep } from "./budget.ts";
+import type { BudgetPort } from "./budget.ts";
 import { externalActionsAllowed } from "./controls.ts";
 import { KeyError, KeyFailedError, type KeyRing, scrub } from "./keys.ts";
 import { taskMeter } from "./metered-model.ts";
+import { type Hold, SpendGateway } from "./spend-gateway.ts";
 
 /**
  * Tool registry. Every tool call goes through `call`, which enforces (in code, not prompts):
@@ -260,17 +261,16 @@ export class ToolRegistry {
     }
     // Variable cost: reserve the most this call can cost before it runs (all-or-nothing across the task,
     // playbook, day and explore scopes). A refusal pauses the queue and alerts, like any cap.
-    let reservation: string | null = null;
+    // Review fix 1+2: through the ONE spend gateway, the same hold every model call takes.
+    let reservation: Hold | null = null;
     if (reg.spends && !dryRun && this.budget) {
       try {
-        reservation = await reserveForStep(
-          this.storage,
-          this.cfg,
-          this.budget,
-          ctx.task,
-          hold,
-          new Date(this.now()),
-        );
+        reservation = await new SpendGateway({
+          storage: this.storage,
+          infra: this.cfg,
+          budget: this.budget,
+          now: () => new Date(this.now()),
+        }).hold({ task_id: ctx.task.task_id }, hold, { what: `paid tool ${name}` });
       } catch (e) {
         if (effectKey)
           await this.storage.effects.finish(effectKey, "not_happened", null, (e as Error).message);
@@ -302,8 +302,8 @@ export class ToolRegistry {
       const price = reg.spends
         ? (reportedCost ?? reg.max_cost_gbp ?? reg.cost_gbp_per_call)
         : reg.cost_gbp_per_call;
-      if (reservation && this.budget) {
-        await settleStep(this.storage, this.budget, reservation, ctx.task, hold, price);
+      if (reservation) {
+        await reservation.settle(price);
         reservation = null;
       }
       if (injected && this.keys) for (const k of reg.keys ?? []) await this.keys.used(k, true);
@@ -328,10 +328,10 @@ export class ToolRegistry {
       const message = scrub((e as Error).message, secrets);
       // The reservation: released when nothing happened; otherwise kept as spent at the maximum, because
       // we can't tell what the provider charged (never under-count money).
-      if (reservation && this.budget) {
+      if (reservation) {
         if (e instanceof ToolBlockedError || e instanceof KeyFailedError)
-          await releaseStep(this.storage, this.budget, reservation, ctx.task, hold);
-        else await settleStep(this.storage, this.budget, reservation, ctx.task, hold, hold);
+          await reservation.release();
+        else await reservation.settle(hold);
       }
       // A spending tool that failed after it may have reached the provider (a timeout, a lost response,
       // a crash while saving): its price is recorded as spent, at what it reported or else its maximum

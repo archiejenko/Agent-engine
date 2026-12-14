@@ -52,6 +52,7 @@ export * from "./problems.ts";
 export * from "./promotion.ts";
 export * from "./runner.ts";
 export * from "./runway.ts";
+export * from "./spend-gateway.ts";
 export * from "./spot-check.ts";
 export * from "./stage5.ts";
 export * from "./standard-tools.ts";

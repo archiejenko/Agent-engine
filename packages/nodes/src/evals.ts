@@ -30,6 +30,7 @@ import {
   parsePlaybook,
   registerOutreachTools,
   runModelBatches,
+  SpendGateway,
   setKillSwitch,
   ToolRegistry,
 } from "@ae/infra";
@@ -113,7 +114,13 @@ const envOf = (storage: Storage, lane: Lane = "open"): BatchEnv => ({
   synthetic: true,
   lane,
   run_id: runId(),
+  // Review fix 1+2: eval calls are charged to the "node_evals" system budget, like any other call.
+  meter: { system: "node_evals" },
 });
+
+/** Realtime eval calls go through the spend gateway like every other model call (review fix 1+2). */
+const viaGateway = (storage: Storage, model: ModelClient) =>
+  new SpendGateway({ storage, infra: loadInfraConfig() }).model(model);
 
 /**
  * v4 Phase 4 (addition 4): `pnpm eval:nodes --real` runs the model-measured sets (brief, verify,
@@ -287,7 +294,10 @@ export async function evalHandleReply(root: string): Promise<EvalResult> {
   let complaintMiss = 0;
   const failures: string[] = [];
   for (const c of f.cases) {
-    const r = await handleReplyNode({ message: c.message }, { ...envOf(storage), model });
+    const r = await handleReplyNode(
+      { message: c.message },
+      { ...envOf(storage), model: viaGateway(storage, model) },
+    );
     const got = r.status === "done" ? r.output.class : "error";
     if (got === c.expected) right++;
     else failures.push(`${c.id}: expected ${c.expected}, got ${got}`);
@@ -1887,7 +1897,7 @@ export async function evalAnswerReply(root: string): Promise<EvalResult> {
         question: { subject: "Re: your website", body: c.question },
         as_of: at,
       },
-      { ...envOf(storage, "paid_own_use"), model },
+      { ...envOf(storage, "paid_own_use"), model: viaGateway(storage, model) },
     );
     if (c.pricing) pricingCalls += model.calls.length;
     if (r.status === "done") {

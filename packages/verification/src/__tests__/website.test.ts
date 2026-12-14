@@ -353,10 +353,12 @@ describe("website_ingest daily cap (guardrail 6)", () => {
     );
   });
 
-  it("sandbox spend (and synthetic rehearsal spend) never counts toward it", async () => {
+  it("fake-model sandbox spend (and synthetic rehearsal spend) never counts toward it", async () => {
     const p = await seed(3);
+    // Review fix 1+2: a sandbox call on the REAL model is real money and does count (CAP_SPEND);
+    // only fake-model (synthetic) sandbox spend is left out.
     for (const o of [
-      { mode: "sandbox" as const, synthetic: false },
+      { mode: "sandbox" as const, synthetic: true },
       { mode: "live" as const, synthetic: true },
     ])
       await storage.costEvents.add({

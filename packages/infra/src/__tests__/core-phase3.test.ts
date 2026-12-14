@@ -287,6 +287,55 @@ describe("T1: what Telegram may decide (the policy)", () => {
     const small = await ticketAwaiting(20);
     expect((await telegramMayDecide(storage, small.decision, "approve", cfg)).ok).toBe(true);
   });
+  it("review fix 7: a graph plan counts its own budget, not the estimate on the card", async () => {
+    const plan = async (id: string, budget: number, worst: number | null) => {
+      await storage.graphSpecs.add({
+        graph_id: id,
+        version: 1,
+        parent_version: null,
+        task_id: `task_${id}`,
+        opportunity_id: null,
+        hypothesis_id: null,
+        spec: { budgetGbp: budget },
+        content_hash: null,
+        registry_version: null,
+        compiled: null,
+        lane: "open",
+        worst_case_cost_gbp: worst,
+        autonomy: "L0",
+        shape_fingerprint: null,
+        status: "ready",
+        attempt: 1,
+        synthetic: false,
+        created_by: "planner",
+      });
+      return row({
+        type: "graph_plan",
+        options: ["approve", "edit", "reject"],
+        money_at_stake_gbp: 2, // the plan's estimated value: small
+        source_ref: `graph:${id}@1`,
+        context: { graph_id: id, version: 1 },
+      });
+    };
+    const big = await plan("g_big", 80, 10);
+    const v = await telegramMayDecide(storage, big, "approve", cfg);
+    expect(v.ok).toBe(false);
+    expect(!v.ok && v.reason).toMatch(/£80.00 is above the £50.00/);
+    const worst = await plan("g_worst", 10, 60);
+    expect((await telegramMayDecide(storage, worst, "approve", cfg)).ok).toBe(false);
+    const small = await plan("g_small", 30, 25);
+    const ok = await telegramMayDecide(storage, small, "approve", cfg);
+    expect(ok).toMatchObject({ ok: true, amount_gbp: 30 });
+    // a plan that can't be found is dashboard-only; rejecting is always fine
+    const gone = row({
+      type: "graph_plan",
+      options: ["approve", "edit", "reject"],
+      money_at_stake_gbp: 1,
+      source_ref: "graph:nope@1",
+    });
+    expect((await telegramMayDecide(storage, gone, "approve", cfg)).ok).toBe(false);
+    expect((await telegramMayDecide(storage, big, "reject", cfg)).ok).toBe(true);
+  });
   it("the first launch of a campaign is dashboard-only", async () => {
     const s = outboundStub({ sent: [], campaigns: [{ id: "cmp_aaaa", n: 10 }] });
     const x = row({
@@ -758,14 +807,8 @@ describe("Ask", () => {
   }
   it("a reply becomes a question on the ticket and gets a metered answer, stamped with ticket and agent", async () => {
     const { ticket, prompt } = await askAbout(20);
-    const model = meteredModel(
-      new FakeModel({ telegram_ask: () => "About £2 a day, within the cap." }),
-      {
-        storage,
-        models: (await import("@ae/config")).loadModelsConfig(),
-        now: () => clock,
-      },
-    );
+    // The raw client: the spend gateway inside answerAsk holds, meters and settles it.
+    const model = new FakeModel({ telegram_ask: () => "About £2 a day, within the cap." });
     const r = await answerAsk(
       {
         storage,
@@ -788,7 +831,27 @@ describe("Ask", () => {
     expect(cost?.ticket_id).toBe(ticket.ticket_id);
     expect(cost?.agent).toBe("researcher");
   });
-  it("with no room in the budget: 'can't answer: budget', and nothing is spent", async () => {
+  it("with no room in the ticket's budget: 'can't answer: budget', nothing is spent, queue runs on", async () => {
+    const { prompt } = await askAbout(0.000001);
+    const model = new FakeModel({ telegram_ask: () => "never" });
+    const r = await answerAsk(
+      {
+        storage,
+        api,
+        chatId: CHAT,
+        infra,
+        model,
+        budget: new LocalBudgetPort(new BudgetBook(new MapKv())),
+        now: () => clock,
+      },
+      prompt.message_id,
+    );
+    expect(r).toBe("refused");
+    expect(model.calls).toHaveLength(0);
+    expect(api.sent.at(-1)?.text).toMatch(/Can't answer: budget/);
+    expect(await storage.controls.get(K.queuePaused)).not.toBe(true);
+  });
+  it("with no room in the global cap: 'can't answer: budget', nothing is spent, and the full shared cap pauses the queue (guardrail 6)", async () => {
     const { prompt } = await askAbout(20);
     const model = new FakeModel({ telegram_ask: () => "never" });
     const full = new LocalBudgetPort(new BudgetBook(new MapKv()));
@@ -809,7 +872,8 @@ describe("Ask", () => {
     expect((await storage.costEvents.range({ from: "2000-01-01", to: "2100-01-01" })).length).toBe(
       0,
     );
-    expect(await storage.controls.get(K.queuePaused)).not.toBe(true);
+    expect(model.calls).toHaveLength(0);
+    expect(await storage.controls.get(K.queuePaused)).toBe(true);
   });
 });
 

@@ -13,7 +13,8 @@
   },
   "webhook": {
     "events": ["EMAIL_SENT", "EMAIL_REPLY", "EMAIL_BOUNCE", "LEAD_UNSUBSCRIBED"],
-    "tolerance_seconds": 300
+    "tolerance_seconds": 300,
+    "max_body_bytes": 262144
   },
   "bounce_breaker_window_hours": 24
 }

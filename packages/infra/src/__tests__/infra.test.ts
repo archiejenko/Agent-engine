@@ -799,7 +799,7 @@ describe("cost ledger at call time (data layer plan, commit 0)", () => {
     expect(await storage.costEvents.spendSince(ALL.from)).toBe(0);
   });
 
-  it("sandbox and planner spend is recorded but never live; wrapping twice writes one event", async () => {
+  it("sandbox and planner spend is recorded by mode; planner counts against the caps; wrapping twice writes one event", async () => {
     const fake = new FakeModel({ p: () => "{}" });
     const req = {
       prompt_id: "p",
@@ -817,8 +817,11 @@ describe("cost ledger at call time (data layer plan, commit 0)", () => {
     // Same millisecond: compare as a set, not by order.
     expect(events.map((e) => e.mode).sort()).toEqual(["live", "planner", "sandbox"]);
     expect(events.every((e) => e.amount_gbp > 0)).toBe(true);
+    // The caps count every real-money call (review fix 1+2): live and planner spend both count; the
+    // fake model's sandbox call is synthetic, so it does not.
+    const counted = events.filter((e) => e.mode === "live" || e.mode === "planner");
     expect(await storage.costEvents.spendSince(ALL.from)).toBeCloseTo(
-      events.find((e) => e.mode === "live")?.amount_gbp ?? -1,
+      counted.reduce((s, e) => s + e.amount_gbp, 0),
       12,
     );
   });

@@ -1,7 +1,16 @@
-import { loadModelsConfig, type ModelsConfig, tagCost } from "@ae/config";
+import {
+  agentForPlaybook,
+  loadAgentsConfig,
+  loadInfraConfig,
+  loadModelsConfig,
+  type ModelsConfig,
+  tagCost,
+} from "@ae/config";
 import { type BatchModelPort, costGbp, type ModelRequest, type ModelResult } from "@ae/ports";
 import type { Storage } from "@ae/storage";
-import { canonicalJson } from "@ae/verification";
+import { canonicalJson, worstCaseGbp } from "@ae/verification";
+import { SpendCapError } from "./controls.ts";
+import { batchHoldId, SpendGateway, UnchargedCallError } from "./spend-gateway.ts";
 
 /**
  * Batched model calls (v4 Phase 3, PLAN.md §10). Non-urgent model work never calls the model directly:
@@ -67,6 +76,8 @@ export interface BatchTickResult {
   batches: number;
   finished: number;
   failed: number;
+  /** Review fix 1+2: items whose hold was refused (a cap is full); they stay queued for a later tick. */
+  refused: number;
 }
 
 /**
@@ -76,22 +87,67 @@ export interface BatchTickResult {
 export async function runModelBatches(
   storage: Storage,
   port: BatchModelPort,
-  o: { models?: ModelsConfig; now?: () => Date; maxItems?: number } = {},
+  o: {
+    models?: ModelsConfig;
+    now?: () => Date;
+    maxItems?: number;
+    /** The service's spend gateway (its shared budget). Absent: one is made here; items still hold. */
+    gateway?: SpendGateway;
+  } = {},
 ): Promise<BatchTickResult> {
   const models = o.models ?? loadModelsConfig();
   const now = o.now ?? (() => new Date());
-  const out: BatchTickResult = { submitted: 0, batches: 0, finished: 0, failed: 0 };
+  const gw = o.gateway ?? new SpendGateway({ storage, infra: loadInfraConfig(), models, now });
+  const out: BatchTickResult = { submitted: 0, batches: 0, finished: 0, failed: 0, refused: 0 };
 
+  // Review fix 1+2: each item holds its worst case through the spend gateway BEFORE it is submitted
+  // (charged to its task, ticket or system budget), and settles at its real batch price when its
+  // result comes back. A refused hold leaves the item queued for a later tick; an item that names
+  // nobody to charge fails at once (it would never be allowed to run).
   const pending = await storage.modelJobs.pending(o.maxItems ?? 1000);
-  if (pending.length) {
-    const batchId = await port.submit(
-      pending.map((j) => ({ custom_id: j.custom_id, request: j.request as ModelRequest })),
-    );
+  const held: typeof pending = [];
+  for (const j of pending) {
+    const req = j.request as ModelRequest;
+    try {
+      await gw.hold(req.meter ?? {}, worstCaseGbp(models, req), {
+        what: `batch item ${req.prompt_id}`,
+        id: batchHoldId(j.custom_id),
+      });
+      held.push(j);
+    } catch (e) {
+      if (e instanceof UnchargedCallError) {
+        await storage.modelJobs.finish(j.custom_id, {
+          status: "failed",
+          result: null,
+          error: e.message.slice(0, 300),
+          cost_gbp: 0,
+        });
+        out.failed++;
+        continue;
+      }
+      if (e instanceof SpendCapError) {
+        out.refused++;
+        continue;
+      }
+      throw e;
+    }
+  }
+  if (held.length) {
+    let batchId: string;
+    try {
+      batchId = await port.submit(
+        held.map((j) => ({ custom_id: j.custom_id, request: j.request as ModelRequest })),
+      );
+    } catch (e) {
+      // Nothing was submitted: give the holds back (the items stay queued).
+      for (const j of held) await gw.settleHeld(batchHoldId(j.custom_id), 0);
+      throw e;
+    }
     await storage.modelJobs.markSubmitted(
-      pending.map((j) => j.custom_id),
+      held.map((j) => j.custom_id),
       batchId,
     );
-    out.submitted = pending.length;
+    out.submitted = held.length;
     out.batches++;
   }
 
@@ -105,6 +161,7 @@ export async function runModelBatches(
       const r = results.get(j.custom_id);
       const req = j.request as ModelRequest;
       if (!r?.ok) {
+        await gw.settleHeld(batchHoldId(j.custom_id), 0);
         await storage.modelJobs.finish(j.custom_id, {
           status: "failed",
           result: null,
@@ -126,13 +183,17 @@ export async function runModelBatches(
             cacheTtl: req.cache ?? null,
           })
         : 0;
+      await gw.settleHeld(batchHoldId(j.custom_id), cost);
       await storage.modelJobs.finish(j.custom_id, {
         status: "done",
         result: r.result,
         error: null,
         cost_gbp: cost,
       });
-      const m = req.meter ?? {};
+      // The cost row names the ticket and agent too, so ticket and agent caps see batch spend.
+      const m = await gw
+        .label(req.meter ?? {}, `batch item ${req.prompt_id}`)
+        .catch(() => req.meter ?? {});
       await storage.costEvents.add(
         tagCost({
           event_id: crypto.randomUUID(),
@@ -156,6 +217,9 @@ export async function runModelBatches(
           dry_run: false,
           playbook: m.playbook ?? null,
           step_id: m.step_id ?? null,
+          ticket_id: m.ticket_id ?? null,
+          agent: m.playbook ? (agentForPlaybook(loadAgentsConfig(), m.playbook)?.id ?? null) : null,
+          provider: r.result.model.startsWith("claude") ? "anthropic" : null,
         }),
       );
       out.finished++;

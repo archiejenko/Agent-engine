@@ -92,6 +92,9 @@ beforeEach(async () => {
     synthetic: true,
     lane: "open",
     run_id: RUN,
+    // Review fix 1+2: every model call is charged somewhere before it runs. In production a node's
+    // calls carry its task; these tests charge the planner's system budget.
+    meter: { system: "planner" },
   };
 });
 

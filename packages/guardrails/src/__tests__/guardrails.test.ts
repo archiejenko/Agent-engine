@@ -170,8 +170,11 @@ describe("spend caps per opportunity and per stage", () => {
     expect(await port.reserve("r1", 9, scopes())).toEqual({ ok: true });
     const r = await port.reserve("r2", 2, scopes());
     expect(r).toMatchObject({ ok: false, scope: "opportunity:opp_test@1:day:2026-11-28" });
+    // Review fix 1+2 (budget.ts): spend recorded after the counter's first use still counts. With
+    // £24.50 now on record for the stage, £9 held and £1 asked is past the £25 stage cap.
     const late = await port.reserve("r3", 1, scopes({ stage: 24.5 }));
-    expect(late.ok).toBe(true);
+    expect(late).toMatchObject({ ok: false });
+    expect(await port.reserve("r4", 1, scopes({ stage: 10 }))).toEqual({ ok: true });
   });
 
   it("refuses a stage cap bigger than the whole budget", () => {
