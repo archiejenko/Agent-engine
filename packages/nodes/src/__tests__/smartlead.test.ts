@@ -17,6 +17,7 @@ import {
   processInbox,
   registerOutreachTools,
   setKillSwitch,
+  syncDecisions,
   ToolRegistry,
 } from "@ae/infra";
 import {
@@ -31,6 +32,7 @@ import { openSqliteStorage } from "@ae/storage/sqlite";
 import { beforeEach, describe, expect, it } from "vitest";
 import {
   clearVerifiedCampaigns,
+  enforcePauses,
   ensureCampaign,
   handleSmartleadWebhook,
   inboxLimits,
@@ -39,6 +41,7 @@ import {
   launchRef,
   type ProviderDeps,
   providerSweep,
+  reofferHeldEmails,
   SmartleadEmailSender,
   SmartleadInbox,
 } from "../email-provider.ts";
@@ -568,7 +571,13 @@ describe("v4 Phase 4, addition 4: no live send before the real-model evals pass"
     expect(realEvalProblem()).toMatch(/missing .*handle_reply/);
     await expect(
       strict.send(
-        { to: "info@acme.example", subject: "s", body: "b", from: "hello@sender.example" } as never,
+        {
+          to: "info@acme.example",
+          subject: "s",
+          body: "b",
+          from: "hello@sender.example",
+          actor: "sme_outreach",
+        } as never,
         false,
         { SMARTLEAD_API_KEY: "k" },
       ),
@@ -851,5 +860,250 @@ describe("Archie's decision 2 (2026-12-13): campaigns are created PAUSED; only a
     const body = fn.slice(0, fn.indexOf("\n}\n"));
     expect(src.match(/"START"/g)).toHaveLength(1);
     expect(body).toMatch(/"START"/);
+  });
+});
+
+/**
+ * Review fix 3 (2026-12-14): a follow-up (a reply in the earlier email's thread) passes the SAME send gate
+ * as a first email: campaign active in the engine, launched with Archie's dashboard approval, settings
+ * read back, inbox healthy and under today's limit. A paused campaign sends nothing at all.
+ */
+describe("review fix 3: follow-ups and thread replies go through the same send gate", () => {
+  const keys = { SMARTLEAD_API_KEY: "smartlead-test-key-0123456789" };
+  const sender = () =>
+    new SmartleadEmailSender(
+      { storage, now: () => new Date(), synthetic: true },
+      () => api,
+      "UK",
+      () => null,
+    );
+  const msg = (ref: string) => ({
+    to: "info@acme.example",
+    from: "hello@sender.example",
+    subject: "Re: A quick idea",
+    body: "Following up",
+    ref,
+    actor: "sme_outreach",
+  });
+  const replies = () => api.calls.filter((c) => c.op === "replyInThread");
+  /** A first email queued and reported sent by Smartlead (so a thread exists to reply in). */
+  const firstEmailSent = async () => {
+    await send("info@acme.example");
+    await webhook({
+      event_type: "EMAIL_SENT",
+      to_email: "info@acme.example",
+      campaign_id: Number(await storage.inboxProviders.get("inbox_a").then((p) => p?.campaign_id)),
+      message_id: "stats-1",
+    });
+    const sent = (await storage.providerLeads.queued("smartlead")).length;
+    expect(sent).toBe(0); // the lead is now "sent", with its stats id
+    return (await storage.inboxProviders.get("inbox_a"))?.campaign_id as string;
+  };
+
+  it("review fix 8: the send guard checks the real actor; the watcher, the fixer or no actor is refused", async () => {
+    for (const actor of ["_watcher", "_fixer", "fixer", undefined]) {
+      await expect(
+        sender().send({ ...msg("t9#1"), actor } as never, false, keys),
+        String(actor),
+      ).rejects.toThrow(actor ? /may not send start/ : /must name who asked/);
+    }
+    expect(api.calls).toEqual([]);
+  });
+  it("on an active, launched campaign a follow-up replies in the thread and counts toward the daily limit", async () => {
+    await firstEmailSent();
+    const before = (await inboxLimits(deps, "UK"))[0]?.sent_today ?? 0;
+    const r = await sender().send(msg("t1#2"), false, keys);
+    expect(r.delivered).toBe(true);
+    expect(replies()).toHaveLength(1);
+    expect((await inboxLimits(deps, "UK"))[0]?.sent_today).toBe(before + 1);
+  });
+
+  it("a paused campaign sends nothing: the follow-up is refused and Smartlead never sees it", async () => {
+    const id = await firstEmailSent();
+    await storage.providerCampaigns.setStatus({
+      campaign_id: id,
+      from: "active",
+      to: "paused",
+      actor: "archie",
+      reason: "paused from the dashboard",
+      at: new Date().toISOString(),
+    });
+    await expect(sender().send(msg("t1#2"), false, keys)).rejects.toThrow(/paused/);
+    expect(replies()).toHaveLength(0);
+  });
+
+  it("an inbox paused by the breaker refuses follow-ups too", async () => {
+    await firstEmailSent();
+    await storage.guardrails.inboxes.setHealth("inbox_a", "paused", 0);
+    await expect(sender().send(msg("t1#2"), false, keys)).rejects.toThrow(/paused/);
+    expect(replies()).toHaveLength(0);
+  });
+
+  it("an inbox at its daily limit refuses follow-ups too", async () => {
+    await firstEmailSent();
+    await storage.inboxProviders.set("inbox_a", {
+      account_id: "1",
+      campaign_id: (await storage.inboxProviders.get("inbox_a"))?.campaign_id ?? null,
+      daily_limit: 1, // the first email already used it
+    });
+    await expect(sender().send(msg("t1#2"), false, keys)).rejects.toThrow(/daily limit/);
+    expect(replies()).toHaveLength(0);
+  });
+
+  it("a campaign marked active without a valid dashboard launch approval refuses follow-ups and first emails", async () => {
+    const id = await firstEmailSent();
+    // Someone moves the row to active by hand, pointing at an approval that doesn't exist.
+    const at = new Date().toISOString();
+    await storage.providerCampaigns.setStatus({
+      campaign_id: id,
+      from: "active",
+      to: "active",
+      actor: "test",
+      reason: "forged",
+      at,
+      launch: { decision_id: "dec_forged", approval_id: "appr_forged" },
+    });
+    expect((await storage.providerCampaigns.get(id))?.approval_id).toBe("appr_forged");
+    await expect(sender().send(msg("t1#2"), false, keys)).rejects.toThrow(/approval/);
+    expect(replies()).toHaveLength(0);
+    // The first-email path runs the same gate.
+    await expect(ensureCampaign(deps, "inbox_a")).rejects.toThrow(/approval/);
+  });
+});
+
+/**
+ * Review fix 4 (2026-12-14): any pause, by Archie, a breaker, the watcher or the fixer, pauses the actual
+ * Smartlead campaign through the API and READS the status back. If Smartlead doesn't confirm, an urgent
+ * incident is raised whose text states Smartlead's confirmed status, not what we intended.
+ */
+describe("review fix 4: every pause reaches Smartlead and is confirmed", () => {
+  const status = (id: string) => api.campaigns.get(id)?.status;
+  const incidents = () => storage.tickets.list({ type: "incident", includeSynthetic: true });
+
+  it("the kill switch: the sweep pauses the live campaign even on a dry run, and reads it back", async () => {
+    const id = (await launchInbox()) as string;
+    expect(status(id)).toBe("ACTIVE");
+    await setKillSwitch(storage, "global", true, "archie (dashboard)");
+    // With the kill switch on the job runs the sweep as a dry run: pausing still goes through.
+    const r = await providerSweep(deps, { dryRun: true });
+    expect(r.paused).toEqual([{ campaign_id: id, confirmed: true, smartlead_status: "PAUSED" }]);
+    expect(status(id)).toBe("PAUSED");
+    expect((await storage.providerCampaigns.get(id))?.engine_status).toBe("paused");
+    expect(await incidents()).toHaveLength(0);
+    // Already paused on both sides: no more calls.
+    const calls = api.calls.length;
+    await providerSweep(deps, { dryRun: true });
+    expect(api.calls.length).toBe(calls);
+  });
+
+  it("Smartlead doesn't confirm: an URGENT incident states Smartlead's own status", async () => {
+    const id = (await launchInbox()) as string;
+    // Smartlead accepts the call but the campaign stays ACTIVE.
+    api.setCampaignStatus = async () => {};
+    await setKillSwitch(storage, "global", true, "archie (dashboard)");
+    const [r] = await enforcePauses(deps, "archie (dashboard)");
+    expect(r).toMatchObject({ campaign_id: id, confirmed: false, smartlead_status: "ACTIVE" });
+    const [inc] = await incidents();
+    expect(inc?.priority).toBe("urgent");
+    expect(inc?.finding_key).toBe(`smartlead_pause_unconfirmed:${id}`);
+    expect(inc?.summary).toMatch(/Smartlead's confirmed status is ACTIVE/);
+    // The engine itself sends nothing from it either way.
+    expect((await storage.providerCampaigns.get(id))?.engine_status).toBe("paused");
+  });
+
+  it("Smartlead can't be read back: the incident says the status is unknown, never 'paused'", async () => {
+    const id = (await launchInbox()) as string;
+    await setKillSwitch(storage, "global", true, "archie (telegram)");
+    api.campaignState = async () => {
+      throw new Error("Smartlead 503");
+    };
+    const [r] = await enforcePauses(deps, "archie (telegram)");
+    expect(r).toMatchObject({ campaign_id: id, confirmed: false, smartlead_status: null });
+    const [inc] = await incidents();
+    expect(inc?.summary).toMatch(/status could not be read/);
+    expect(inc?.summary).not.toMatch(/is paused/);
+  });
+
+  it("a breaker pausing an inbox pauses its Smartlead campaign at once", async () => {
+    const id = (await launchInbox()) as string;
+    await storage.guardrails.inboxes.setHealth("inbox_a", "paused", 0);
+    const [r] = await enforcePauses(deps, "breaker");
+    expect(r).toMatchObject({ campaign_id: id, confirmed: true });
+    expect(status(id)).toBe("PAUSED");
+  });
+
+  it("the fixer pausing the queue pauses Smartlead; a spend cap pausing the queue does not", async () => {
+    const id = (await launchInbox()) as string;
+    await storage.controls.set("queue:paused", true, "budget");
+    expect(await enforcePauses(deps)).toEqual([]);
+    expect(status(id)).toBe("ACTIVE");
+    await storage.controls.set("queue:paused", true, "fixer");
+    const [r] = await enforcePauses(deps, "fixer");
+    expect(r).toMatchObject({ campaign_id: id, confirmed: true, smartlead_status: "PAUSED" });
+  });
+
+  it("nothing paused: no Smartlead calls at all", async () => {
+    await launchInbox();
+    const calls = api.calls.length;
+    expect(await enforcePauses(deps)).toEqual([]);
+    expect(api.calls.length).toBe(calls);
+  });
+});
+
+/**
+ * Go-live question, settled (2026-12-14): after Launch, an email held for the launch does NOT send by
+ * itself. It comes back as a fresh draft card and sends only if Archie approves it again.
+ */
+describe("the held first email after Launch: back to Archie as a fresh draft card", () => {
+  const holdTask = async (campaign: string) => {
+    await storage.approvals.add({
+      task_id: task.task_id,
+      step_id: "approve",
+      item_shown: { subject: "A quick idea", body: "Hello" },
+      decision: "approve",
+      edited_text: null,
+    });
+    await storage.tasks.update(task.task_id, {
+      status: "failed",
+      error: `tool send_email blocked: campaign ${campaign} is paused until you launch it on the dashboard`,
+      state: { next_step: 4, attempts: 1, outputs: { approved: true, company_brief: null } },
+    });
+  };
+  it("Launch starts the campaign but sends nothing; the held email waits for a new approval", async () => {
+    await ensureCampaign(deps, "inbox_a").catch(() => null);
+    const id = (await storage.inboxProviders.get("inbox_a"))?.campaign_id as string;
+    await holdTask(id);
+    const launch = await storage.decisions.openFor(LAUNCH_DECISION, launchRef(id));
+    await decide(
+      { storage, cfg, dcfg: loadDecisionsConfig(), now: () => new Date() },
+      launch?.id as string,
+      "launch",
+      "archie",
+      {},
+      { channel: "dashboard" },
+    );
+    const r = await launchApprovedCampaigns(deps);
+    expect(r.started).toEqual([id]);
+    expect(r.reoffered).toEqual([task.task_id]);
+    // Nothing was queued or sent at Smartlead by the launch itself.
+    expect([...api.leads.values()]).toHaveLength(0);
+    expect(api.calls.filter((c) => c.op === "replyInThread")).toHaveLength(0);
+    const t = await storage.tasks.get(task.task_id);
+    expect(t?.status).toBe("awaiting_approval");
+    expect(t?.error).toBeNull();
+    const st = t?.state as { awaiting?: { step_id: string; kind: string }; outputs: object };
+    expect(st.awaiting).toMatchObject({ step_id: "approve", kind: "gate" });
+    expect(st.outputs).not.toHaveProperty("approved");
+    // The decisions sync opens a fresh draft card for it (one decisions queue, rule 18).
+    await syncDecisions({ storage, cfg, dcfg: loadDecisionsConfig(), now: () => new Date() });
+    const fresh = await storage.decisions.openFor("draft", `task:${task.task_id}`);
+    expect(fresh?.safe_default).toBe("reject");
+  });
+  it("failed tasks for other reasons, or for another campaign, are left alone", async () => {
+    await holdTask("other_campaign");
+    expect(await reofferHeldEmails(deps, "camp_x")).toEqual([]);
+    expect((await storage.tasks.get(task.task_id))?.status).toBe("failed");
+    await storage.tasks.update(task.task_id, { error: "tool send_email blocked: rate limit" });
+    expect(await reofferHeldEmails(deps, "other_campaign")).toEqual([]);
   });
 });

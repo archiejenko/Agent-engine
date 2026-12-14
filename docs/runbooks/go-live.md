@@ -351,8 +351,18 @@ outbound Phase 9 and needs its own go-ahead. Until then:
 - the watcher checks every 15 minutes that Smartlead still shows the campaign as not sending. If it ever
   does, it pauses it there and sends you an urgent incident on Telegram.
 
-**Not checked yet:** whether that first blocked email is retried by itself after you launch, or needs
-approving again. Look at its card after the launch and tell a Claude session what you see.
+**After you press Launch (later, outbound Phase 9): the held email needs approving again.** It does
+**not** send by itself. Launch starts the campaign and sends nothing on its own; at the same moment, the
+email that was held for the launch goes back to **Needs you** as a fresh **Email draft** card showing the
+same text. Approve it and it sends (once); reject it, or let it reach its deadline, and nothing is sent.
+Why: you approved that email before the campaign existed, possibly days earlier, and pressing Launch
+approves the campaign, not any one email. (Tested: `smartlead.test.ts`, "the held first email after
+Launch".)
+
+**Pausing and resuming.** Any pause (yours, a breaker, the watcher or the fixer) pauses the campaign in
+Smartlead too and reads its status back; if Smartlead doesn't confirm it, you get an urgent incident that
+says what Smartlead reports. A paused campaign sends nothing, first emails or follow-ups. To resume,
+launch it again from its card on the dashboard.
 
 ---
 

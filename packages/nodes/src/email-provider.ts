@@ -15,7 +15,7 @@ import {
   isSuppressed,
   pickInbox,
 } from "@ae/guardrails";
-import { raiseIncident, type SuppressFn, ToolBlockedError } from "@ae/infra";
+import { K, raiseIncident, type SuppressFn, ToolBlockedError } from "@ae/infra";
 import {
   type EmailSender,
   type InboundEmail,
@@ -344,6 +344,26 @@ export async function ensureCampaign(
       synthetic: d.synthetic,
       at,
     });
+  await assertCampaignMaySend(d, row, inboxId);
+  return campaignId;
+}
+
+/**
+ * Review fix 3 (2026-12-14): the ONE send gate. Every email that leaves through Smartlead passes it, the
+ * first email (a lead added to the campaign) and every follow-up or reply in a thread alike:
+ * 1. the campaign is ACTIVE in the engine (a paused, awaiting or merely approved campaign sends nothing);
+ * 2. it was launched with a real dashboard approval by Archie for exactly this campaign;
+ * 3. its settings read back from Smartlead as safe (once per isolate, like before);
+ * 4. its inbox isn't paused and is under today's limit (the lower of our warm-up limit and Smartlead's).
+ * Any failure throws ToolBlockedError: nothing is sent.
+ */
+async function assertCampaignMaySend(
+  d: ProviderDeps,
+  row: ProviderCampaignRow,
+  inboxId: string,
+  market: Market = "UK",
+): Promise<void> {
+  const campaignId = row.campaign_id;
   if (row.engine_status !== "active") {
     if (row.engine_status !== "launch_approved") await openLaunchCard(d, inboxId, campaignId);
     throw new ToolBlockedError(
@@ -353,12 +373,24 @@ export async function ensureCampaign(
         : `campaign ${campaignId} is paused until you launch it on the dashboard`,
     );
   }
+  const approval = await validLaunchApproval(d, row);
+  if (approval)
+    throw new ToolBlockedError("send_email", `campaign ${campaignId}: ${approval}: refused`);
   if (!verified.has(campaignId)) {
-    const problem = await campaignProblem(api, campaignId, { forSend: true });
+    if (!d.api) throw new ToolBlockedError("send_email", "no provider client on a live call");
+    const problem = await campaignProblem(d.api, campaignId, { forSend: true });
     if (problem) throw new ToolBlockedError("send_email", problem);
     verified.add(campaignId);
   }
-  return campaignId;
+  const inbox = (await inboxLimits(d, market)).find((i) => i.inbox_id === inboxId);
+  if (!inbox) throw new ToolBlockedError("send_email", `inbox ${inboxId} isn't a known inbox`);
+  if (inbox.limit <= 0)
+    throw new ToolBlockedError("send_email", `inbox ${inboxId} is paused (limit 0 today)`);
+  if (inbox.sent_today >= inbox.limit)
+    throw new ToolBlockedError(
+      "send_email",
+      `inbox ${inboxId} is at its daily limit (${inbox.sent_today} of ${inbox.limit})`,
+    );
 }
 
 /**
@@ -401,15 +433,174 @@ async function pauseRow(
       });
 }
 
+/** What Smartlead said after we asked it to pause a campaign: read back, never assumed. */
+export interface SmartleadPauseResult {
+  campaign_id: string;
+  /** True only when Smartlead's own status, read back after the pause, is a not-sending one. */
+  confirmed: boolean;
+  /** Smartlead's status as read back, or null when it couldn't be read. */
+  smartlead_status: string | null;
+  /** Why it isn't confirmed (the pause call or the read-back failed), in plain words. */
+  error: string | null;
+}
+
+/**
+ * Review fix 4 (2026-12-14): pauses ONE campaign at Smartlead through its API and reads the status back.
+ * Pausing is always allowed (it can only stop sends), so it runs even while the kill switch or dry run
+ * blocks other external actions. If Smartlead doesn't confirm a not-sending status, an URGENT incident is
+ * raised whose text states Smartlead's confirmed status (or that it couldn't be read), never what we
+ * intended. The engine row is moved to paused either way, so the engine itself sends nothing from it.
+ */
+export async function pauseAtSmartlead(
+  d: ProviderDeps,
+  campaignId: string,
+  o: { reason: string; actor: string },
+): Promise<SmartleadPauseResult> {
+  const at = d.now().toISOString();
+  let error: string | null = null;
+  let status: string | null = null;
+  if (!d.api) error = "no Smartlead client (no key saved)";
+  else {
+    try {
+      await d.api.setCampaignStatus(campaignId, "PAUSED");
+    } catch (e) {
+      error = `the pause call failed (${(e as Error).message.slice(0, 200)})`;
+    }
+    try {
+      // Read back whatever happened above: the status is Smartlead's, not ours.
+      status = (await d.api.campaignState(campaignId)).status;
+      await d.storage.providerCampaigns.observe(campaignId, status, at);
+    } catch (e) {
+      error = `${error ? `${error}; ` : ""}the status couldn't be read back (${(e as Error).message.slice(0, 200)})`;
+    }
+  }
+  const confirmed = status !== null && !isSending(status);
+  const row = await d.storage.providerCampaigns.get(campaignId);
+  if (row) {
+    await d.storage.providerCampaigns.addEvent({
+      campaign_id: campaignId,
+      at,
+      kind: "pause",
+      from_status: row.engine_status,
+      to_status: "paused",
+      observed_status: status,
+      actor: o.actor,
+      detail: { reason: o.reason, confirmed, smartlead_status: status, error },
+    });
+    await pauseRow(d, row, o.reason, o.actor);
+  }
+  verified.delete(campaignId);
+  if (!confirmed) {
+    const said =
+      status === null
+        ? "Smartlead's status could not be read, so it is NOT confirmed paused"
+        : `Smartlead's confirmed status is ${status}, which still sends`;
+    await raiseIncident(
+      { storage: d.storage, now: d.now },
+      {
+        key: `smartlead_pause_unconfirmed:${campaignId}`,
+        check: "smartlead_pause_unconfirmed",
+        title: `Smartlead campaign ${campaignId} is NOT confirmed paused`,
+        summary: `We asked Smartlead to pause campaign ${campaignId} (${o.reason}). ${said}${error ? ` (${error})` : ""}. Pause it in Smartlead now. The engine sends nothing from it either way.`,
+        evidence: [
+          { campaign_id: campaignId, smartlead_status: status, error, reason: o.reason, at },
+        ],
+        priority: "urgent",
+        synthetic: d.synthetic,
+      },
+      o.actor,
+    );
+  }
+  return { campaign_id: campaignId, confirmed, smartlead_status: status, error };
+}
+
+/** The controls the pause enforcer reads. */
+const KILL_GLOBAL = K.global;
+/** Queue pauses that are about money, not sending: a full spend cap (no Smartlead pause for these). */
+const BUDGET_PAUSERS = new Set(["budget", "spend_cap"]);
+const KILL_OUTREACH = K.playbook("sme_outreach");
+const QUEUE_PAUSED = K.queuePaused;
+
+/**
+ * Review fix 4: every pause, by Archie, a breaker, the watcher or the fixer, reaches Smartlead. Works out
+ * which campaigns must not send and pauses each one that might still be sending (engine row active or
+ * approved, or Smartlead last seen sending), with the read-back above:
+ * - the global or sme_outreach kill switch on, or the queue paused by anyone but a spend cap: every campaign;
+ * - an inbox paused (breaker, fixer, postmaster or Archie): that inbox's campaign;
+ * - an opportunity paused or killed (fixer or Archie): every campaign holding a queued lead of its
+ *   businesses.
+ * A campaign already paused on both sides is left alone (no calls). Resuming is never automatic: Archie
+ * launches the campaign again on the dashboard.
+ */
+export async function enforcePauses(
+  d: ProviderDeps,
+  actor = "provider_sweep",
+): Promise<SmartleadPauseResult[]> {
+  const c = d.storage.controls;
+  const queuePaused =
+    (await c.get<boolean>(QUEUE_PAUSED)) === true &&
+    !BUDGET_PAUSERS.has((await c.updatedBy(QUEUE_PAUSED)) ?? "");
+  const all =
+    (await c.get<boolean>(KILL_GLOBAL)) === true ||
+    (await c.get<boolean>(KILL_OUTREACH)) === true ||
+    queuePaused;
+  const why = new Map<string, string>();
+  const rows = await d.storage.providerCampaigns.list();
+  const live = rows.filter(
+    (r) =>
+      r.engine_status === "active" ||
+      r.engine_status === "launch_approved" ||
+      (r.observed_status !== null && isSending(r.observed_status)),
+  );
+  if (!live.length) return [];
+  if (all)
+    for (const r of live)
+      why.set(
+        r.campaign_id,
+        queuePaused &&
+          (await c.get<boolean>(KILL_GLOBAL)) !== true &&
+          (await c.get<boolean>(KILL_OUTREACH)) !== true
+          ? "the task queue is paused"
+          : "a kill switch is on",
+      );
+  const inboxes = await d.storage.guardrails.inboxes.list();
+  for (const r of live) {
+    if (why.has(r.campaign_id)) continue;
+    const i = inboxes.find((x) => x.inbox_id === r.inbox_id);
+    if (i?.health === "paused") why.set(r.campaign_id, `inbox ${r.inbox_id} is paused`);
+  }
+  const stopped = (await d.storage.portfolio.opportunities.latest()).filter(
+    (o) => o.status === "paused" || o.status === "killed",
+  );
+  if (stopped.length) {
+    const queued = await d.storage.providerLeads.queued(PROVIDER);
+    for (const o of stopped) {
+      const businesses = new Set(
+        (await d.storage.campaignAllocations.forOpportunity(o.opportunity_id)).map(
+          (a) => a.business_id,
+        ),
+      );
+      for (const l of queued)
+        if (l.business_id && businesses.has(l.business_id) && !why.has(l.campaign_id))
+          if (live.some((r) => r.campaign_id === l.campaign_id))
+            why.set(l.campaign_id, `opportunity ${o.opportunity_id} is ${o.status}`);
+    }
+  }
+  const out: SmartleadPauseResult[] = [];
+  for (const [id, reason] of why) out.push(await pauseAtSmartlead(d, id, { reason, actor }));
+  return out;
+}
+
 /**
  * The ONLY place a campaign is started (a static test checks no other code sends the start status). For each
  * campaign Archie approved on the dashboard: check the approval again, use it up (one approval, one
  * start), re-run every launch check, then START and read the status back.
  */
 export async function launchApprovedCampaigns(d: ProviderDeps, actor = "provider_sweep") {
+  const reoffered: string[] = [];
   const started: string[] = [];
   const refused: { campaign_id: string; why: string }[] = [];
-  if (!d.api) return { started, refused };
+  if (!d.api) return { started, refused, reoffered };
   for (const row of await d.storage.providerCampaigns.list()) {
     if (row.engine_status !== "launch_approved") continue;
     assertAgentMay(actor, "campaign_launch");
@@ -447,7 +638,11 @@ export async function launchApprovedCampaigns(d: ProviderDeps, actor = "provider
     const s = await d.api.campaignState(row.campaign_id);
     await d.storage.providerCampaigns.observe(row.campaign_id, s.status, at);
     if (s.status.toUpperCase() !== "ACTIVE") {
-      await pauseRow(d, row, `started, but Smartlead reports ${s.status}`, actor);
+      // Not the status we asked for: pause it at Smartlead too, and read that back (review fix 4).
+      await pauseAtSmartlead(d, row.campaign_id, {
+        reason: `started, but Smartlead reports ${s.status}`,
+        actor,
+      });
       refused.push({ campaign_id: row.campaign_id, why: `Smartlead reports ${s.status}` });
       continue;
     }
@@ -462,8 +657,49 @@ export async function launchApprovedCampaigns(d: ProviderDeps, actor = "provider
     });
     verified.add(row.campaign_id);
     started.push(row.campaign_id);
+    reoffered.push(...(await reofferHeldEmails(d, row.campaign_id)));
   }
-  return { started, refused };
+  return { started, refused, reoffered };
+}
+
+/**
+ * Go-live question, settled (2026-12-14): after Archie presses Launch, an email that was approved but
+ * held because its campaign wasn't launched yet does NOT send by itself. It goes back to Archie as a
+ * fresh draft card ("approve again"), because the approval was given for an email that then sat for an
+ * unknown time, and a launch is not an approval of any one email. Nothing sends until he approves it
+ * again; a rejected or defaulted card sends nothing (rule 19). Returns the task ids put back.
+ *
+ * Only the draft-card path (playbook tasks stopped by the launch hold) is reopened. The held send
+ * recorded "not_happened", so approving again may send it once (rule 17).
+ */
+export const LAUNCH_HOLD = (campaignId: string) =>
+  new RegExp(
+    `campaign ${campaignId.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} is (paused until you launch it|approved and starts at the next provider sweep)`,
+  );
+
+export async function reofferHeldEmails(d: ProviderDeps, campaignId: string): Promise<string[]> {
+  const held = LAUNCH_HOLD(campaignId);
+  const out: string[] = [];
+  for (const t of await d.storage.tasks.list({ status: "failed", limit: 1000 })) {
+    if (!t.error || !held.test(t.error)) continue;
+    const gate = (await d.storage.approvals.forTask(t.task_id))
+      .filter((a) => a.decision !== "reject")
+      .at(-1);
+    if (!gate) continue; // never approved at a gate: nothing to put back
+    const state = { ...(t.state as Record<string, unknown>) };
+    const outputs = { ...((state.outputs as Record<string, unknown>) ?? {}) };
+    delete outputs.approved;
+    state.outputs = outputs;
+    // The same item Archie saw, waiting at the same gate; approving it runs the send step again.
+    state.awaiting = { step_id: gate.step_id, item: gate.item_shown, kind: "gate" };
+    await d.storage.tasks.update(t.task_id, {
+      status: "awaiting_approval",
+      error: null,
+      state,
+    });
+    out.push(t.task_id);
+  }
+  return out;
 }
 
 /**
@@ -478,14 +714,14 @@ async function reconcileStatus(d: ProviderDeps, row: ProviderCampaignRow, observ
   const providerSends = isSending(observed);
   if (engineSends === providerSends && (!engineSends || observed.toUpperCase() === "ACTIVE"))
     return null;
-  let paused = true;
-  if (providerSends)
-    try {
-      await d.api?.setCampaignStatus(row.campaign_id, "PAUSED");
-    } catch {
-      paused = false;
-    }
   const what = `the engine has campaign ${row.campaign_id} as ${row.engine_status} but Smartlead reports ${observed}`;
+  // Review fix 4: paused through the API and READ BACK; the incident states what Smartlead confirms.
+  const pause = providerSends
+    ? await pauseAtSmartlead(d, row.campaign_id, {
+        reason: `status mismatch: ${what}`,
+        actor: "provider_sweep",
+      })
+    : null;
   await d.storage.providerCampaigns.addEvent({
     campaign_id: row.campaign_id,
     at,
@@ -494,7 +730,10 @@ async function reconcileStatus(d: ProviderDeps, row: ProviderCampaignRow, observ
     to_status: "paused",
     observed_status: observed,
     actor: "provider_sweep",
-    detail: { paused_at_smartlead: providerSends ? paused : null },
+    detail: {
+      paused_at_smartlead: pause ? pause.confirmed : null,
+      smartlead_status_after: pause ? pause.smartlead_status : observed,
+    },
   });
   await pauseRow(d, row, `status mismatch: ${what}`);
   await raiseIncident(
@@ -504,10 +743,10 @@ async function reconcileStatus(d: ProviderDeps, row: ProviderCampaignRow, observ
       check: "campaign_status_mismatch",
       title: `Smartlead campaign ${row.campaign_id} status mismatch`,
       summary: `${what}. ${
-        providerSends
-          ? paused
-            ? "It's paused in Smartlead now."
-            : "Pausing it in Smartlead FAILED: pause it there now."
+        pause
+          ? pause.confirmed
+            ? `Smartlead now confirms ${pause.smartlead_status}.`
+            : `Smartlead does NOT confirm a pause: its status reads ${pause.smartlead_status ?? "as unknown (it couldn't be read)"}. Pause it there now.`
           : "The engine stopped using it."
       } Nothing sends from it until you launch it again on the dashboard.`,
       evidence: [
@@ -516,6 +755,7 @@ async function reconcileStatus(d: ProviderDeps, row: ProviderCampaignRow, observ
           inbox_id: row.inbox_id,
           engine_status: row.engine_status,
           smartlead_status: observed,
+          smartlead_status_after_pause: pause?.smartlead_status ?? null,
           at,
         },
       ],
@@ -568,14 +808,16 @@ export class SmartleadEmailSender implements EmailSender {
      * pass a stand-in (and a test proves the default refuses).
      */
     private readonly evalGate: () => string | null = () => realEvalProblem(),
-    /** Who sends (Phase 5): the tool registry already refuses the watcher's and fixer's playbooks. */
-    private readonly actor = "send_email",
   ) {}
 
   async send(msg: OutboundEmail, dryRun: boolean, keys?: Record<string, string>) {
     if (dryRun) return { id: `dry-${crypto.randomUUID()}`, delivered: false };
     // Phase 5 deny-list: a live send by the watcher or the fixer is refused before anything happens.
-    assertAgentMay(this.actor, "send_start");
+    // Review fix 8: the guard checks the REAL actor (the asking task's playbook), never a fixed label,
+    // and a live send that doesn't say who asked is refused.
+    if (!msg.actor?.trim())
+      throw new ToolBlockedError("send_email", "a live send must name who asked for it: refused");
+    assertAgentMay(msg.actor, "send_start");
     const notYet = this.evalGate();
     if (notYet) throw new ToolBlockedError("send_email", notYet);
     if (!keys?.SMARTLEAD_API_KEY)
@@ -589,9 +831,32 @@ export class SmartleadEmailSender implements EmailSender {
       .filter((l) => l.status === "sent" && l.email_stats_id)
       .at(-1);
     if (earlier && /#([2-9]|\d{2,})$/.test(ref)) {
+      // Review fix 3: a follow-up passes the same send gate as a first email (campaign active, launch
+      // approval, settings read back, inbox health and daily limit). A paused campaign sends nothing.
+      const row = await d.storage.providerCampaigns.get(earlier.campaign_id);
+      if (!row || !earlier.inbox_id)
+        throw new ToolBlockedError(
+          "send_email",
+          `campaign ${earlier.campaign_id} has no launch record or inbox: refused`,
+        );
+      await assertCampaignMaySend(d, row, earlier.inbox_id, this.market);
       await api.replyInThread(earlier.campaign_id, {
         email_stats_id: earlier.email_stats_id as string,
         email_body: msg.body,
+      });
+      // Counted against the inbox's daily limit like a first email (never a thread anchor: no stats id).
+      await d.storage.providerLeads.add({
+        provider: PROVIDER,
+        touch_id: ref,
+        campaign_id: earlier.campaign_id,
+        lead_id: earlier.lead_id,
+        inbox_id: earlier.inbox_id,
+        recipient: msg.to,
+        recipient_hash: hash,
+        recipient_domain: msg.to.split("@")[1] ?? "",
+        business_id: msg.business_id ?? null,
+        status: "sent",
+        synthetic: d.synthetic,
       });
       return { id: `smartlead-reply:${earlier.campaign_id}:${ref}`, delivered: true };
     }
@@ -694,11 +959,11 @@ export async function pullQueuedLeads(
 }
 
 async function pauseCampaignAndAsk(d: ProviderDeps, l: ProviderLeadRow) {
-  try {
-    await d.api?.setCampaignStatus(l.campaign_id, "PAUSED");
-  } catch {
-    // Still ask: the card says the campaign couldn't be paused either.
-  }
+  // Review fix 4: through the API and read back; still ask either way.
+  const r = await pauseAtSmartlead(d, l.campaign_id, {
+    reason: "a suppressed lead couldn't be pulled",
+    actor: "suppression",
+  });
   const ref = `provider_pull:${l.campaign_id}`;
   if (await d.storage.decisions.openFor("provider_pull_failed", ref)) return;
   const hours = loadDecisionsConfig().deadline_hours.provider_pull_failed ?? 24;
@@ -706,7 +971,11 @@ async function pauseCampaignAndAsk(d: ProviderDeps, l: ProviderLeadRow) {
   await d.storage.decisions.open({
     type: "provider_pull_failed",
     source_ref: ref,
-    summary: `A lead suppressed after it was queued at Smartlead couldn't be pulled (delete and pause both failed). The inbox's campaign ${l.campaign_id} is paused, so nothing sends until you check it in Smartlead.`,
+    summary: `A lead suppressed after it was queued at Smartlead couldn't be pulled (delete and pause both failed). ${
+      r.confirmed
+        ? `The inbox's campaign ${l.campaign_id} is paused (Smartlead confirms ${r.smartlead_status})`
+        : `Pausing the inbox's campaign ${l.campaign_id} is NOT confirmed by Smartlead (status ${r.smartlead_status ?? "unreadable"}): pause it there now`
+    }; nothing sends until you check it in Smartlead.`,
     money_at_stake_gbp: 0,
     money_kind: "none",
     options: [
@@ -739,8 +1008,15 @@ export async function providerSweep(d: ProviderDeps, o: { dryRun: boolean }) {
   let pulled = 0;
   const unsafe: string[] = [];
   const mismatches: string[] = [];
-  let launched: Awaited<ReturnType<typeof launchApprovedCampaigns>> = { started: [], refused: [] };
-  // Reading is harmless, but a dry run never touches Smartlead at all (no client is built for one).
+  let launched: Awaited<ReturnType<typeof launchApprovedCampaigns>> = {
+    started: [],
+    refused: [],
+    reoffered: [],
+  };
+  // Review fix 4: pauses first, and even on a dry run or with the kill switch on (pausing can only stop
+  // sends). It calls Smartlead only for a campaign that might still be sending.
+  const paused = d.api ? await enforcePauses(d) : [];
+  // Otherwise a dry run never touches Smartlead at all.
   if (!o.dryRun && d.api) {
     for (const p of await d.storage.inboxProviders.list()) {
       if (!p.campaign_id) continue;
@@ -776,6 +1052,11 @@ export async function providerSweep(d: ProviderDeps, o: { dryRun: boolean }) {
   }
   return {
     pulled,
+    paused: paused.map((p) => ({
+      campaign_id: p.campaign_id,
+      confirmed: p.confirmed,
+      smartlead_status: p.smartlead_status,
+    })),
     unsafe_campaigns: unsafe,
     mismatches,
     launched: launched.started,
@@ -789,12 +1070,9 @@ async function pauseUnsafeCampaign(
   campaignId: string,
   problem: string,
 ) {
-  let paused = true;
-  try {
-    await d.api?.setCampaignStatus(campaignId, "PAUSED");
-  } catch {
-    paused = false;
-  }
+  // Review fix 4: through the API and read back (an unconfirmed pause raises an urgent incident).
+  const r = await pauseAtSmartlead(d, campaignId, { reason: problem, actor: "provider_sweep" });
+  const paused = r.confirmed;
   const ref = `provider_campaign:${campaignId}`;
   // One card per campaign while it's open (the sweep runs every 5 minutes; it never stacks cards).
   if (await d.storage.decisions.openFor("provider_campaign_unsafe", ref)) return;
@@ -803,7 +1081,9 @@ async function pauseUnsafeCampaign(
     type: "provider_campaign_unsafe",
     source_ref: ref,
     summary: `Smartlead campaign ${campaignId} (inbox ${inboxId}) changed behind our back: ${problem}. ${
-      paused ? "It's paused" : "Pausing it FAILED, so pause it in Smartlead now"
+      paused
+        ? `Smartlead confirms it ${r.smartlead_status}`
+        : `Smartlead does NOT confirm a pause (status ${r.smartlead_status ?? "unreadable"}), so pause it in Smartlead now`
     }; nothing sends from it until it's one step with open and click tracking off again.`,
     money_at_stake_gbp: 0,
     money_kind: "none",
@@ -818,12 +1098,44 @@ async function pauseUnsafeCampaign(
     recommended: "stay_paused",
     safe_default: "stay_paused",
     deadline: new Date(d.now().getTime() + hours * 3_600_000).toISOString(),
-    context: { campaign_id: campaignId, inbox_id: inboxId, problem, paused },
+    context: {
+      campaign_id: campaignId,
+      inbox_id: inboxId,
+      problem,
+      paused,
+      smartlead_status: r.smartlead_status,
+    },
     synthetic: d.synthetic,
   });
 }
 
 /** A Smartlead webhook delivery, verified and handled once. The HTTP status tells Smartlead what to do. */
+/**
+ * Review fix 9 (2026-12-14): the checks a Smartlead delivery must pass BEFORE anything reads the
+ * database: a secret is set, the body is within the size limit, and the signature and timestamp are
+ * valid. Returns null when it passes, else the answer to send. The route calls this first; the handler
+ * calls it again (so no caller can skip it).
+ */
+export async function precheckSmartleadDelivery(
+  req: { raw: string; id: string | null; timestamp: string | null; signature: string | null },
+  secret: string | null,
+  now: Date,
+  cfg: SmartleadConfig = loadSmartleadConfig(),
+): Promise<{ status: number; body: Record<string, unknown> } | null> {
+  if (!secret) return { status: 503, body: { error: "webhook_secret_not_set" } };
+  if (new TextEncoder().encode(req.raw).length > cfg.webhook.max_body_bytes)
+    return { status: 413, body: { error: "too_large" } };
+  const v = await verifyStandardWebhook(
+    secret,
+    { id: req.id, timestamp: req.timestamp, signature: req.signature },
+    req.raw,
+    Math.floor(now.getTime() / 1000),
+    cfg.webhook.tolerance_seconds,
+  );
+  // 400 stops Smartlead retrying (help-centre article 470): right for forged or stale deliveries.
+  return v === "ok" ? null : { status: 400, body: { error: v } };
+}
+
 export async function handleSmartleadWebhook(
   d: ProviderDeps,
   req: { raw: string; id: string | null; timestamp: string | null; signature: string | null },
@@ -836,16 +1148,8 @@ export async function handleSmartleadWebhook(
   },
 ): Promise<{ status: number; body: Record<string, unknown> }> {
   const cfg = d.cfg ?? loadSmartleadConfig();
-  if (!secret) return { status: 503, body: { error: "webhook_secret_not_set" } };
-  const v = await verifyStandardWebhook(
-    secret,
-    { id: req.id, timestamp: req.timestamp, signature: req.signature },
-    req.raw,
-    Math.floor(d.now().getTime() / 1000),
-    cfg.webhook.tolerance_seconds,
-  );
-  // 400 stops Smartlead retrying (help-centre article 470): right for forged or stale deliveries.
-  if (v !== "ok") return { status: 400, body: { error: v } };
+  const pre = await precheckSmartleadDelivery(req, secret, d.now(), cfg);
+  if (pre) return pre;
   let ev: Record<string, unknown>;
   try {
     ev = JSON.parse(req.raw) as Record<string, unknown>;
@@ -982,6 +1286,8 @@ export async function recordComplaint(
     market: c.market,
     synthetic: d.synthetic,
   });
+  // Review fix 4: a breaker's pause reaches Smartlead at once (read back; unconfirmed = urgent incident).
+  if (d.api) await enforcePauses(d, "breaker");
   return trips.length;
 }
 
@@ -1011,6 +1317,8 @@ async function bounceBreaker(d: ProviderDeps, inboxId: string, market: Market) {
     market,
     synthetic: d.synthetic,
   });
+  // Review fix 4: a breaker's pause reaches Smartlead at once (read back; unconfirmed = urgent incident).
+  if (d.api) await enforcePauses(d, "breaker");
   return trips.length;
 }
 
