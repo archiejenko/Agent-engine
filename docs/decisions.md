@@ -2714,7 +2714,7 @@ and that follow-ups skipped the send gate. Archie asked for structural fixes.
 - **Assumed system budget sizes** (rule 23, for Archie to confirm):
   - replies £15 a month, at most £0.50 an hour (so mail sent to the reply address can't drive spend);
   - idea questions £5; planner £10; lead explanations £5; workflows £5; Telegram asks £5;
-  - watcher explanations £30; website extraction £10; node eval runs £10.
+  - watcher explanations £10 (Archie, 2026-12-14; was £30); website extraction £10; node eval runs £10.
 - **The budget counter sees all recorded spend.** Before, the Budget Durable Object read cost_events
   once per scope per day and then ignored later rows. It now takes the larger of its own counter and
   what's on record at each reservation.

@@ -36,7 +36,7 @@
     "watcher": {
       "title": "Watcher incident explanations",
       "playbook": "_watcher",
-      "monthly_gbp": 30
+      "monthly_gbp": 10
     },
     "website_extract": {
       "title": "Website fact extraction",
