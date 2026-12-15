@@ -241,6 +241,7 @@ describe("CODEOWNERS covers the safety layer (rule 14)", () => {
       // Departments plan: specs set autonomy and spend; only Archie changes them.
       "/departments/",
       "/packages/config/src/departments.ts",
+      "/packages/config/src/autonomy-levels.json",
       "/packages/infra/src/integrations.ts",
       "/packages/infra/src/integration-parsers.ts",
       "/packages/ports/src/mcp.ts",

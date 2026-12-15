@@ -1,0 +1,28 @@
+import { vitestGate } from "./vitest-gate.ts";
+
+/**
+ * Departments plan, step 2 gate (brain/build-reports/departments-plan.md): proceed / block / defer on
+ * every tool call, and the department spend cap. The evidence IS the tests, one gate line each:
+ * - dept-policy.test.ts: the policy table for every action at every level; an untyped tool defers; a
+ *   deferred call runs nothing, records no effect and reserves nothing; wallet_spend is always blocked; a
+ *   task in no department is judged at level 0; the department cap is a scope on every reservation and
+ *   refuses before the call; the level caps the node ladder (0→R0 … 3→V3); nothing can write a spec or
+ *   the levels file; CODEOWNERS covers them.
+ * - architecture.test.ts: only keys.ts reads keys; CODEOWNERS covers the safety layer (rule 14).
+ * - spend-gateway.test.ts and global-cap.test.ts: the existing caps still hold with the new scope.
+ * Everything runs on fakes and scratch SQLite; nothing external happens.
+ * `pnpm gate:dept --step 2` → docs/gates/dept-step2.md.
+ */
+const FILES = [
+  {
+    file: "packages/infra/src/__tests__/dept-policy.test.ts",
+    what: "action policy + department cap",
+  },
+  { file: "tests/architecture.test.ts", what: "architecture (keys.ts only; rule 14 CODEOWNERS)" },
+  { file: "packages/infra/src/__tests__/spend-gateway.test.ts", what: "spend gateway" },
+  { file: "packages/infra/src/__tests__/global-cap.test.ts", what: "global cap" },
+];
+
+export async function runDeptStep2Gate(_storage: unknown, root: string) {
+  return vitestGate(FILES, root);
+}

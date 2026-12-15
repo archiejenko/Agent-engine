@@ -16,6 +16,7 @@ import {
 import { z } from "zod";
 import agentsJson from "./agents.json" with { type: "json" };
 import allocatorJson from "./allocator.json" with { type: "json" };
+import autonomyLevelsJson from "./autonomy-levels.json" with { type: "json" };
 import chJson from "./companies_house.json" with { type: "json" };
 import confidenceJson from "./confidence.json" with { type: "json" };
 import decisionsJson from "./decisions.json" with { type: "json" };
@@ -864,6 +865,57 @@ export function loadSystemBudgetsConfig(raw: unknown = systemBudgetsJson): Syste
 }
 export function loadWatcherConfig(raw: unknown = watcherJson): WatcherConfig {
   return WatcherConfig.parse(raw);
+}
+
+/**
+ * Departments plan step 2 (decision E): what each department autonomy level lets proceed without Archie,
+ * and the node rung it caps the v4 ladder at. Safety layer (rule 14, CODEOWNERS). Wallet spend and
+ * publishing outside a campaign can never be listed: the schema refuses them, so config can't loosen them.
+ */
+const LevelDef = z.strictObject({
+  proceeds: z
+    .array(
+      z.enum([
+        "read_internal",
+        "write_internal",
+        "draft",
+        "send_reply_in_campaign",
+        "send_campaign_email",
+      ]),
+    )
+    .min(1),
+  rung: z.enum(["R0", "D1", "S2", "V3"]),
+});
+export const AutonomyLevelsConfig = z
+  .strictObject({
+    _why: z.string().min(1),
+    levels: z.strictObject({ "0": LevelDef, "1": LevelDef, "2": LevelDef, "3": LevelDef }),
+  })
+  .superRefine((c, ctx) => {
+    const order = ["R0", "D1", "S2", "V3"];
+    const ls = [c.levels["0"], c.levels["1"], c.levels["2"], c.levels["3"]];
+    for (let i = 1; i < ls.length; i++) {
+      const prev = ls[i - 1] as z.infer<typeof LevelDef>;
+      const cur = ls[i] as z.infer<typeof LevelDef>;
+      if (!prev.proceeds.every((a) => cur.proceeds.includes(a)))
+        ctx.addIssue({
+          code: "custom",
+          path: ["levels", String(i)],
+          message: "a higher level must allow everything a lower one does",
+        });
+      if (order.indexOf(cur.rung) < order.indexOf(prev.rung))
+        ctx.addIssue({
+          code: "custom",
+          path: ["levels", String(i)],
+          message: "rungs must not fall as levels rise",
+        });
+    }
+    if (c.levels["0"].proceeds.some((a) => a.startsWith("send_")))
+      ctx.addIssue({ code: "custom", path: ["levels", "0"], message: "level 0 sends nothing" });
+  });
+export type AutonomyLevelsConfig = z.infer<typeof AutonomyLevelsConfig>;
+export function loadAutonomyLevelsConfig(raw: unknown = autonomyLevelsJson): AutonomyLevelsConfig {
+  return AutonomyLevelsConfig.parse(raw);
 }
 export type AgentDef = AgentsConfig["agents"][number];
 

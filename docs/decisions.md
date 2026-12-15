@@ -2853,3 +2853,28 @@ Plan: `brain/build-reports/departments-plan.md`.
 - **Done by Archie (a cloud session can't):** create `main` (or rename the default branch), make it the
   default, add the ruleset (PR + Code Owner review, repo admins bypass), and limit the `production`
   environment to `main`.
+
+## 2026-12-15: Departments step 2: provisional choices (most conservative option; Archie to confirm)
+
+The plan and decisions A–J didn't settle these. Each takes the option that defers or blocks, never the one
+that proceeds. All are marked **provisional** until Archie confirms or changes them at the step 2 gate.
+
+- **P1. Free calls to a paid provider stay untyped.** `maps_scrape_validate`, `maps_scrape_status` and
+  `maps_scrape_results` (treg, £0, keyed) count as `publish_external`, so they defer at every level.
+  Alternatives: add a `read_external` action that proceeds at some level; or type them `spend` (£0 is
+  within the threshold, so they'd proceed).
+- **P2. A task in no department is judged at level 0 with a £0 threshold.** This covers system agents
+  (watcher, fixer) and playbooks no agent owns (claim fulfilment, the frozen product playbooks).
+  Alternative: skip the policy for them and keep only the existing checks.
+- **P3. The policy applies in dry run too.** A defer means "ask Archie", whatever the kill switches say.
+  Alternative: apply it to live calls only.
+- **P4. The department cap counts every reserved call**, model calls and paid tools alike, even though
+  the spec field is `daily_model_gbp`. That's stricter. Alternative: count model calls only.
+- **P5. The ladder ceiling is the lowest department's.** Opportunities don't say which department runs
+  them yet; with one department, that's outbound's. Alternative: add a `department` field to opportunity
+  configs.
+- **P6. Where the check sits.** The policy runs after the static refusals (deny-list, step listing, role,
+  lane, allocation gate) and before anything is reserved, recorded or attempted (rate window, keys,
+  effects, budget). The plan said "before the existing checks"; those earlier refusals are stricter, so
+  running them first only refuses sooner. `in_approved_campaign` is true only for a tool that needs an
+  allocation, after the allocation gate has cleared it.

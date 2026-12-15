@@ -27,6 +27,7 @@ export function registerProductTools(
   registry.register(
     {
       name: "company_check",
+      action: "read_internal",
       description: "Open-lane company check (human_check caller).",
       allowed_lanes: ["open"],
       external: false,
@@ -47,6 +48,7 @@ export function registerProductTools(
   registry.register(
     {
       name: "send_report",
+      action: "publish_external",
       description: "Email a paid report to the customer who bought it (transactional).",
       allowed_lanes: ["open"],
       external: true,
@@ -89,6 +91,7 @@ export function registerProductTools(
   registry.register(
     {
       name: "send_alert",
+      action: "publish_external",
       description: "Deliver a watch-list change to the customer's webhook or email.",
       allowed_lanes: ["open"],
       external: true,

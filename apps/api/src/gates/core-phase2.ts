@@ -227,6 +227,7 @@ export async function runCorePhase2Gate(storage: Storage, root: string) {
       rate_limit_per_min: 1000,
       cost_gbp_per_call: 0.1,
       spends: true,
+      action: "spend",
       provider: "acme",
     },
     async () => {

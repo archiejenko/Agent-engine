@@ -24,7 +24,15 @@ export const BROWSER_TESTS = [
  */
 export const BROWSER_MAX_WORKERS = 1;
 
-const shared = { environment: "node" as const, testTimeout: 30_000 };
+/**
+ * Departments step 2: tests written before the action policy see the departments raised (level 3); the
+ * step 2 tests pass the real spec explicitly. See tests/setup/departments.ts.
+ */
+const shared = {
+  environment: "node" as const,
+  testTimeout: 30_000,
+  setupFiles: ["tests/setup/departments.ts"],
+};
 
 export default defineConfig({
   test: {

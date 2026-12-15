@@ -61,6 +61,7 @@ function registry(budget: boolean) {
       rate_limit_per_min: 1000,
       cost_gbp_per_call: 0.1,
       spends: true,
+      action: "spend",
     },
     async () => {
       calls++;

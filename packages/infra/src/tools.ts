@@ -1,16 +1,20 @@
 import type { AgentsConfig, InfraConfig } from "@ae/config";
 import { agentForPlaybook, loadAgentsConfig, loadModelsConfig, tagCost } from "@ae/config";
+import type { Department } from "@ae/config/departments";
 import { type Role, ToolRegistration } from "@ae/contracts";
 import {
+  actionPolicy,
   canonicalBusinessId,
   checkAllocation,
   deniedToolAction,
   isLimitedPlaybook,
+  type PolicyResult,
 } from "@ae/guardrails";
 import type { CostMeter } from "@ae/ports";
 import type { Storage, StoredTask } from "@ae/storage";
 import type { BudgetPort } from "./budget.ts";
 import { externalActionsAllowed } from "./controls.ts";
+import { bundledDepartments, departmentOfPlaybook } from "./departments/registry.ts";
 import { KeyError, KeyFailedError, type KeyRing, scrub } from "./keys.ts";
 import { taskMeter } from "./metered-model.ts";
 import { type Hold, SpendGateway } from "./spend-gateway.ts";
@@ -84,6 +88,29 @@ export class ToolBlockedError extends Error {
   }
 }
 
+/**
+ * Departments step 2: the action policy said `defer`. The call needs Archie: nothing was recorded or
+ * attempted. A ToolBlockedError, so every caller that already stops safely on a refusal does the same here;
+ * a department run turns `decision_request` into a decision and ends `deferred`.
+ */
+export class ToolDeferredError extends ToolBlockedError {
+  constructor(
+    tool: string,
+    readonly decision_request: {
+      tool: string;
+      action: PolicyResult["action"];
+      rule: string;
+      department: string | null;
+      department_level: number;
+      task_id: string;
+      amount_gbp: number;
+    },
+  ) {
+    super(tool, `deferred to Archie: ${decision_request.rule}`);
+    this.name = "ToolDeferredError";
+  }
+}
+
 export interface ToolCallRecord {
   tool: string;
   args: unknown;
@@ -115,6 +142,12 @@ export class ToolRegistry {
    * event is stamped with it so Archie sees cost per agent. Tool permissions stay per playbook step.
    */
   agents: AgentsConfig = loadAgentsConfig();
+  /**
+   * Departments step 2: the department specs the action policy reads (a task's playbook → agent →
+   * department → autonomy_level and approval_threshold_gbp). A task in no department is judged at level 0
+   * with a £0 threshold, the most restrictive.
+   */
+  departments: () => Promise<Map<string, Department>> = bundledDepartments;
 
   constructor(
     private readonly storage: Storage,
@@ -196,6 +229,33 @@ export class ToolRegistry {
           `allocation gate: ${reg.requires_allocation} ${business}: ${gate.reason}`,
           true,
         );
+    }
+    // Departments step 2: proceed / block / defer, before anything is recorded, reserved or attempted
+    // (rate window, effects, keys, budget). Applies in dry run too: a defer means "ask Archie", whatever the
+    // kill switches say. The checks below still apply after a proceed.
+    const dept = departmentOfPlaybook(await this.departments(), ctx.task.playbook);
+    const amount = reg.max_cost_gbp ?? reg.cost_gbp_per_call;
+    const verdict = actionPolicy({
+      department_level: dept?.spec.autonomy_level ?? 0,
+      action: reg.action,
+      amount_gbp: amount,
+      approval_threshold_gbp: dept?.spec.spend.approval_threshold_gbp ?? 0,
+      // Only reached after the allocation gate above has cleared this business.
+      in_approved_campaign: reg.requires_allocation !== undefined,
+    });
+    if (verdict.verdict === "block") await refuse(`action policy: ${verdict.rule}`, true);
+    if (verdict.verdict === "defer") {
+      const e = new ToolDeferredError(name, {
+        tool: name,
+        action: verdict.action,
+        rule: verdict.rule,
+        department: dept?.spec.department ?? null,
+        department_level: dept?.spec.autonomy_level ?? 0,
+        task_id: ctx.task.task_id,
+        amount_gbp: amount,
+      });
+      this.calls.push({ tool: name, args, result: null, blocked: true, error: e.message });
+      throw e;
     }
     const window = (this.recent.get(name) ?? []).filter((x) => this.now() - x < 60_000);
     if (window.length >= reg.rate_limit_per_min) await refuse("rate limit", false);

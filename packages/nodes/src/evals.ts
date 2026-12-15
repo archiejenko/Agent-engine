@@ -1420,6 +1420,8 @@ function phase5Tools(
           spends: t.spends,
           ...(t.max_cost_gbp !== undefined ? { max_cost_gbp: t.max_cost_gbp } : {}),
           ...(t.requires_allocation ? { requires_allocation: t.requires_allocation } : {}),
+          // Departments step 2: a paid call is a spend; a free keyed call stays untyped (publish_external).
+          ...(t.spends ? { action: "spend" as const } : {}),
         },
         async () => {
           n++;

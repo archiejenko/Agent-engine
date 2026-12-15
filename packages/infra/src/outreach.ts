@@ -230,6 +230,7 @@ export function registerOutreachTools(
   registry.register(
     {
       name: "send_email",
+      action: "send_campaign_email",
       description: "Send an approved outreach email (operator only). Guardrails enforced in code.",
       // Our own outreach, never a customer deliverable: data bought for our own use (paid_own_use, e.g.
       // research found with Exa) may feed it (v4 decision 1, integrations I2 fix). Licensed data never
