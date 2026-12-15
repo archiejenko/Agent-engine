@@ -1,7 +1,7 @@
 ---
 type: build-report
 date: 2026-12-14
-status: plan approved; decisions A-J taken (docs/decisions.md); Step 1 in progress
+status: plan approved; decisions A-J taken; step 1 built, gate 97/97, waiting for Archie
 branch: claude/gifted-gauss-hakgez
 ---
 

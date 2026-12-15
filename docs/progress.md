@@ -134,3 +134,11 @@ phase; commit + push per phase with CI green. Branch: `claude/nifty-curie-91l1nq
   About 60% already exists (tickets, Telegram, spend gateway, keys, reply agent, model port). Gaps: department
   spec, per-department inbox DO, timers, memory + lessons, proceed/block/defer policy, provider stats.
   No code yet: **waiting for Archie's decisions A–J** (plan §4).
+- 2026-12-15: **Departments step 1 built (inbox + timers); gate 97/97 (`docs/gates/dept-step1.md`). STOPPED for
+  Archie.**
+  - PR 1: `departments/outbound/spec.md` (front matter + nine section headings) and its Zod loader, bundled
+    for the Worker.
+  - PR 2: core 0054 (`events`, `dept_runs`, `dept_run_steps`) and the `DepartmentInbox` Durable Object, one
+    per department. Smartlead replies now also record an inbox event.
+  - PR 3: core 0055 (`timers`), schedules from the spec, and `set_followup` in the tool registry.
+  - Nothing changes in how replies are handled yet; that's step 4. Fakes only, no spend.
