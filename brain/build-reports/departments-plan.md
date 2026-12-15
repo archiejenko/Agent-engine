@@ -115,6 +115,13 @@ All dry-run, on branch `claude/gifted-gauss-hakgez`. Each step's gate runs `pnpm
 `docs/gates/dept-stepN.md`. `pnpm check` is green before every commit. Migrations continue from core
 `0054`.
 
+**Step 1 follow-ups (Archie, 2026-12-15):**
+- Before step 4 the inbox only records. The real handlers can touch nothing but `events` and `dept_runs`
+  (tested).
+- Set-aside events (failed on every attempt) send no message of their own. They don't create a dead
+  letter, which would page, open a card and raise an incident. The 08:00 Telegram digest lists them: count,
+  event ids and the last error.
+
 ### Step 1: inbox and timers (3 PRs)
 
 **PR 1: department spec loader (front matter only; the prose comes in step 3)**
@@ -311,6 +318,33 @@ CREATE INDEX timers_due ON timers (status, due_at);
 - `telegram.json` policy: `reject_reason: "no"` (it spends and sends nothing).
 - Lessons shape **reply copy only**. A test proves targeting nodes never load lessons (rule 12).
 
+**PR 7 also: the department outbox, so one logical send goes out once (Archie, 2026-12-15).**
+Until step 6, a run that dies is picked up again after 15 minutes and starts over. It may redraft, so
+the message text and its task can differ. Today's effect key (`effectKeyFor` = task + tool + a hash of
+the arguments, `packages/infra/src/tools.ts`) would then differ too. So the outbox keys on the
+**logical** send instead:
+```sql
+-- core 0056_dept_outbox.sql
+CREATE TABLE dept_outbox (
+  outbox_key TEXT PRIMARY KEY,     -- <department>:<origin source>:<origin source_id>:<action>
+                                   -- e.g. outbound:smartlead:msg_123:send_reply
+  department TEXT NOT NULL,
+  origin_event_id TEXT NOT NULL,   -- the event the send answers (the reply), NOT the approval callback
+  action TEXT NOT NULL CHECK (action IN ('send_reply')),   -- grows by migration, one action at a time
+  run_id TEXT NOT NULL, decision_id TEXT,
+  status TEXT NOT NULL CHECK (status IN ('queued','sending','sent','dry_run','failed','unknown')),
+  created_at TEXT NOT NULL, updated_at TEXT NOT NULL, sent_at TEXT);
+```
+- A send first does INSERT OR IGNORE of its row. If the row already existed, nothing goes out, whatever its
+  status: `sent`/`dry_run` (done before), `sending`/`unknown` (a crash mid-send: held for Archie and listed
+  in the digest, rule 17), `failed` (a new attempt needs Archie's retry).
+- The registry call uses `outbox_key` as its effect key: `ToolContext.effect_key` overrides the hash. That's
+  a small change to `tools.ts` (CODEOWNERS), so rule 17's record-before-call still holds.
+- Tests:
+  - running the same reply event twice gives exactly one `dept_outbox` row and one provider call;
+  - a re-run after a crash between "sending" and "sent", with a different draft text, also gives exactly one;
+  - a replayed approval callback gives exactly one.
+
 **PR 8: the gate harness**
 - A fake Smartlead reply goes all the way to a lesson file, a second reply on the same topic loads that
   lesson, and an approve leads to a dry-run send, a log entry and a timer that fires as an event.
@@ -360,10 +394,10 @@ CREATE INDEX timers_due ON timers (status, due_at);
 | 1 | 1 | Spec loader, agent → department | — |
 | 2 | 1 | `events`, `dept_runs`, inbox DO | core 0054 |
 | 3 | 1 | `timers`, `set_followup` | core 0055 |
-| 4 | 2 | `actionPolicy`, department cap | 0056 (tool action type if stored) |
+| 4 | 2 | `actionPolicy`, department cap | none (action type lives in the tool registration) |
 | 5 | 3 | Memory store | — (reuses `note_versions`) |
 | 6 | 3 | Outbound spec prose (Archie signs) | — |
-| 7–8 | 4 | Reply loop, reject-with-reason → lesson, e2e gate | — |
+| 7–8 | 4 | Reply loop, reject-with-reason → lesson, department outbox, e2e gate | core 0056 (`dept_outbox`) |
 | 9–10 | 5 | Exa via the inbox, judge checklist, variant lessons | — |
 | 11–12 | 6 | Full log, provider stats, routing | telemetry/core cost columns |
 

@@ -619,6 +619,40 @@ describe("the sender: cards, alerts, digest, quiet hours, rate limits", () => {
     ]);
     expect(zonedDate(new Date("2026-03-30T23:30:00.000Z"), "Europe/London")).toBe("2026-03-31");
   });
+  it("inbox events set aside yesterday appear in the digest only: count, event ids, last error", async () => {
+    setClock(new Date("2026-12-15T08:00:00.000Z"));
+    const at = "2026-12-14T12:00:00.000Z";
+    for (const id of ["ev_a", "ev_b"]) {
+      await storage.deptEvents.record({
+        event_id: id,
+        department: "outbound",
+        source: "smartlead",
+        source_id: id,
+        kind: "reply_received",
+        untrusted: true,
+        at,
+      });
+      await storage.deptEvents.claim("outbound", `dr_${id}`, 1, at, at);
+      await storage.deptRuns.start({
+        run_id: `dr_${id}`,
+        department: "outbound",
+        event_ids: [id],
+        spec_hash: "x",
+        at,
+      });
+      await storage.deptRuns.finish(`dr_${id}`, "failed", at, "Error: provider timed out");
+      await storage.deptEvents.release(`dr_${id}`, at);
+      await storage.deptEvents.failExhausted("outbound", 1, at, at);
+    }
+    await telegramTick({ ...deps(), infra, now: () => clock, sleep: async () => {} });
+    // One message (the digest), nothing per failure.
+    expect(api.sent).toHaveLength(1);
+    const digest = api.sent[0]?.text ?? "";
+    expect(digest).toContain("Set aside in department inboxes: <b>2</b>");
+    expect(digest).toContain("ev_a");
+    expect(digest).toContain("ev_b");
+    expect(digest).toContain("provider timed out");
+  });
   it("at most one message a second and 20 a tick", async () => {
     for (let i = 0; i < 25; i++) await storage.alerts.raise("drift", `Alert ${i}`, {});
     const waits: number[] = [];

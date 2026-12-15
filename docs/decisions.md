@@ -2827,3 +2827,16 @@ Plan: `brain/build-reports/departments-plan.md`.
   - `approval_threshold_gbp` £0 while at level 0;
   - follow-up 4 days after an unanswered reply;
   - `memory.max_context_tokens` 6,000.
+
+## 2026-12-15: Departments step 1 follow-ups (Archie)
+
+- **Before step 4 the inbox only records.** The outbound `reply_received` handler logs a step and ends
+  `nothing_sent`. There's no handler for `timer_due` yet. A run's context carries no model and no tool
+  registry. A test fences storage to `events` and `dept_runs`. The `replies` job stays the only path that
+  acts on replies.
+- **Set-aside inbox events are quiet.** An event that fails every attempt is marked `failed` and listed in
+  the 08:00 Telegram digest (count, event ids, last run error), with no message of its own. It doesn't
+  create a `dead_letters` row: that would send an urgent alert, open a `dead_letter` card and raise a
+  watcher incident.
+- **One logical send goes out once.** Step 4 adds `dept_outbox` (core 0056) keyed on department + origin
+  event + action, and that key becomes the registry's effect key (plan, step 4).

@@ -492,14 +492,6 @@ async function runJob(rt: JobRuntime, job: Job): Promise<unknown> {
               handlers: departmentHandlers(),
               now: () => rt.now?.() ?? new Date(),
               synthetic: rt.service.synthetic,
-              onDeadLetter: async (e) => {
-                await recordDeadLetter(storage, {
-                  queue: `inbox:${name}`,
-                  body: { kind: e.kind, event_id: e.event_id },
-                  attempts: e.attempts,
-                  error: "the department run failed on every attempt",
-                });
-              },
             },
             name,
           );

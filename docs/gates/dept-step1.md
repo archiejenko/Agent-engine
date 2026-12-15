@@ -1,6 +1,6 @@
 # Phase dept-step1 gate report
 
-Generated 2026-12-15T13:09:56.938Z on SYNTHETIC data with fake external systems.
+Generated 2026-12-15T15:31:24.518Z on SYNTHETIC data with fake external systems.
 
 | Criterion | Status | Evidence |
 |---|---|---|
@@ -19,7 +19,7 @@ Generated 2026-12-15T13:09:56.938Z on SYNTHETIC data with fake external systems.
 | inbox: events (departments PR 2) five quick events become one run, oldest first | passed (synthetic) | packages/infra/src/__tests__/dept-inbox.test.ts passed |
 | inbox: events (departments PR 2) a batch takes at most max_batch events; the rest wait for the next run | passed (synthetic) | packages/infra/src/__tests__/dept-inbox.test.ts passed |
 | inbox: events (departments PR 2) while a run is going, a second call doesn't start another (mid-run policy: queue) | passed (synthetic) | packages/infra/src/__tests__/dept-inbox.test.ts passed |
-| inbox: events (departments PR 2) a run that throws ends failed; its events are retried, then set aside after max_attempts | passed (synthetic) | packages/infra/src/__tests__/dept-inbox.test.ts passed |
+| inbox: events (departments PR 2) a run that throws ends failed; its events are retried, then set aside quietly for the digest | passed (synthetic) | packages/infra/src/__tests__/dept-inbox.test.ts passed |
 | inbox: events (departments PR 2) a run whose worker died is noticed by its lease, and its events are retried | passed (synthetic) | packages/infra/src/__tests__/dept-inbox.test.ts passed |
 | inbox: events (departments PR 2) an event kind with no handler ends nothing_sent and isn't retried forever | passed (synthetic) | packages/infra/src/__tests__/dept-inbox.test.ts passed |
 | inbox: events (departments PR 2) every run is logged with its spec hash and steps; untrusted events mark the run untrusted | passed (synthetic) | packages/infra/src/__tests__/dept-inbox.test.ts passed |
@@ -27,6 +27,8 @@ Generated 2026-12-15T13:09:56.938Z on SYNTHETIC data with fake external systems.
 | inbox: pure helpers deferred beats sent beats nothing_sent | passed (synthetic) | packages/infra/src/__tests__/dept-inbox.test.ts passed |
 | inbox: pure helpers an alarm already set stays, so quick events share one run | passed (synthetic) | packages/infra/src/__tests__/dept-inbox.test.ts passed |
 | inbox: pure helpers run errors carry no addresses and stay short | passed (synthetic) | packages/infra/src/__tests__/dept-inbox.test.ts passed |
+| inbox: before step 4 the outbound inbox only records (Archie, 2026-12-15) the real handlers touch only the inbox's own tables: no classify, draft, decision or send | passed (synthetic) | packages/infra/src/__tests__/dept-inbox.test.ts passed |
+| inbox: before step 4 the outbound inbox only records (Archie, 2026-12-15) the outbound handlers are exactly the inert reply recorder (no timer handler yet) | passed (synthetic) | packages/infra/src/__tests__/dept-inbox.test.ts passed |
 | Smartlead → inbox: Smartlead reply → outbound inbox event records one event per delivery id and wakes the outbound inbox | passed (synthetic) | apps/api/src/dept-inbox-webhook.test.ts passed |
 | timers: follow-ups a due follow-up writes exactly one event across two ticks, then is done | passed (synthetic) | packages/infra/src/__tests__/dept-timers.test.ts passed |
 | timers: follow-ups a tick that died after writing the event is finished by the next tick, without a second event | passed (synthetic) | packages/infra/src/__tests__/dept-timers.test.ts passed |

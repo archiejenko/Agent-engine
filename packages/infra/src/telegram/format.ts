@@ -122,10 +122,16 @@ export function digestText(
   o: {
     agents: { agent: string; spent_gbp: number }[];
     blockedTickets: number;
+    /**
+     * Departments plan (Archie, 2026-12-15): inbox events set aside after every attempt failed, in the
+     * digest's day. They send no message of their own. Event ids and run errors only: no names or emails.
+     */
+    setAside?: { event_id: string; department: string; error: string | null }[];
     dashboard: string | null;
     cfg: TelegramConfig;
   },
 ): string {
+  const aside = o.setAside ?? [];
   const happened = Object.entries(d.happened)
     .sort((a, b) => b[1] - a[1])
     .slice(0, 8)
@@ -144,6 +150,16 @@ export function digestText(
       ? `Defaulted yesterday: ${d.defaulted.length} (safe defaults; never counted as your approval)`
       : "",
     `Decided yesterday: ${d.decided}`,
+    aside.length > 0
+      ? `Set aside in department inboxes: <b>${aside.length}</b> (failed every attempt)`
+      : "",
+    ...aside
+      .slice(0, 5)
+      .map(
+        (a) =>
+          `• ${safe(a.department)} ${esc(a.event_id)}: ${safe((a.error ?? "no error recorded").slice(0, 120))}`,
+      ),
+    aside.length > 5 ? `• and ${aside.length - 5} more on the dashboard` : "",
   ].filter((l) => l !== "");
   return cut(lines.join("\n"), o.cfg.send.max_chars, o.dashboard);
 }

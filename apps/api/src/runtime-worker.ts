@@ -553,14 +553,6 @@ export class DepartmentInbox extends DurableObject<Env> {
           departments: await bundledDepartments(),
           handlers: departmentHandlers(),
           now: () => new Date(),
-          onDeadLetter: async (e) => {
-            await recordDeadLetter(storage, {
-              queue: `inbox:${department}`,
-              body: { kind: e.kind, event_id: e.event_id },
-              attempts: e.attempts,
-              error: "the department run failed on every attempt",
-            });
-          },
         },
         department,
       );

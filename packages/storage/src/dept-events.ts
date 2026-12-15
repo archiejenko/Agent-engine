@@ -222,6 +222,27 @@ export function deptEventStorage(db: SqlDriver) {
           )
         ).map(toEvent);
       },
+      /**
+       * Events set aside (failed on every attempt) in [since, until), with the error of the last run that
+       * tried them. Read by the daily digest; set-asides send no message of their own (Archie, 2026-12-15).
+       */
+      setAside: async (since: string, until: string) =>
+        (
+          await db.all<{
+            event_id: string;
+            department: string;
+            kind: string;
+            attempts: number;
+            at: string;
+            error: string | null;
+          }>(
+            `SELECT e.event_id, e.department, e.kind, e.attempts, e.updated_at AS at, r.error
+             FROM events e LEFT JOIN dept_runs r ON r.run_id = e.run_id
+             WHERE e.status = 'failed' AND e.updated_at >= ? AND e.updated_at < ? AND e.synthetic = 0
+             ORDER BY e.updated_at, e.event_id`,
+            [since, until],
+          )
+        ).map((r) => ({ ...r, attempts: Number(r.attempts), error: r.error ?? null })),
       /** The run finished: its events are done (or deferred, waiting on Archie). */
       settle: async (run_id: string, status: "done" | "deferred", now: string) =>
         void (await db.run(

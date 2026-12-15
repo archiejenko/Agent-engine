@@ -2,6 +2,7 @@ import { loadDepartments } from "@ae/config/departments";
 import type { Storage } from "@ae/storage";
 import { openSqliteStorage } from "@ae/storage/sqlite";
 import { beforeEach, describe, expect, it } from "vitest";
+import { departmentHandlers } from "../departments/handlers.ts";
 import {
   combineOutcomes,
   type DeptHandler,
@@ -100,16 +101,12 @@ describe("events (departments PR 2)", () => {
     expect(seen).toEqual([["first"], ["arrived-mid-run"]]);
   });
 
-  it("a run that throws ends failed; its events are retried, then set aside after max_attempts", async () => {
+  it("a run that throws ends failed; its events are retried, then set aside quietly for the digest", async () => {
     await reply("bad");
     const boom: DeptHandler = async () => {
       throw new Error("provider said no to someone@example.com");
     };
-    const dead: string[] = [];
-    const d = deps({
-      handlers: { outbound: { reply_received: boom } },
-      onDeadLetter: async (e) => void dead.push(e.source_id),
-    });
+    const d = deps({ handlers: { outbound: { reply_received: boom } } });
     const max = departments.get("outbound")?.spec.inbox.max_attempts ?? 0;
     for (let i = 0; i < max; i++) {
       const r = await runInboxOnce(d, "outbound");
@@ -117,8 +114,22 @@ describe("events (departments PR 2)", () => {
       if (r.ran) expect((await storage.deptRuns.get(r.run_id))?.error).not.toContain("@");
     }
     expect(await runInboxOnce(d, "outbound")).toEqual({ ran: false, reason: "idle" });
-    expect(dead).toEqual(["bad"]);
-    expect((await storage.deptEvents.bySource("smartlead", "bad"))?.status).toBe("failed");
+    const ev = await storage.deptEvents.bySource("smartlead", "bad");
+    expect(ev?.status).toBe("failed");
+    // Quiet (Archie, 2026-12-15): no dead letter (which would page, open a card and an incident), no alert.
+    expect(await storage.deadLetters.list({ open: true })).toEqual([]);
+    expect(await storage.alerts.list({ limit: 10 })).toEqual([]);
+    // The digest's list: the event id and the last run's error, without the address.
+    const day = (at: Date) => at.toISOString().slice(0, 10);
+    const aside = await storage.deptEvents.setAside(
+      `${day(clock)}T00:00:00.000Z`,
+      `${day(new Date(clock.getTime() + 86_400_000))}T00:00:00.000Z`,
+    );
+    expect(aside).toEqual([
+      expect.objectContaining({ event_id: ev?.event_id, department: "outbound", attempts: max }),
+    ]);
+    expect(aside[0]?.error).toContain("provider said no");
+    expect(aside[0]?.error).not.toContain("@");
   });
 
   it("a run whose worker died is noticed by its lease, and its events are retried", async () => {
@@ -201,5 +212,40 @@ describe("pure helpers", () => {
     const t = runErrorText(new Error(`bad ${"x".repeat(500)} from a@b.co`));
     expect(t).not.toContain("a@b.co");
     expect(t.length).toBeLessThanOrEqual(300);
+  });
+});
+
+describe("before step 4 the outbound inbox only records (Archie, 2026-12-15)", () => {
+  it("the real handlers touch only the inbox's own tables: no classify, draft, decision or send", async () => {
+    await reply("r1");
+    await recordEvent(storage, {
+      department: "outbound",
+      source: "timer",
+      source_id: "fu_1:2026-12-15T10:00:00.000Z",
+      kind: "timer_due",
+      untrusted: false,
+      now: clock,
+    });
+    const touched = new Set<string>();
+    // Anything outside the inbox's own tables (decisions, replies, touches, outbox, effects…) throws.
+    const fenced = new Proxy(storage, {
+      get(target, prop, recv) {
+        if (typeof prop === "string") touched.add(prop);
+        if (prop !== "deptEvents" && prop !== "deptRuns")
+          throw new Error(`the inbox touched storage.${String(prop)}`);
+        return Reflect.get(target, prop, recv);
+      },
+    });
+    const r = await runInboxOnce(
+      { storage: fenced, departments, handlers: departmentHandlers(), now: () => clock },
+      "outbound",
+    );
+    expect(r).toMatchObject({ ran: true, status: "nothing_sent", events: 2 });
+    expect([...touched].sort()).toEqual(["deptEvents", "deptRuns"]);
+  });
+
+  it("the outbound handlers are exactly the inert reply recorder (no timer handler yet)", () => {
+    expect(Object.keys(departmentHandlers())).toEqual(["outbound"]);
+    expect(Object.keys(departmentHandlers().outbound ?? {})).toEqual(["reply_received"]);
   });
 });

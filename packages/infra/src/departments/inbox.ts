@@ -19,7 +19,7 @@ import type {
  *   events wait for the next run.
  * - Every run ends in exactly one of sent | nothing_sent | deferred. A run that throws ends `failed`; its
  *   events go back to pending and are retried by the next run, up to `inbox.max_attempts`, then they are
- *   set aside as dead letters. A run whose worker died is noticed by its lease and treated the same way.
+ *   set aside (status failed) and listed in the next daily digest. A run whose worker died is noticed by its lease and treated the same way.
  * - A retried run may run a handler twice. External actions are safe from that through the recorded
  *   effects (rule 17); handlers must be idempotent for everything else.
  */
@@ -55,8 +55,6 @@ export interface InboxDeps {
   synthetic?: boolean;
   /** A claimed event or a running run older than this is treated as abandoned. Default 15 minutes. */
   leaseMinutes?: number;
-  /** Called for each event that used every attempt (the caller records a dead letter and alerts). */
-  onDeadLetter?: (e: DeptEventRow) => Promise<void>;
 }
 
 export type InboxResult =
@@ -131,13 +129,9 @@ export async function runInboxOnce(d: InboxDeps, department: string): Promise<In
   if ((await storage.deptRuns.running(department)).length > 0)
     return { ran: false, reason: "busy" };
 
-  for (const e of await storage.deptEvents.failExhausted(
-    department,
-    dept.spec.inbox.max_attempts,
-    cutoff,
-    nowIso,
-  ))
-    await d.onDeadLetter?.(e);
+  // Events that used every attempt are set aside (status failed). No message of its own: the daily
+  // digest lists them (Archie, 2026-12-15: start quiet).
+  await storage.deptEvents.failExhausted(department, dept.spec.inbox.max_attempts, cutoff, nowIso);
 
   const run_id = `dr_${crypto.randomUUID()}`;
   const events = await storage.deptEvents.claim(
