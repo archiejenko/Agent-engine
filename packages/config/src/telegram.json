@@ -72,6 +72,8 @@
     "v4_backfill": { "run": "dashboard", "dont_run": "no" },
     "opportunity_contract": { "sign": "dashboard", "not_now": "no" },
     "opportunity_draft": { "approve": "send", "edit": "dashboard", "reject": "no" },
+    "tool_send": { "approve": "send", "reject": "no" },
+    "tool_call": { "approve": "spend", "reject": "no" },
     "budget_split": { "apply": "dashboard", "keep_last_week": "no" },
     "autonomy_promotion": { "approve": "dashboard", "stay": "no" },
     "sample_review": { "looks_right": "dashboard", "problem": "no", "skip": "no" },

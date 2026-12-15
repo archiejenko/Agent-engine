@@ -6,8 +6,10 @@ import { vitestGate } from "./vitest-gate.ts";
  * - dept-policy.test.ts: the policy table for every action at every level; an untyped tool defers; a
  *   deferred call runs nothing, records no effect and reserves nothing; wallet_spend is always blocked; a
  *   task in no department is judged at level 0; the department cap is a scope on every reservation and
- *   refuses before the call; the level caps the node ladder (0→R0 … 3→V3); nothing can write a spec or
- *   the levels file; CODEOWNERS covers them.
+ *   refuses before the call; the level caps the node ladder (0→D1 … 3→V3); at level 0 an approved send
+ *   goes out exactly once; £0 spends proceed at a £0 threshold; a dry run records the verdict and
+ *   continues, still under the spend caps; nothing can write a spec or the levels file; CODEOWNERS
+ *   covers them.
  * - architecture.test.ts: only keys.ts reads keys; CODEOWNERS covers the safety layer (rule 14).
  * - spend-gateway.test.ts and global-cap.test.ts: the existing caps still hold with the new scope.
  * Everything runs on fakes and scratch SQLite; nothing external happens.

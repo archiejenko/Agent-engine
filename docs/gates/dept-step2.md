@@ -1,6 +1,6 @@
 # Phase dept-step2 gate report
 
-Generated 2026-12-15T16:06:01.085Z on SYNTHETIC data with fake external systems.
+Generated 2026-12-15T22:53:28.886Z on SYNTHETIC data with fake external systems.
 
 | Criterion | Status | Evidence |
 |---|---|---|
@@ -44,7 +44,7 @@ Generated 2026-12-15T16:06:01.085Z on SYNTHETIC data with fake external systems.
 | action policy + department cap: tool registrations declare an honest action refuses an internal action on a tool that acts externally, serves a customer or has keys | passed (synthetic) | packages/infra/src/__tests__/dept-policy.test.ts passed |
 | action policy + department cap: tool registrations declare an honest action refuses a spending, non-external tool typed as anything but a spend | passed (synthetic) | packages/infra/src/__tests__/dept-policy.test.ts passed |
 | action policy + department cap: the registry asks the policy on every call an untyped tool defers: the handler never runs and nothing is recorded or reserved | passed (synthetic) | packages/infra/src/__tests__/dept-policy.test.ts passed |
-| action policy + department cap: the registry asks the policy on every call a deferred call stays deferred in dry run and at the top level | passed (synthetic) | packages/infra/src/__tests__/dept-policy.test.ts passed |
+| action policy + department cap: the registry asks the policy on every call a live publish defers at level 0 and at the top level | passed (synthetic) | packages/infra/src/__tests__/dept-policy.test.ts passed |
 | action policy + department cap: the registry asks the policy on every call wallet_spend is blocked as a breach, not deferred | passed (synthetic) | packages/infra/src/__tests__/dept-policy.test.ts passed |
 | action policy + department cap: the registry asks the policy on every call an internal draft proceeds at level 0 | passed (synthetic) | packages/infra/src/__tests__/dept-policy.test.ts passed |
 | action policy + department cap: the registry asks the policy on every call a paid call over the £0 threshold defers before any reservation | passed (synthetic) | packages/infra/src/__tests__/dept-policy.test.ts passed |
@@ -52,10 +52,19 @@ Generated 2026-12-15T16:06:01.085Z on SYNTHETIC data with fake external systems.
 | action policy + department cap: the registry asks the policy on every call the bundled outbound spec starts at level 0 with a £0 threshold (decisions E and J) | passed (synthetic) | packages/infra/src/__tests__/dept-policy.test.ts passed |
 | action policy + department cap: the department's daily spend cap is one of the scopes every reservation for the department's tasks counts against | passed (synthetic) | packages/infra/src/__tests__/dept-policy.test.ts passed |
 | action policy + department cap: the department's daily spend cap refuses before the call once the department's day is used | passed (synthetic) | packages/infra/src/__tests__/dept-policy.test.ts passed |
-| action policy + department cap: the department level is a ceiling over the node ladder maps 0→R0, 1→D1, 2→S2, 3→V3 and takes the lower of the two ceilings | passed (synthetic) | packages/infra/src/__tests__/dept-policy.test.ts passed |
+| action policy + department cap: the department level is a ceiling over the node ladder maps 0→D1, 1→D1, 2→S2, 3→V3 and takes the lower of the two ceilings | passed (synthetic) | packages/infra/src/__tests__/dept-policy.test.ts passed |
 | action policy + department cap: the department level is a ceiling over the node ladder V3 can't be approved while the department's ceiling is below it | passed (synthetic) | packages/infra/src/__tests__/dept-policy.test.ts passed |
 | action policy + department cap: no code path can write a department spec or the levels nothing outside scripts reads or writes departments/ or autonomy-levels.json by file path | passed (synthetic) | packages/infra/src/__tests__/dept-policy.test.ts passed |
 | action policy + department cap: no code path can write a department spec or the levels CODEOWNERS covers the specs, the levels and the policy | passed (synthetic) | packages/infra/src/__tests__/dept-policy.test.ts passed |
+| action policy + department cap: level 0 defers a send for Archie's approval; an approved send goes out once level 0 → send defers → Telegram approval → exactly one send, recorded once | passed (synthetic) | packages/infra/src/__tests__/dept-policy.test.ts passed |
+| action policy + department cap: level 0 defers a send for Archie's approval; an approved send goes out once the approval covers exactly that call: other arguments still defer | passed (synthetic) | packages/infra/src/__tests__/dept-policy.test.ts passed |
+| action policy + department cap: level 0 defers a send for Archie's approval; an approved send goes out once saying no, or no answer, sends nothing | passed (synthetic) | packages/infra/src/__tests__/dept-policy.test.ts passed |
+| action policy + department cap: level 0 defers a send for Archie's approval; an approved send goes out once Archie's approval of the task's draft card lets its send go out (the D1 path) | passed (synthetic) | packages/infra/src/__tests__/dept-policy.test.ts passed |
+| action policy + department cap: P1: a free provider call is a £0 spend treg's free calls are typed spend at £0; paid ones are spends at their price | passed (synthetic) | packages/infra/src/__tests__/dept-policy.test.ts passed |
+| action policy + department cap: P1: a free provider call is a £0 spend at a £0 threshold, a £0 spend proceeds and anything above £0 defers | passed (synthetic) | packages/infra/src/__tests__/dept-policy.test.ts passed |
+| action policy + department cap: P3: in dry run a defer is recorded and the dry run carries on a send that would wait for Archie runs dry, with the verdict in the run log | passed (synthetic) | packages/infra/src/__tests__/dept-policy.test.ts passed |
+| action policy + department cap: P3: in dry run a defer is recorded and the dry run carries on wallet_spend is still blocked in dry run | passed (synthetic) | packages/infra/src/__tests__/dept-policy.test.ts passed |
+| action policy + department cap: P3: in dry run a defer is recorded and the dry run carries on a paid call in dry run still meets the spend caps, and spends nothing | passed (synthetic) | packages/infra/src/__tests__/dept-policy.test.ts passed |
 | architecture (keys.ts only; rule 14 CODEOWNERS): architecture: database access only through the Storage interface finds source files to check | passed (synthetic) | tests/architecture.test.ts passed |
 | architecture (keys.ts only; rule 14 CODEOWNERS): architecture: database access only through the Storage interface no better-sqlite3 outside storage and composition roots | passed (synthetic) | tests/architecture.test.ts passed |
 | architecture (keys.ts only; rule 14 CODEOWNERS): architecture: database access only through the Storage interface no D1Database outside storage and composition roots | passed (synthetic) | tests/architecture.test.ts passed |

@@ -13,10 +13,12 @@ handles: [reply_received, timer_due]
 # icp_research and list_build, set on those nodes).
 model: { provider: anthropic, model: claude-opus-5-5 }
 role_models: {}
-# 0 = every external action waits for Archie (decision E). A ceiling over the per-node rungs (0→R0 … 3→V3).
+# 0 = every external action waits for Archie's approval, then goes out once (decision E). A ceiling over the
+# per-node rungs (0→D1, 1→D1, 2→S2, 3→V3).
 autonomy_level: 0
-# ASSUMED (decision J, rule 23): Archie retunes after live data.
-spend: { daily_model_gbp: 5, approval_threshold_gbp: 0, assumed: true }
+# ASSUMED (decision J, rule 23): Archie retunes after live data. daily_spend_gbp covers ALL spend (model calls
+# and paid tools, P4); it will be raised here at go-live.
+spend: { daily_spend_gbp: 5, approval_threshold_gbp: 0, assumed: true }
 # Only `queue` is built (decision I): events that arrive mid-run wait for the next run.
 inbox: { batch_window_s: 30, max_batch: 10, mid_run: queue, max_attempts: 3 }
 followup: { after_unanswered_reply_days: 4, max_open_per_task: 3, max_days_ahead: 90 }

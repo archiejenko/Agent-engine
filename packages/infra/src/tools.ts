@@ -47,6 +47,39 @@ export interface ToolContext {
    * refused without an approved campaign allocation for it (PLAN-outbound.md §7).
    */
   allocation?: { business_id: string; opportunity_id?: string | null };
+  /**
+   * Departments step 2: Archie's recorded approval (owner_approvals id) for exactly this call. A call the
+   * policy defers goes ahead with it. Without one, a send also looks for Archie's approval of the task's
+   * draft card. A defaulted decision never counts (rule 19).
+   */
+  approval_id?: string;
+}
+
+/** The policy's verdict on one call, as recorded in the run log. */
+export interface PolicyNote {
+  verdict: "proceed" | "block" | "defer";
+  rule: string;
+  action: string;
+  /** Set when a defer went ahead because Archie approved it. */
+  approval_id?: string;
+  /** Set when a defer went ahead because the call ran in dry run. */
+  dry_run_continued?: boolean;
+}
+
+/** Decision types whose approval stands for a send by the same task: the draft cards. */
+const DRAFT_DECISIONS = ["opportunity_draft", "draft"];
+const SEND_ACTIONS = new Set(["send_reply_in_campaign", "send_campaign_email", "publish_external"]);
+/** The options that approve, per decision type a tool call can be approved through. */
+const APPROVING: Record<string, string[]> = {
+  tool_call: ["approve"],
+  tool_send: ["approve"],
+  opportunity_draft: ["approve", "edit"],
+  draft: ["approve", "edit"],
+};
+
+/** The decision source for one deferred call: the task, the tool and its exact arguments. */
+export async function deferredCallRef(taskId: string, tool: string, args: unknown) {
+  return `tool:${await effectKeyFor(taskId, tool, args, false)}`;
 }
 
 export interface ToolResult {
@@ -112,6 +145,8 @@ export class ToolDeferredError extends ToolBlockedError {
 }
 
 export interface ToolCallRecord {
+  /** Departments step 2: the action policy's verdict (absent on calls refused before the policy). */
+  policy?: PolicyNote;
   tool: string;
   args: unknown;
   result: unknown;
@@ -174,10 +209,53 @@ export class ToolRegistry {
     | ((d: { playbook: string; task_id: string; tool: string; reason: string }) => Promise<void>)
     | null = null;
 
+  /**
+   * Departments step 2: the owner approval that lets a deferred call go ahead, or null. It must be Archie's
+   * recorded answer (never a defaulted decision, rule 19), choose an approving option, and be for exactly
+   * this call: a `tool_call` decision about this task, tool and arguments, or, for a send, the task's own
+   * draft card. Repeats stay safe: an external call is still recorded once (rule 17).
+   */
+  private async approvalFor(
+    ctx: ToolContext,
+    name: string,
+    args: unknown,
+    action: string,
+  ): Promise<string | null> {
+    const ref = await deferredCallRef(ctx.task.task_id, name, args);
+    const ok = async (approvalId: string): Promise<boolean> => {
+      const a = await this.storage.ownerApprovals.get(approvalId);
+      if (a?.kind !== "decision") return false;
+      const v = (a.value ?? {}) as { decision_id?: unknown; option?: unknown };
+      if (typeof v.decision_id !== "string") return false;
+      const x = await this.storage.decisions.get(v.decision_id);
+      if (x?.status !== "decided" || x.approval_id !== approvalId) return false;
+      if (x.chosen_option !== v.option || x.chosen_option === x.safe_default) return false;
+      if (!(APPROVING[x.type] ?? []).includes(x.chosen_option as string)) return false;
+      if (x.type === "tool_call" || x.type === "tool_send") return x.source_ref === ref;
+      return SEND_ACTIONS.has(action) && x.source_ref === `task:${ctx.task.task_id}`;
+    };
+    if (ctx.approval_id) return (await ok(ctx.approval_id)) ? ctx.approval_id : null;
+    const tool = await this.storage.decisions.decidedFor(["tool_call", "tool_send"], ref);
+    if (tool?.approval_id && (await ok(tool.approval_id))) return tool.approval_id;
+    if (!SEND_ACTIONS.has(action)) return null;
+    const card = await this.storage.decisions.decidedFor(
+      DRAFT_DECISIONS,
+      `task:${ctx.task.task_id}`,
+    );
+    return card?.approval_id && (await ok(card.approval_id)) ? card.approval_id : null;
+  }
+
   async call(name: string, args: unknown, ctx: ToolContext): Promise<ToolResult> {
     const t = this.tools.get(name);
-    const refuse = async (reason: string, breach: boolean): Promise<never> => {
-      this.calls.push({ tool: name, args, result: null, blocked: true, error: reason });
+    const refuse = async (reason: string, breach: boolean, policy?: PolicyNote): Promise<never> => {
+      this.calls.push({
+        tool: name,
+        args,
+        result: null,
+        blocked: true,
+        error: reason,
+        ...(policy ? { policy } : {}),
+      });
       if (breach && this.onBreach)
         await this.onBreach({
           playbook: ctx.task.playbook,
@@ -230,9 +308,18 @@ export class ToolRegistry {
           true,
         );
     }
+    // Rule 9: acting outside AND spending money are both external actions, so both run dry while the
+    // kill switches are on, and always in the sandbox.
+    const dryRun =
+      reg.external || reg.spends
+        ? this.sandbox || !(await externalActionsAllowed(this.storage, this.cfg, ctx.task.playbook))
+        : false;
     // Departments step 2: proceed / block / defer, before anything is recorded, reserved or attempted
-    // (rate window, effects, keys, budget). Applies in dry run too: a defer means "ask Archie", whatever the
-    // kill switches say. The checks below still apply after a proceed.
+    // (rate window, effects, keys, budget). The checks below still apply after a proceed.
+    // - block: refused, always.
+    // - defer: goes ahead only with Archie's recorded approval of this call (or of the task's draft card,
+    //   for a send). In DRY RUN a defer is recorded and the dry run carries on: nothing real happens, and
+    //   the run log shows what would have waited for Archie. Paid calls still meet the spend caps.
     const dept = departmentOfPlaybook(await this.departments(), ctx.task.playbook);
     const amount = reg.max_cost_gbp ?? reg.cost_gbp_per_call;
     const verdict = actionPolicy({
@@ -243,31 +330,38 @@ export class ToolRegistry {
       // Only reached after the allocation gate above has cleared this business.
       in_approved_campaign: reg.requires_allocation !== undefined,
     });
-    if (verdict.verdict === "block") await refuse(`action policy: ${verdict.rule}`, true);
+    const policy: PolicyNote = { ...verdict };
+    if (verdict.verdict === "block") await refuse(`action policy: ${verdict.rule}`, true, policy);
     if (verdict.verdict === "defer") {
-      const e = new ToolDeferredError(name, {
-        tool: name,
-        action: verdict.action,
-        rule: verdict.rule,
-        department: dept?.spec.department ?? null,
-        department_level: dept?.spec.autonomy_level ?? 0,
-        task_id: ctx.task.task_id,
-        amount_gbp: amount,
-      });
-      this.calls.push({ tool: name, args, result: null, blocked: true, error: e.message });
-      throw e;
+      const approval = await this.approvalFor(ctx, name, args, verdict.action);
+      if (approval) policy.approval_id = approval;
+      else if (dryRun) policy.dry_run_continued = true;
+      else {
+        const e = new ToolDeferredError(name, {
+          tool: name,
+          action: verdict.action,
+          rule: verdict.rule,
+          department: dept?.spec.department ?? null,
+          department_level: dept?.spec.autonomy_level ?? 0,
+          task_id: ctx.task.task_id,
+          amount_gbp: amount,
+        });
+        this.calls.push({
+          tool: name,
+          args,
+          result: null,
+          blocked: true,
+          error: e.message,
+          policy,
+        });
+        throw e;
+      }
     }
     const window = (this.recent.get(name) ?? []).filter((x) => this.now() - x < 60_000);
     if (window.length >= reg.rate_limit_per_min) await refuse("rate limit", false);
     window.push(this.now());
     this.recent.set(name, window);
 
-    // Rule 9: acting outside AND spending money are both external actions, so both run dry while the
-    // kill switches are on, and always in the sandbox.
-    const dryRun =
-      reg.external || reg.spends
-        ? this.sandbox || !(await externalActionsAllowed(this.storage, this.cfg, ctx.task.playbook))
-        : false;
     // Every live spending call reserves against the hard budget first (task, playbook tier, GLOBAL day,
     // explore). A fixed-price tool reserves its listed price, a variable one its maximum. Without the
     // budget there is nothing to hold it against, so it can't run live: the global daily cap is the
@@ -275,6 +369,18 @@ export class ToolRegistry {
     const hold = reg.max_cost_gbp ?? reg.cost_gbp_per_call;
     if (reg.spends && !dryRun && !this.budget)
       await refuse("no budget to reserve this call's cost against", false);
+    // Departments step 2 (P3): a paid call in dry run still meets the spend caps. It holds what it would
+    // cost against every cap (department day included) and lets go at once: nothing is spent, but a day
+    // that is already full refuses it, exactly as a live call would be refused.
+    if (reg.spends && dryRun && this.budget && !this.sandbox && hold > 0) {
+      const probe = await new SpendGateway({
+        storage: this.storage,
+        infra: this.cfg,
+        budget: this.budget,
+        now: () => new Date(this.now()),
+      }).hold({ task_id: ctx.task.task_id }, hold, { what: `paid tool ${name} (dry run)` });
+      await probe.release();
+    }
     // Keys: injected for live calls only (a dry run touches no provider). A failing or missing key is
     // refused here, before anything is recorded or attempted.
     let injected: { keys: Record<string, string>; secrets: string[] } | null = null;
@@ -298,7 +404,14 @@ export class ToolRegistry {
       effectKey = await effectKeyFor(ctx.task.task_id, name, args, dryRun);
       const prior = await this.storage.effects.get(effectKey);
       if (prior?.status === "done") {
-        this.calls.push({ tool: name, args, result: prior.result, blocked: false, error: null });
+        this.calls.push({
+          tool: name,
+          args,
+          result: prior.result,
+          blocked: false,
+          error: null,
+          policy,
+        });
         // Handed back marked exactly as the first call was (an outside response stays untrusted).
         return { result: prior.result, untrusted: prior.untrusted, dry_run: prior.dry_run };
       }
@@ -379,7 +492,14 @@ export class ToolRegistry {
         if (price > 0) await s.tasks.addCost(ctx.task.task_id, price);
         await s.costEvents.add(tagCost(this.costEvent(ctx, name, price, dryRun)));
       });
-      this.calls.push({ tool: name, args, result: out.result, blocked: false, error: null });
+      this.calls.push({
+        tool: name,
+        args,
+        result: out.result,
+        blocked: false,
+        error: null,
+        policy,
+      });
       return { result: out.result, untrusted, dry_run: dryRun };
     } catch (e) {
       // A tool that refuses BEFORE acting throws ToolBlockedError: nothing happened, a retry may run.
@@ -419,7 +539,7 @@ export class ToolRegistry {
           reported,
           message,
         );
-      this.calls.push({ tool: name, args, result: null, blocked: false, error: message });
+      this.calls.push({ tool: name, args, result: null, blocked: false, error: message, policy });
       if (secrets.length === 0) throw e;
       if (e instanceof KeyFailedError) throw new KeyFailedError(e.key, message);
       if (e instanceof ToolBlockedError)

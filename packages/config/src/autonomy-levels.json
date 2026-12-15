@@ -1,7 +1,10 @@
 {
-  "_why": "Departments plan step 2 (decision E, 2026-12-14). A department's autonomy_level (its spec, edited only by Archie) says which tool actions proceed without him. Anything not listed for the level defers to Archie as a decision. Three rows hold at every level: publishing outside an approved campaign defers, spending over the department's approval_threshold_gbp defers, and wallet_spend is blocked. Level 3 is reserved: it unlocks nothing more than level 2 until Archie records an approval for it (rule 14).",
+  "_why": "Departments plan step 2 (decision E, 2026-12-14). A department's autonomy_level (its spec, edited only by Archie) says which tool actions proceed without him. Anything not listed for the level defers to Archie as a decision. Three rows hold at every level: publishing outside an approved campaign defers, spending over the department's approval_threshold_gbp defers, and wallet_spend is blocked. Each level also caps the node ladder: level 0 caps it at D1, so every draft goes to Archie and a send goes out only after his approval (level 0 defers sends, it doesn't forbid them). Level 3 is reserved: it unlocks nothing more than level 2 until Archie records an approval for it (rule 14).",
   "levels": {
-    "0": { "proceeds": ["read_internal", "write_internal", "draft"], "rung": "R0" },
+    "0": {
+      "proceeds": ["read_internal", "write_internal", "draft"],
+      "rung": "D1"
+    },
     "1": {
       "proceeds": ["read_internal", "write_internal", "draft", "send_reply_in_campaign"],
       "rung": "D1"

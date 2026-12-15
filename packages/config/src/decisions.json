@@ -30,6 +30,8 @@
     "v4_backfill": 168,
     "opportunity_contract": 168,
     "opportunity_draft": 144,
+    "tool_send": 72,
+    "tool_call": 72,
     "budget_split": 72,
     "autonomy_promotion": 168,
     "sample_review": 168,

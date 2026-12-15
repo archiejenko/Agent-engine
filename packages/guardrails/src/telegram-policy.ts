@@ -75,6 +75,12 @@ async function sendScope(
       if (!(await hasSent(storage, opportunityOfCampaign(c)))) firstLaunch.push(c.campaign_id);
     return { contacts: campaigns.reduce((s, c) => s + c.allocation, 0), firstLaunch };
   }
+  if (x.type === "tool_send") {
+    // Departments step 2: one deferred send. Like a draft card: one contact, in the campaign named.
+    const opp = typeof ctx.opportunity_id === "string" ? ctx.opportunity_id : null;
+    if (!opp) return { unknown: "this send isn't part of a campaign" };
+    return { contacts: 1, firstLaunch: (await hasSent(storage, opp)) ? [] : [opp] };
+  }
   if (x.type === "opportunity_draft") {
     const opp = (ctx.opportunity as { opportunity_id?: string } | null | undefined)?.opportunity_id;
     if (!opp) return { unknown: "this draft isn't part of a campaign" };

@@ -439,10 +439,13 @@ describe("variable cost: reserve the max, settle the real cost (I1 gate)", () =>
     await expect(tools.call("var_run", {}, vctx(s.paid))).rejects.toThrow(/no budget/);
   });
 
-  it("in dry run nothing is reserved", async () => {
+  it("in dry run nothing stays reserved and nothing is spent", async () => {
+    // Step 2 (P3): a dry-run paid call still checks the spend caps, so the max is held and at once
+    // released; it never settles and spends £0.
     const s = await variableTool("ok");
     await tools.call("var_run", {}, vctx(s.paid));
-    expect(await storage.budgetEvents.forTask(s.paid.task_id)).toEqual([]);
+    const ev = await storage.budgetEvents.forTask(s.paid.task_id);
+    expect(ev.every((e) => e.status === "released" && e.actual_gbp === 0)).toBe(true);
   });
 });
 

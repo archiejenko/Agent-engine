@@ -1,18 +1,27 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
-import { type InfraConfig, loadAutonomyLevelsConfig, loadInfraConfig } from "@ae/config";
+import {
+  type InfraConfig,
+  loadAutonomyLevelsConfig,
+  loadDecisionsConfig,
+  loadInfraConfig,
+} from "@ae/config";
 import { type Department, loadDepartments } from "@ae/config/departments";
-import { ToolAction, ToolRegistration } from "@ae/contracts";
+import { ToolAction, ToolCall, ToolRegistration } from "@ae/contracts";
 import { actionPolicy, departmentCeilingRung } from "@ae/guardrails";
 import { InMemoryQueue } from "@ae/ports";
 import type { Storage, StoredTask } from "@ae/storage";
 import { openSqliteStorage } from "@ae/storage/sqlite";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { BudgetBook, LocalBudgetPort, MapKv, scopesFor } from "../budget.ts";
-import { setKillSwitch } from "../controls.ts";
+import { SpendCapError, setKillSwitch } from "../controls.ts";
+import { decide } from "../decisions.ts";
+import { openDeferredDecision } from "../departments/deferred.ts";
+import { registerIntegrationTools } from "../integrations.ts";
 import { approveVolume, effectiveCeiling } from "../ladder.ts";
 import { parsePlaybook } from "../playbook.ts";
 import { createTask } from "../tasks.ts";
+import { allocateForTest } from "../testing-allocations.ts";
 import { ToolBlockedError, ToolDeferredError, ToolRegistry } from "../tools.ts";
 
 // The real policy (tests/setup/departments.ts gives older tests a neutral one).
@@ -24,7 +33,7 @@ const ROOT = join(import.meta.dirname, "../../../..");
 const SKILL = readFileSync(join(ROOT, "playbooks/sme_outreach/SKILL.md"), "utf8");
 const depts = await loadDepartments();
 const outbound = depts.get("outbound") as Department;
-const at = (level: number, threshold = 0, daily = outbound.spec.spend.daily_model_gbp) =>
+const at = (level: number, threshold = 0, daily = outbound.spec.spend.daily_spend_gbp) =>
   new Map([
     [
       "outbound",
@@ -36,7 +45,7 @@ const at = (level: number, threshold = 0, daily = outbound.spec.spend.daily_mode
           spend: {
             ...outbound.spec.spend,
             approval_threshold_gbp: threshold,
-            daily_model_gbp: daily,
+            daily_spend_gbp: daily,
           },
         },
       } as Department,
@@ -237,7 +246,7 @@ describe("the registry asks the policy on every call", () => {
     expect(reg.calls.at(-1)).toMatchObject({ tool: "t_tool", blocked: true });
   });
 
-  it("a deferred call stays deferred in dry run and at the top level", async () => {
+  it("a live publish defers at level 0 and at the top level", async () => {
     for (const level of [0, 3]) {
       const { call, ran } = registry({ external: true, action: "publish_external", level });
       await expect(call()).rejects.toBeInstanceOf(ToolDeferredError);
@@ -291,7 +300,7 @@ describe("the department's daily spend cap", () => {
   it("is one of the scopes every reservation for the department's tasks counts against", async () => {
     const scopes = await scopesFor(storage, cfg, task, new Date(), undefined, depts);
     const d = scopes.find((s) => s.key.startsWith("department:outbound:"));
-    expect(d?.cap).toBe(outbound.spec.spend.daily_model_gbp);
+    expect(d?.cap).toBe(outbound.spec.spend.daily_spend_gbp);
   });
 
   it("refuses before the call once the department's day is used", async () => {
@@ -305,9 +314,10 @@ describe("the department's daily spend cap", () => {
 });
 
 describe("the department level is a ceiling over the node ladder", () => {
-  it("maps 0→R0, 1→D1, 2→S2, 3→V3 and takes the lower of the two ceilings", () => {
-    expect([0, 1, 2, 3].map((l) => departmentCeilingRung(l))).toEqual(["R0", "D1", "S2", "V3"]);
-    expect(effectiveCeiling({ autonomy_ceiling: "volume" }, at(0))).toBe("R0");
+  it("maps 0→D1, 1→D1, 2→S2, 3→V3 and takes the lower of the two ceilings", () => {
+    // Level 0 caps at D1, not R0: every draft goes to Archie and an approved send goes out (2026-12-15).
+    expect([0, 1, 2, 3].map((l) => departmentCeilingRung(l))).toEqual(["D1", "D1", "S2", "V3"]);
+    expect(effectiveCeiling({ autonomy_ceiling: "volume" }, at(0))).toBe("D1");
     expect(effectiveCeiling({ autonomy_ceiling: "volume" }, at(2))).toBe("S2");
     expect(effectiveCeiling({ autonomy_ceiling: "draft" }, at(3))).toBe("D1");
     expect(effectiveCeiling({ autonomy_ceiling: "volume" }, new Map())).toBe("V3");
@@ -358,5 +368,234 @@ describe("no code path can write a department spec or the levels", () => {
       "/packages/guardrails/",
     ])
       expect(owners).toContain(p);
+  });
+});
+
+describe("level 0 defers a send for Archie's approval; an approved send goes out once", () => {
+  const B1 = "gb-ch:11112222";
+  const B2 = "gb-ch:33334444";
+  async function setup() {
+    const alloc = await allocateForTest(storage, cfg, [B1, B2], {
+      state: "queued",
+      synthetic: false,
+    });
+    // The campaign has already sent once (B2), so Telegram may approve a later single send (T1).
+    await storage.campaignAllocations.setState(alloc.opportunity_id, B2, "sent", {
+      reason: "earlier send",
+      actor: "test",
+      at: new Date().toISOString(),
+    });
+    const reg = new ToolRegistry(storage, cfg);
+    reg.departments = async () => depts; // the REAL outbound spec: level 0, £0 threshold
+    let sent = 0;
+    reg.register(
+      {
+        name: "send_email_t",
+        description: "fake campaign send",
+        allowed_lanes: ["open"],
+        external: true,
+        serves_customer: false,
+        allowed_roles: ["operator"],
+        rate_limit_per_min: 1000,
+        cost_gbp_per_call: 0,
+        requires_allocation: "send",
+        business_arg: "business_id",
+        action: "send_campaign_email",
+      },
+      async (_a, env) => {
+        if (!env.dryRun) sent++;
+        return { result: { sent: !env.dryRun } };
+      },
+    );
+    const args = { business_id: B1, body: "Hello" };
+    const call = (a: unknown = args) =>
+      reg.call("send_email_t", a, {
+        task,
+        role: "operator",
+        step_tools: ["send_email_t"],
+        allocation: { business_id: B1, opportunity_id: alloc.opportunity_id },
+      });
+    const deps = { storage, cfg, dcfg: loadDecisionsConfig() };
+    return { reg, call, args, alloc, deps, sent: () => sent };
+  }
+
+  it("level 0 → send defers → Telegram approval → exactly one send, recorded once", async () => {
+    const { call, args, alloc, deps, sent, reg } = await setup();
+    const err = (await call().catch((e) => e)) as ToolDeferredError;
+    expect(err).toBeInstanceOf(ToolDeferredError);
+    expect(sent()).toBe(0);
+    const x = await openDeferredDecision({ storage }, err, {
+      args,
+      opportunity_id: alloc.opportunity_id,
+    });
+    expect(x).toMatchObject({ type: "tool_send", safe_default: "reject" });
+    await decide(deps, x.id, "approve", "archie", {}, { channel: "telegram" });
+    await expect(call()).resolves.toMatchObject({ result: { sent: true }, dry_run: false });
+    // A retry or a replayed callback never sends again (rule 17).
+    await expect(call()).resolves.toMatchObject({ result: { sent: true } });
+    expect(sent()).toBe(1);
+    const effects = await storage.effects.forTask(task.task_id);
+    expect(effects).toHaveLength(1);
+    expect(reg.calls.at(-2)?.policy).toMatchObject({
+      verdict: "defer",
+      approval_id: expect.any(String),
+    });
+  });
+
+  it("the approval covers exactly that call: other arguments still defer", async () => {
+    const { call, args, alloc, deps, sent } = await setup();
+    const err = (await call().catch((e) => e)) as ToolDeferredError;
+    const x = await openDeferredDecision({ storage }, err, {
+      args,
+      opportunity_id: alloc.opportunity_id,
+    });
+    await decide(deps, x.id, "approve", "archie");
+    await expect(call({ ...args, body: "Something else" })).rejects.toBeInstanceOf(
+      ToolDeferredError,
+    );
+    expect(sent()).toBe(0);
+  });
+
+  it("saying no, or no answer, sends nothing", async () => {
+    const { call, args, alloc, deps, sent } = await setup();
+    const err = (await call().catch((e) => e)) as ToolDeferredError;
+    const x = await openDeferredDecision({ storage }, err, {
+      args,
+      opportunity_id: alloc.opportunity_id,
+    });
+    await decide(deps, x.id, "reject", "archie", {}, { channel: "telegram" });
+    await expect(call()).rejects.toBeInstanceOf(ToolDeferredError);
+    expect(sent()).toBe(0);
+  });
+
+  it("Archie's approval of the task's draft card lets its send go out (the D1 path)", async () => {
+    const { call, deps, sent } = await setup();
+    const card = await storage.decisions.open({
+      type: "opportunity_draft",
+      source_ref: `task:${task.task_id}`,
+      summary: "draft",
+      money_at_stake_gbp: 0,
+      money_kind: "none",
+      options: [
+        { key: "approve", label: "Send", effect: "sends" },
+        { key: "reject", label: "No", effect: "nothing" },
+      ],
+      recommended: "approve",
+      safe_default: "reject",
+      deadline: new Date(Date.now() + 3_600_000).toISOString(),
+      context: null,
+      synthetic: false,
+    });
+    await expect(call()).rejects.toBeInstanceOf(ToolDeferredError);
+    // Recorded straight on the one approval path (the card's own apply needs a graph run).
+    const approvalId = await storage.ownerApprovals.add({
+      kind: "decision",
+      subject: card.source_ref,
+      value: { decision_id: card.id, type: card.type, option: "approve", payload: {} },
+      approved_by: "archie",
+      note: null,
+      decision_id: card.id,
+    });
+    await storage.decisions.close(card.id, {
+      status: "decided",
+      chosen_option: "approve",
+      decided_by: "archie",
+      approval_id: approvalId,
+    });
+    await expect(call()).resolves.toMatchObject({ dry_run: false });
+    expect(sent()).toBe(1);
+    void deps;
+  });
+});
+
+describe("P1: a free provider call is a £0 spend", () => {
+  it("treg's free calls are typed spend at £0; paid ones are spends at their price", () => {
+    const reg = new ToolRegistry(storage, cfg);
+    registerIntegrationTools(reg, { storage, mcp: {} as never, sources: {} as never });
+    for (const n of ["maps_scrape_validate", "maps_scrape_status", "maps_scrape_results"])
+      expect(reg.get(n)).toMatchObject({ action: "spend", cost_gbp_per_call: 0 });
+    expect(reg.get("maps_scrape_start")).toMatchObject({ action: "spend", max_cost_gbp: 1.5 });
+  });
+
+  it("at a £0 threshold, a £0 spend proceeds and anything above £0 defers", async () => {
+    for (const [cost, want] of [
+      [0, "proceed"],
+      [0.0001, "defer"],
+      [1.5, "defer"],
+    ] as const)
+      expect(
+        actionPolicy({
+          department_level: 0,
+          action: "spend",
+          amount_gbp: cost,
+          approval_threshold_gbp: 0,
+          in_approved_campaign: false,
+        }).verdict,
+      ).toBe(want);
+    const free = registry({ action: "spend" });
+    await expect(free.call()).resolves.toBeTruthy();
+    expect(free.ran()).toBe(1);
+    const paid = registry({ action: "spend", cost: 0.01 });
+    await expect(paid.call()).rejects.toBeInstanceOf(ToolDeferredError);
+    expect(paid.ran()).toBe(0);
+  });
+});
+
+describe("P3: in dry run a defer is recorded and the dry run carries on", () => {
+  it("a send that would wait for Archie runs dry, with the verdict in the run log", async () => {
+    await setKillSwitch(storage, "global", true, "test"); // dry run
+    const { reg, call, ran } = registry({ external: true, action: "publish_external" });
+    await expect(call()).resolves.toMatchObject({ dry_run: true });
+    expect(ran()).toBe(1);
+    const entry = reg.calls.at(-1);
+    expect(entry?.policy).toMatchObject({ verdict: "defer", dry_run_continued: true });
+    // The run log's contract keeps the verdict.
+    expect(ToolCall.parse(entry).policy?.verdict).toBe("defer");
+  });
+
+  it("wallet_spend is still blocked in dry run", async () => {
+    await setKillSwitch(storage, "global", true, "test");
+    const { call, ran } = registry({ external: true, action: "wallet_spend", level: 3 });
+    await expect(call()).rejects.toBeInstanceOf(ToolBlockedError);
+    expect(ran()).toBe(0);
+  });
+
+  it("a paid call in dry run still meets the spend caps, and spends nothing", async () => {
+    await setKillSwitch(storage, "global", true, "test");
+    const tight: InfraConfig = structuredClone(cfg);
+    tight.caps.global_per_day_gbp = 0.5;
+    const mk = (cost: number) => {
+      const reg = new ToolRegistry(storage, tight);
+      reg.departments = async () => at(0);
+      reg.budget = new LocalBudgetPort(new BudgetBook(new MapKv()));
+      let n = 0;
+      reg.register(
+        {
+          name: "paid_t",
+          description: "paid",
+          allowed_lanes: ["open"],
+          external: false,
+          serves_customer: false,
+          allowed_roles: ["operator"],
+          rate_limit_per_min: 1000,
+          cost_gbp_per_call: cost,
+          spends: true,
+          action: "spend",
+        },
+        async () => {
+          n++;
+          return { result: { ok: true } };
+        },
+      );
+      const call = () => reg.call("paid_t", {}, { task, role: "operator", step_tools: ["paid_t"] });
+      return { call, ran: () => n };
+    };
+    const big = mk(1);
+    await expect(big.call()).rejects.toBeInstanceOf(SpendCapError);
+    expect(big.ran()).toBe(0);
+    const small = mk(0.1);
+    await expect(small.call()).resolves.toMatchObject({ dry_run: true });
+    expect(small.ran()).toBe(1);
+    expect((await storage.budgetEvents.spendSince("2000-01-01T00:00:00.000Z")).total).toBe(0);
   });
 });

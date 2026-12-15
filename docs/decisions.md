@@ -2854,27 +2854,31 @@ Plan: `brain/build-reports/departments-plan.md`.
   default, add the ruleset (PR + Code Owner review, repo admins bypass), and limit the `production`
   environment to `main`.
 
-## 2026-12-15: Departments step 2: provisional choices (most conservative option; Archie to confirm)
+## 2026-12-15: Departments step 2: the policy's open choices (Archie's review, 2026-12-15)
 
-The plan and decisions A–J didn't settle these. Each takes the option that defers or blocks, never the one
-that proceeds. All are marked **provisional** until Archie confirms or changes them at the step 2 gate.
+The plan and decisions A–J didn't settle these. The first draft took the option that defers or blocks.
+Archie reviewed PR #8: P2, P4, P5 and P6 are **final**; P1 and P3 were changed as he asked.
 
-- **P1. Free calls to a paid provider stay untyped.** `maps_scrape_validate`, `maps_scrape_status` and
-  `maps_scrape_results` (treg, £0, keyed) count as `publish_external`, so they defer at every level.
-  Alternatives: add a `read_external` action that proceeds at some level; or type them `spend` (£0 is
-  within the threshold, so they'd proceed).
-- **P2. A task in no department is judged at level 0 with a £0 threshold.** This covers system agents
-  (watcher, fixer) and playbooks no agent owns (claim fulfilment, the frozen product playbooks).
-  Alternative: skip the policy for them and keep only the existing checks.
-- **P3. The policy applies in dry run too.** A defer means "ask Archie", whatever the kill switches say.
-  Alternative: apply it to live calls only.
-- **P4. The department cap counts every reserved call**, model calls and paid tools alike, even though
-  the spec field is `daily_model_gbp`. That's stricter. Alternative: count model calls only.
-- **P5. The ladder ceiling is the lowest department's.** Opportunities don't say which department runs
-  them yet; with one department, that's outbound's. Alternative: add a `department` field to opportunity
-  configs.
-- **P6. Where the check sits.** The policy runs after the static refusals (deny-list, step listing, role,
-  lane, allocation gate) and before anything is reserved, recorded or attempted (rate window, keys,
-  effects, budget). The plan said "before the existing checks"; those earlier refusals are stricter, so
-  running them first only refuses sooner. `in_approved_campaign` is true only for a tool that needs an
-  allocation, after the allocation gate has cleared it.
+- **Level 0 sends after approval (changed).** Level 0 defers every external action for Archie's approval;
+  it doesn't forbid sending. A deferred call goes ahead, once, with Archie's recorded approval of exactly
+  that call (a `tool_send` / `tool_call` decision bound to the task, tool and arguments) or, for a send, of
+  the task's own draft card. A defaulted decision never counts (rule 19); rule 17 still records the call
+  once. Telegram may approve a deferred send only inside a campaign that has already sent (T1), as for
+  draft cards. The ladder ceiling for level 0 is **D1** (was R0), so drafts still reach Archie.
+- **P1. Free calls to a paid provider are £0 spends (changed).** treg's `maps_scrape_validate`,
+  `maps_scrape_status` and `maps_scrape_results` are typed `spend` at £0, so they proceed at a £0 threshold;
+  anything above £0 defers. Every provider tool that acts on no one is typed `spend`.
+- **P2. A task in no department is judged at level 0 with a £0 threshold. FINAL.** This covers system
+  agents (watcher, fixer) and playbooks no agent owns (claim fulfilment, frozen product playbooks).
+- **P3. Dry run records the verdict and carries on (changed).** In dry run, the verdict (proceed, block or
+  defer) is written to the call's run-log entry, and a defer doesn't stop the dry run. A block still stops
+  it. A paid call in dry run still meets the spend caps: it holds its cost against every cap and lets go at
+  once, so a full day refuses it while nothing is spent.
+- **P4. The department cap counts every reserved call, model calls and paid tools alike. FINAL.** The
+  spec field is renamed `daily_spend_gbp` (was `daily_model_gbp`). **Note:** the £5/day cap now covers all
+  spend, not only models, and will be raised in `departments/outbound/spec.md` at go-live.
+- **P5. The ladder ceiling is the lowest department's. FINAL.** Opportunities don't say which department
+  runs them yet; with one department, that is outbound's.
+- **P6. Where the check sits. FINAL.** The policy runs after the static refusals (deny-list, step listing,
+  role, lane, allocation gate) and before anything is reserved, recorded or attempted. `in_approved_campaign`
+  is true only for a tool that needs an allocation, after the allocation gate has cleared it.

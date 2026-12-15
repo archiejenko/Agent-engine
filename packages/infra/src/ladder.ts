@@ -36,7 +36,7 @@ const idx = (r: Rung) => RUNGS.indexOf(r);
 
 /**
  * Departments step 2 (decision E): a department's autonomy level is a ceiling over the node ladder. The
- * effective ceiling is the lower of the opportunity's own and the department's (0→R0, 1→D1, 2→S2, 3→V3).
+ * effective ceiling is the lower of the opportunity's own and the department's (0→D1, 1→D1, 2→S2, 3→V3; level 0 defers every external action for approval).
  * Opportunities don't yet say which department runs them, so the LOWEST department ceiling applies
  * (provisional, 2026-12-15; with one department, that is outbound's).
  */

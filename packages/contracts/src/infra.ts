@@ -221,6 +221,16 @@ export const ToolCall = z.object({
   result: z.json(),
   blocked: z.boolean(),
   error: z.string().nullable(),
+  /** Departments step 2: the action policy's verdict on this call (proceed / block / defer). */
+  policy: z
+    .object({
+      verdict: z.enum(["proceed", "block", "defer"]),
+      rule: z.string(),
+      action: z.string(),
+      approval_id: z.string().optional(),
+      dry_run_continued: z.boolean().optional(),
+    })
+    .optional(),
 });
 
 export const RunLogEntry = z.object({

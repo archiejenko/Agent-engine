@@ -267,7 +267,7 @@ export function weekStart(d: Date): string {
 }
 
 /**
- * Departments step 2: the department's daily cap (`spend.daily_model_gbp` in its spec), over every
+ * Departments step 2: the department's daily cap (`spend.daily_spend_gbp` in its spec), over every
  * agent the department runs. It counts every reserved call, model or paid tool, the same as the agent
  * caps (stricter than models alone). Null when the playbook belongs to no department.
  */
@@ -290,7 +290,7 @@ export async function departmentScope(
     });
   return {
     key: `department:${dept.spec.department}:${dayKey(now)}`,
-    cap: dept.spec.spend.daily_model_gbp,
+    cap: dept.spec.spend.daily_spend_gbp,
     seed_spent: spent,
   };
 }

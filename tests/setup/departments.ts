@@ -32,7 +32,7 @@ vi.mock("../../packages/infra/src/departments/registry.ts", async (importOrigina
                 spec: {
                   ...d.spec,
                   autonomy_level: 3,
-                  spend: { ...d.spec.spend, daily_model_gbp: cap, approval_threshold_gbp: cap },
+                  spend: { ...d.spec.spend, daily_spend_gbp: cap, approval_threshold_gbp: cap },
                 },
               },
             ]),
