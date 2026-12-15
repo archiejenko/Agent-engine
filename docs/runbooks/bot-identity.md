@@ -30,7 +30,7 @@ Claude then can't merge, can't change settings, and can't touch branch protectio
   - The CI and Deploy workflows name no branch, so the rename needs no workflow change.
   - CODEOWNERS names paths, not branches, so it needs no change either.
 
-## 1. Rename the default branch to `main`
+## 1. Rename the default branch to `main` (done or pending: see `docs/decisions.md` 2026-12-15)
 
 - Repository → Settings → General → **Default branch** → the pencil icon → rename
   `claude/nifty-curie-91l1nq` to `main` → Rename.

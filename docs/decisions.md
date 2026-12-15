@@ -2840,3 +2840,16 @@ Plan: `brain/build-reports/departments-plan.md`.
   watcher incident.
 - **One logical send goes out once.** Step 4 adds `dept_outbox` (core 0056) keyed on department + origin
   event + action, and that key becomes the registry's effect key (plan, step 4).
+
+## 2026-12-15: The trunk moves to `main`
+
+- **What:** `main` replaces the session branch `claude/nifty-curie-91l1nq` as the default branch. Runbooks
+  (`go-live.md`, `outbound-go-live.md`, `deploy.md`) now say `main`. Build reports, gate reports and older
+  decision entries keep the old name because they record what happened at the time.
+- **Why:** an auto-generated session branch as trunk is confusing and had no protection, so CODEOWNERS
+  protected nothing.
+- **Not in code:** the CI and Deploy workflows, `wrangler.jsonc` and the scripts name no branch, so nothing
+  else changes.
+- **Done by Archie (a cloud session can't):** create `main` (or rename the default branch), make it the
+  default, add the ruleset (PR + Code Owner review, repo admins bypass), and limit the `production`
+  environment to `main`.

@@ -5,9 +5,8 @@ and mapping, Controls → Sources, Secrets Store). Do the sections **in order: A
 with a **STOP**: check what it says before you go on. If anything doesn't match, stop and send the output
 to a Claude session.
 
-**About "main".** This repo has no branch called `main`. Its default branch is
-**`claude/nifty-curie-91l1nq`**: every merged PR and every past deploy used it. Wherever the older
-runbooks say "main", they mean that branch.
+**About "main".** The trunk is `main` (2026-12-15). Until 2026-12-15 the default branch was the
+session branch `main`; older reports that name it mean today's `main`.
 
 **Where production stands today** (read-only check, 2026-12-12):
 - core 30, facts 3 and telemetry 3 migrations applied;
@@ -40,7 +39,7 @@ runbooks say "main", they mean that branch.
 ### A1. Log Wrangler in on the laptop (2 minutes, once)
 
 ```bash
-git fetch origin && git checkout claude/nifty-curie-91l1nq && git pull
+git fetch origin && git checkout main && git pull
 ```
 
 ```bash
@@ -152,13 +151,13 @@ checked against Cloudflare's Secrets Store docs on 2026-12-12.
 
 1. GitHub → Pull requests → **"Outbound overhaul: phases 1–7, Phase 8 step 0 and preflight"** (#6).
 2. Check its checks are green.
-3. **Merge pull request** → **Confirm merge**. It merges into `claude/nifty-curie-91l1nq`.
+3. **Merge pull request** → **Confirm merge**. It merges into `main`.
 4. Then **close PR #5 without merging.** #6 already contains everything in it.
 
 ### A5. Run Deploy (5–10 minutes)
 
 1. GitHub → **Actions** → **Deploy** → **Run workflow**.
-2. Branch: **`claude/nifty-curie-91l1nq`**.
+2. Branch: **`main`**.
 3. Press **Run workflow**.
 
 Expected: a green tick. In the **Deploy to Cloudflare** step's log:
@@ -447,7 +446,7 @@ pnpm --filter @ae/api exec wrangler d1 execute agent-engine --remote --command "
    ```bash
    git checkout -b pin-treg-maps && git add packages/config/src/integrations.json && git commit -m "Pin the treg Maps tools" && git push -u origin pin-treg-maps
    ```
-4. Open a PR into `claude/nifty-curie-91l1nq`, wait for its checks to go green, and merge it.
+4. Open a PR into `main`, wait for its checks to go green, and merge it.
 5. Run **Deploy** again (A5). Expected: green, with "No migrations to apply".
 
 ### D3. Connect `treg_local_business` (2 minutes)

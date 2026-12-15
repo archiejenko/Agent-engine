@@ -7,7 +7,7 @@ Read `CLAUDE.md`, then this file, then `docs/live-cutover.md`.
 **Status:** keyless build of Phases 0–5 COMPLETE, plus the 2026-11-09 pre-cutover changes (official x402 middleware, 90-day website shelf life, `sme_letter`). Next: live cutover (`docs/live-cutover.md`, ordered by time to cash), led by Archie.
 
 **Mode:** keyless build of Phases 2–5 (approved 2026-11-08). No gate stops; synthetic gate report per
-phase; commit + push per phase with CI green. Branch: `claude/nifty-curie-91l1nq`.
+phase; commit + push per phase with CI green. Branch then: `claude/nifty-curie-91l1nq` (the trunk is `main` from 2026-12-15).
 
 | Phase | Status |
 |---|---|
