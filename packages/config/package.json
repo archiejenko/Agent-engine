@@ -13,13 +13,15 @@
     "./layouts/crm.json": "./src/layouts/crm.json",
     "./layouts/inbox.json": "./src/layouts/inbox.json",
     "./layouts/controls.json": "./src/layouts/controls.json",
-    "./layouts/vault.json": "./src/layouts/vault.json"
+    "./layouts/vault.json": "./src/layouts/vault.json",
+    "./departments": "./src/departments.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
     "@ae/contracts": "workspace:*",
-    "zod": "4.6.7"
+    "zod": "4.6.7",
+    "yaml": "2.9.1"
   }
 }
