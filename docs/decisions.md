@@ -2810,4 +2810,20 @@ Plan: `brain/build-reports/departments-plan.md`.
   provider.
 - **D. ICP judges are a pass/fail checklist.** Code filters the variants, and the existing bandit ranks
   the survivors on real replies. Rule 4 is unchanged.
-- **E–J are still open** (plan §4).
+
+## 2026-12-14: Departments plan, decisions E–J (Archie)
+
+- **E. The department level is a ceiling over the existing node rungs** (0→R0, 1→D1, 2→S2, 3→V3). There
+  is no third ladder. Outbound starts at level 0, so Archie approves every external action. Only Archie
+  raises the level, by editing the spec (CODEOWNERS).
+- **F. Telegram stays a private chat.** Forum topics wait for department #2.
+- **G. Dropped:** the credential-proxy Worker (keys.ts already injects and scrubs keys inside the tool
+  registry), the cheap-model safety screen (comply stays deterministic) and Coinbase wallet work.
+  `wallet_spend` is always blocked by policy.
+- **H. Timers run on the existing 5-minute cron.**
+- **I. Mid-run events: only `queue` is built.** `fold` and `interrupt` stay as config names for later.
+- **J. Starting numbers, all ASSUMED (rule 23):**
+  - outbound `daily_model_gbp` £5;
+  - `approval_threshold_gbp` £0 while at level 0;
+  - follow-up 4 days after an unanswered reply;
+  - `memory.max_context_tokens` 6,000.

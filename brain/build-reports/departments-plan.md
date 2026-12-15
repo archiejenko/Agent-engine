@@ -1,7 +1,7 @@
 ---
 type: build-report
 date: 2026-12-14
-status: plan approved; decisions A-D taken (docs/decisions.md), E-J open; no code yet
+status: plan approved; decisions A-J taken (docs/decisions.md); Step 1 in progress
 branch: claude/gifted-gauss-hakgez
 ---
 
