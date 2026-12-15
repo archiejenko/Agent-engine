@@ -70,6 +70,8 @@ export const DepartmentSpec = z
     version: z.number().int().positive(),
     title: z.string().min(1).max(60),
     agents: z.array(AgentId).min(1),
+    /** The event kinds this department's inbox takes (e.g. reply_received). Each kind has one owner. */
+    handles: z.array(z.string().regex(/^[a-z][a-z0-9_]{1,40}$/)).default([]),
     model: ModelChoice,
     role_models: z.record(z.string().min(1), ModelChoice).default({}),
     autonomy_level: z.number().int().min(0).max(3),
@@ -220,6 +222,16 @@ export async function loadDepartments(
         );
       owner.set(a, d.spec.department);
     }
+  const kinds = new Map<string, string>();
+  for (const d of out.values())
+    for (const k of d.spec.handles) {
+      if (kinds.has(k))
+        throw new InvalidDepartmentSpecError(
+          d.spec.department,
+          `event kind ${k} is also handled by ${kinds.get(k)}`,
+        );
+      kinds.set(k, d.spec.department);
+    }
   const missing = (o.agentIds ?? AgentId.options).filter(
     (a) => !(SYSTEM_AGENTS as readonly string[]).includes(a) && !owner.has(a),
   );
@@ -232,5 +244,11 @@ export async function loadDepartments(
 export function departmentOfAgent(depts: Map<string, Department>, agent: string): string | null {
   for (const d of depts.values())
     if ((d.spec.agents as string[]).includes(agent)) return d.spec.department;
+  return null;
+}
+
+/** The department whose inbox takes this event kind, or null when none does. */
+export function departmentForKind(depts: Map<string, Department>, kind: string): string | null {
+  for (const d of depts.values()) if (d.spec.handles.includes(kind)) return d.spec.department;
   return null;
 }

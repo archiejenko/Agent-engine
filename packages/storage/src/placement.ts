@@ -88,6 +88,10 @@ const CORE = [
   "telegram_messages",
   "telegram_asks",
   "telegram_approvals",
+  // departments plan PR 2: the per-department event inbox and its run log
+  "events",
+  "dept_runs",
+  "dept_run_steps",
   "manual_revenue",
   // Archie's decision 2 (2026-12-13): engine view of provider campaigns
   "provider_campaigns",

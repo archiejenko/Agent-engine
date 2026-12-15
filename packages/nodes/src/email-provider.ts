@@ -15,7 +15,14 @@ import {
   isSuppressed,
   pickInbox,
 } from "@ae/guardrails";
-import { K, queueSafetyPaused, raiseIncident, type SuppressFn, ToolBlockedError } from "@ae/infra";
+import {
+  K,
+  queueSafetyPaused,
+  raiseIncident,
+  recordKindEvent,
+  type SuppressFn,
+  ToolBlockedError,
+} from "@ae/infra";
 import {
   type EmailSender,
   type InboundEmail,
@@ -1150,7 +1157,7 @@ export async function handleSmartleadWebhook(
     /** The one suppression function (Archie, 2026-12-02): writes our list and pulls queued leads. */
     suppress: SuppressFn;
   },
-): Promise<{ status: number; body: Record<string, unknown> }> {
+): Promise<{ status: number; body: Record<string, unknown>; wake?: string }> {
   const cfg = d.cfg ?? loadSmartleadConfig();
   const pre = await precheckSmartleadDelivery(req, secret, d.now(), cfg);
   if (pre) return pre;
@@ -1177,7 +1184,23 @@ export async function handleSmartleadWebhook(
         ? { inbox_id: latest?.inbox_id ?? null }
         : null;
   const first = await d.storage.webhookEvents.firstSeen(PROVIDER, req.id as string, kind, keep);
-  if (!first) return { status: 200, body: { replay: true } };
+  // Departments plan PR 2: a reply is also an event in its department's inbox (a pointer to the stored
+  // payload, never a copy). Recorded on a replay too (it adds nothing if already there), so a delivery
+  // whose first attempt died between the two writes still reaches the inbox.
+  const event =
+    kind === "EMAIL_REPLY"
+      ? await recordKindEvent(d.storage, {
+          source: "smartlead",
+          source_id: req.id as string,
+          kind: "reply_received",
+          payload: { provider: PROVIDER, webhook_event_id: req.id as string },
+          untrusted: true,
+          now: d.now(),
+          synthetic: d.synthetic,
+        })
+      : null;
+  const wake = event ? { wake: event.department } : {};
+  if (!first) return { status: 200, body: { replay: true }, ...wake };
   switch (kind) {
     case "EMAIL_SENT": {
       const queued = leads
@@ -1222,6 +1245,7 @@ export async function handleSmartleadWebhook(
       return {
         status: 200,
         body: { handled: kind, opt_out: cls === "opt_out", complaint, breaker_trips: trips },
+        ...wake,
       };
     }
     case "LEAD_UNSUBSCRIBED":

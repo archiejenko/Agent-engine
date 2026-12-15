@@ -125,6 +125,11 @@ export interface AppDeps {
    */
   smartlead?: { webhookSecret: string | null; api: SmartleadApi | null };
   /**
+   * Departments plan PR 2: wakes a department's inbox after an event was recorded (its Durable Object on
+   * Cloudflare). Absent: the next cron tick wakes it.
+   */
+  wakeDepartment?: (env: unknown, department: string) => Promise<void>;
+  /**
    * Core build Phase 3: Telegram approvals (public route; checked by the secret header). The secret and
    * the bot client come from the key ring; the chat and user ids from vars/secrets. Absent = refused.
    */
@@ -821,6 +826,15 @@ export function createApp(deps: AppDeps) {
       secret,
       { dryRun, suppress: suppressFor(c.env) },
     );
+    // Departments plan PR 2: the reply is now an event; its inbox runs after the response is sent.
+    if (r.wake && deps.wakeDepartment) {
+      const wake = deps.wakeDepartment(c.env, r.wake).catch(() => {});
+      try {
+        c.executionCtx.waitUntil(wake);
+      } catch {
+        await wake; // Node: no execution context
+      }
+    }
     return c.json(r.body, r.status as 200);
   });
 

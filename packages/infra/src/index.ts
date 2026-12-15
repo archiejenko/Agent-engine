@@ -16,6 +16,7 @@ export * from "./controls.ts";
 export * from "./crm.ts";
 export * from "./decisions.ts";
 export * from "./demo-visits.ts";
+export * from "./departments/index.ts";
 export * from "./digest.ts";
 export * from "./economics.ts";
 export * from "./ev.ts";

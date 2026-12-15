@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { BUNDLED_DEPARTMENTS } from "./departments.generated.ts";
 import {
+  departmentForKind,
   departmentOfAgent,
   InvalidDepartmentSpecError,
   loadDepartments,
@@ -74,6 +75,20 @@ describe("department spec (departments plan PR 1)", () => {
     );
     const short = swap(", campaign_manager]", "]");
     await expect(loadDepartments({ outbound: short })).rejects.toThrow(/in no department/);
+  });
+
+  it("each event kind is handled by one department", async () => {
+    const depts = await loadDepartments();
+    expect(departmentForKind(depts, "reply_received")).toBe("outbound");
+    expect(departmentForKind(depts, "unknown_kind")).toBeNull();
+    const other = OUTBOUND.replace("department: outbound", "department: sales").replace(
+      "agents: [researcher, market_mapper, list_builder, enricher, campaign_manager]",
+      "agents: [researcher]",
+    );
+    const mine = OUTBOUND.replace("researcher, market_mapper", "market_mapper");
+    await expect(loadDepartments({ outbound: mine, sales: other })).rejects.toThrow(
+      /also handled by/,
+    );
   });
 
   it("schedules take only the two recurrence shapes", async () => {

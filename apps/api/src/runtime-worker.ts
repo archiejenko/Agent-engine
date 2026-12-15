@@ -26,8 +26,10 @@ import {
   BudgetBook,
   type BudgetPort,
   buildWorkflows,
+  bundledDepartments,
   type ChangeFeedSource,
   chunkEvents,
+  departmentHandlers,
   externalActionsAllowed,
   type FeedState,
   GRAPH_WORKFLOW,
@@ -39,10 +41,12 @@ import {
   type ReserveResult,
   receiveRawEmail,
   runFeedOnce,
+  runInboxOnce,
   type ScopeLimit,
   streamFeedSource,
   type WorkflowDef,
   type WorkflowPort,
+  wakeAt,
   workflowMayProceed,
 } from "@ae/infra";
 import { makeSuppressor, SmartleadEmailSender, SmartleadInbox } from "@ae/nodes";
@@ -224,6 +228,8 @@ async function runtimeFor(env: Env): Promise<JobRuntime> {
       tg.api && tg.chatId
         ? { api: tg.api, chatId: tg.chatId, userId: tg.userId, dashboardUrl: tg.dashboardUrl }
         : null,
+    // Departments plan PR 2: each department's inbox runs in its own Durable Object.
+    wakeDepartment: (department) => wakeDepartment(env, department),
   };
 }
 
@@ -502,6 +508,75 @@ export function durableRunStore(env: Env): RunStore {
     latest: async (r) => (await stub(r).latest(r)) as Awaited<ReturnType<RunStore["latest"]>>,
     close: async (r) => (await stub(r).close(r)) as RunCloseResult,
   };
+}
+
+/** Wakes one department's inbox (its Durable Object, named after the department). */
+export async function wakeDepartment(env: Env, department: string): Promise<void> {
+  const stub = env.DEPT_INBOX.getByName(
+    department,
+  ) as unknown as DurableObjectStub<DepartmentInbox>;
+  await stub.wake(department);
+}
+
+/**
+ * Departments plan PR 2: one inbox per department, the department's single worker. A wake sets an alarm
+ * after the batch window (an alarm already set stays, so quick events share a run); the alarm runs one
+ * batch at a time and keeps going while events wait. The run logic is runtime-neutral (runInboxOnce);
+ * this object only gives it one place to run per department, and a timer.
+ */
+export class DepartmentInbox extends DurableObject<Env> {
+  private running = false;
+
+  async wake(department: string): Promise<void> {
+    const depts = await bundledDepartments();
+    const spec = depts.get(department)?.spec;
+    if (!spec) return;
+    await this.ctx.storage.put("department", department);
+    const current = await this.ctx.storage.getAlarm();
+    const at = wakeAt(current, Date.now(), spec.inbox.batch_window_s);
+    if (at !== current) await this.ctx.storage.setAlarm(at);
+  }
+
+  override async alarm(): Promise<void> {
+    const department = await this.ctx.storage.get<string>("department");
+    if (!department) return;
+    if (this.running) {
+      await this.ctx.storage.setAlarm(Date.now() + 5_000);
+      return;
+    }
+    this.running = true;
+    try {
+      const storage = storageOf(this.env);
+      const r = await runInboxOnce(
+        {
+          storage,
+          departments: await bundledDepartments(),
+          handlers: departmentHandlers(),
+          now: () => new Date(),
+          onDeadLetter: async (e) => {
+            await recordDeadLetter(storage, {
+              queue: `inbox:${department}`,
+              body: { kind: e.kind, event_id: e.event_id },
+              attempts: e.attempts,
+              error: "the department run failed on every attempt",
+            });
+          },
+        },
+        department,
+      );
+      // More waiting (a full batch, or events that arrived mid-run): run again shortly. A failed run
+      // backs off a minute. A busy answer means a run elsewhere holds the lease: check back later.
+      if (r.ran && r.status === "failed") await this.ctx.storage.setAlarm(Date.now() + 60_000);
+      else if (r.ran) await this.ctx.storage.setAlarm(Date.now() + 1_000);
+      else if (r.reason === "busy") await this.ctx.storage.setAlarm(Date.now() + 60_000);
+      await storage.runtimeStatus.beat(`inbox:${department}`, r);
+    } catch (e) {
+      console.error(safeLogLine(`inbox ${department}`, e));
+      await this.ctx.storage.setAlarm(Date.now() + 60_000);
+    } finally {
+      this.running = false;
+    }
+  }
 }
 
 /**

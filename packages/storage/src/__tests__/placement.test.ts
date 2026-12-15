@@ -114,6 +114,8 @@ describe("placement (data layer plan, step 2)", () => {
       [
         "allocation_events",
         "cost_events",
+        // Departments plan PR 2 (0054): the department run log
+        "dept_run_steps",
         "idea_thread",
         "opportunity_sales",
         "pool_events",
@@ -146,6 +148,8 @@ describe("placement (data layer plan, step 2)", () => {
             !t.name.startsWith("allocation_events_") &&
             // Added by the core build Phase 1 (0048): the ticket event log.
             !t.name.startsWith("ticket_events_") &&
+            // Added by the departments plan PR 2 (0054): the department run log.
+            !t.name.startsWith("dept_run_steps_") &&
             // Added by the core build Phase 2 (0049): every new task names a ticket.
             t.name !== "tasks_need_ticket",
         )

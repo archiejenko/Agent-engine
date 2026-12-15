@@ -69,7 +69,8 @@
       // Hard budgets: one object holds every reservation, so parallel work can't overspend a cap.
       { "name": "BUDGET", "class_name": "BudgetObject" },
       // Data layer step 1: one object per graph run holds its node runs and state; emptied at the end.
-      { "name": "RUN_STATE", "class_name": "RunState" }
+      { "name": "RUN_STATE", "class_name": "RunState" },
+      { "name": "DEPT_INBOX", "class_name": "DepartmentInbox" }
     ]
   },
   // Closed graph runs are archived here (one object per run). No id: wrangler creates the bucket at
@@ -82,7 +83,8 @@
   "migrations": [
     { "tag": "v1", "new_sqlite_classes": ["ChangeFeed"] },
     { "tag": "v2", "new_sqlite_classes": ["BudgetObject"] },
-    { "tag": "v3", "new_sqlite_classes": ["RunState"] }
+    { "tag": "v3", "new_sqlite_classes": ["RunState"] },
+    { "tag": "v4", "new_sqlite_classes": ["DepartmentInbox"] }
   ],
   // Multi-step work over time (fulfilment, experiments, weekly loops) runs as Cloudflare Workflows.
   "workflows": [

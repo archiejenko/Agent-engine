@@ -7,6 +7,8 @@ version: 1
 title: Outbound
 # The named agents (packages/config/src/agents.json) this department runs. Each belongs to one department.
 agents: [researcher, market_mapper, list_builder, enricher, campaign_manager]
+# The event kinds this department's inbox takes. Each kind belongs to exactly one department.
+handles: [reply_received, timer_due]
 # Default model for the department's model calls. Roles may override it (decision D3 keeps Gemini for
 # icp_research and list_build, set on those nodes).
 model: { provider: anthropic, model: claude-opus-5-5 }
