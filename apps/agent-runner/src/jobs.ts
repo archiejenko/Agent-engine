@@ -37,7 +37,9 @@ import {
   runInboxOnce,
   runModelBatches,
   syncDecisions,
+  syncSchedules,
   telegramTick,
+  timersTick,
   transitionTicket,
   type WorkflowPort,
   watcherTick,
@@ -472,6 +474,9 @@ async function runJob(rt: JobRuntime, job: Job): Promise<unknown> {
     case "departments": {
       const depts = await bundledDepartments();
       const out: Record<string, unknown> = {};
+      // Departments plan PR 3: schedules follow the specs; due timers become inbox events.
+      out.schedules = await syncSchedules({ storage, departments: depts, now: () => now });
+      out.timers = await timersTick({ storage, now: () => now });
       for (const name of depts.keys()) {
         if (rt.wakeDepartment) {
           await rt.wakeDepartment(name);

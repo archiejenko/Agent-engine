@@ -316,4 +316,141 @@ export function deptEventStorage(db: SqlDriver) {
   };
 }
 
+export interface TimerRow {
+  timer_id: string;
+  department: string;
+  kind: "followup" | "schedule";
+  ticket_id: string | null;
+  task_id: string | null;
+  reason: string;
+  due_at: string;
+  recurrence: Record<string, unknown> | null;
+  status: "pending" | "done" | "cancelled";
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+  synthetic: boolean;
+}
+
+const toTimer = (r: Record<string, unknown>): TimerRow => ({
+  timer_id: r.timer_id as string,
+  department: r.department as string,
+  kind: r.kind as TimerRow["kind"],
+  ticket_id: (r.ticket_id as string | null) ?? null,
+  task_id: (r.task_id as string | null) ?? null,
+  reason: r.reason as string,
+  due_at: r.due_at as string,
+  recurrence: r.recurrence == null ? null : parse(r.recurrence),
+  status: r.status as TimerRow["status"],
+  created_by: r.created_by as string,
+  created_at: r.created_at as string,
+  updated_at: r.updated_at as string,
+  synthetic: Number(r.synthetic) === 1,
+});
+
+/** Departments plan PR 3 (core 0055): follow-ups and schedules. Rules live in infra/departments/timers.ts. */
+export function timerStorage(db: SqlDriver) {
+  return {
+    timers: {
+      /** Adds a timer; an existing timer_id adds nothing (returns false). */
+      add: async (
+        t: Omit<TimerRow, "status" | "updated_at" | "synthetic"> & { synthetic?: boolean },
+      ) =>
+        (
+          await db.run(
+            `INSERT OR IGNORE INTO timers (timer_id, department, kind, ticket_id, task_id, reason, due_at,
+               recurrence, status, created_by, created_at, updated_at, synthetic)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?)`,
+            [
+              t.timer_id,
+              t.department,
+              t.kind,
+              t.ticket_id,
+              t.task_id,
+              t.reason,
+              t.due_at,
+              t.recurrence ? JSON.stringify(t.recurrence) : null,
+              t.created_by,
+              t.created_at,
+              t.created_at,
+              t.synthetic ? 1 : 0,
+            ],
+          )
+        ).changes > 0,
+      get: async (timer_id: string) => {
+        const r = await one(db, "SELECT * FROM timers WHERE timer_id = ?", [timer_id]);
+        return r ? toTimer(r) : null;
+      },
+      due: async (now: string, limit = 200) =>
+        (
+          await db.all(
+            "SELECT * FROM timers WHERE status = 'pending' AND due_at <= ? ORDER BY due_at, timer_id LIMIT ?",
+            [now, limit],
+          )
+        ).map(toTimer),
+      list: async (
+        o: { department?: string; kind?: TimerRow["kind"]; status?: TimerRow["status"] } = {},
+      ) => {
+        const where: string[] = [];
+        const p: string[] = [];
+        if (o.department) where.push("department = ?"), p.push(o.department);
+        if (o.kind) where.push("kind = ?"), p.push(o.kind);
+        if (o.status) where.push("status = ?"), p.push(o.status);
+        return (
+          await db.all(
+            `SELECT * FROM timers ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY due_at, timer_id`,
+            p,
+          )
+        ).map(toTimer);
+      },
+      openForTask: async (task_id: string) =>
+        Number(
+          (
+            await one<{ n: number }>(
+              db,
+              "SELECT COUNT(*) AS n FROM timers WHERE task_id = ? AND kind = 'followup' AND status = 'pending'",
+              [task_id],
+            )
+          )?.n ?? 0,
+        ),
+      /** Moves a pending timer on, only if it is still due at `fromDue` (so a repeat tick does nothing). */
+      advance: async (timer_id: string, fromDue: string, toDue: string, now: string) =>
+        (
+          await db.run(
+            "UPDATE timers SET due_at = ?, updated_at = ? WHERE timer_id = ? AND status = 'pending' AND due_at = ?",
+            [toDue, now, timer_id, fromDue],
+          )
+        ).changes > 0,
+      /** Closes a pending timer as done or cancelled, only if still due at `fromDue` when given. */
+      close: async (
+        timer_id: string,
+        status: "done" | "cancelled",
+        now: string,
+        fromDue?: string,
+      ) =>
+        (
+          await db.run(
+            `UPDATE timers SET status = ?, updated_at = ? WHERE timer_id = ? AND status = 'pending'
+             ${fromDue ? "AND due_at = ?" : ""}`,
+            [status, now, timer_id, ...(fromDue ? [fromDue] : [])],
+          )
+        ).changes > 0,
+      /** A schedule's recurrence changed in its spec: store it and its new due time. */
+      reschedule: async (
+        timer_id: string,
+        recurrence: Record<string, unknown>,
+        due_at: string,
+        reason: string,
+        now: string,
+      ) =>
+        void (await db.run(
+          "UPDATE timers SET recurrence = ?, due_at = ?, reason = ?, status = 'pending', updated_at = ? WHERE timer_id = ?",
+          [JSON.stringify(recurrence), due_at, reason, now, timer_id],
+        )),
+    },
+  };
+}
+
+export type TimerStorage = ReturnType<typeof timerStorage>;
+
 export type DeptEventStorage = ReturnType<typeof deptEventStorage>;

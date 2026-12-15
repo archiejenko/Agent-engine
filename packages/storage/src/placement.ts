@@ -92,6 +92,8 @@ const CORE = [
   "events",
   "dept_runs",
   "dept_run_steps",
+  // departments plan PR 3: follow-ups and schedules
+  "timers",
   "manual_revenue",
   // Archie's decision 2 (2026-12-13): engine view of provider campaigns
   "provider_campaigns",

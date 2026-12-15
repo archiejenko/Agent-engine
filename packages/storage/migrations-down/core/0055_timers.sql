@@ -1,0 +1,3 @@
+DROP INDEX IF EXISTS timers_task;
+DROP INDEX IF EXISTS timers_due;
+DROP TABLE IF EXISTS timers;

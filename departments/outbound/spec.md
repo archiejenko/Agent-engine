@@ -19,7 +19,7 @@ autonomy_level: 0
 spend: { daily_model_gbp: 5, approval_threshold_gbp: 0, assumed: true }
 # Only `queue` is built (decision I): events that arrive mid-run wait for the next run.
 inbox: { batch_window_s: 30, max_batch: 10, mid_run: queue, max_attempts: 3 }
-followup: { after_unanswered_reply_days: 4 }
+followup: { after_unanswered_reply_days: 4, max_open_per_task: 3, max_days_ahead: 90 }
 memory: { max_context_tokens: 6000 }
 schedules: []
 ---

@@ -90,7 +90,15 @@ export const DepartmentSpec = z
         max_attempts: z.number().int().min(1).max(10),
       })
       .strict(),
-    followup: z.object({ after_unanswered_reply_days: z.number().int().min(1).max(90) }).strict(),
+    followup: z
+      .object({
+        after_unanswered_reply_days: z.number().int().min(1).max(90),
+        /** At most this many open follow-ups per task (set_followup refuses more). */
+        max_open_per_task: z.number().int().min(1).max(10),
+        /** set_followup refuses a due date further out than this. */
+        max_days_ahead: z.number().int().min(1).max(365),
+      })
+      .strict(),
     memory: z.object({ max_context_tokens: z.number().int().min(500).max(100_000) }).strict(),
     schedules: z
       .array(

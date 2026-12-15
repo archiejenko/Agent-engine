@@ -58,6 +58,7 @@ import {
   recordBreach,
   recordContactBlocked,
   registerClaimTools,
+  registerDepartmentTools,
   registerIntegrationTools,
   registerLetterTools,
   registerMailboxTools,
@@ -378,6 +379,8 @@ export class AgentService {
     });
     registerLetterTools(this.tools, { storage: d.storage, cfg: this.infra });
     registerMailboxTools(this.tools, { mailbox: storageMailbox(d.storage) });
+    // Departments plan PR 3: set_followup (internal; the department's timers).
+    registerDepartmentTools(this.tools, { storage: d.storage });
     // Integrations (I1): every outside tool in integrations.json, through this same registry.
     registerIntegrationTools(this.tools, {
       storage: d.storage,

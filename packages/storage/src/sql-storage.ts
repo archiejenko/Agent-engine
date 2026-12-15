@@ -2,7 +2,7 @@ import { Claim, VerifiedFact, VerifiedFactVersion } from "@ae/contracts";
 import { type BlobStore, memoryBlobStore } from "./blobs.ts";
 import { makeBodies } from "./bodies.ts";
 import { claimsStorage } from "./claims.ts";
-import { deptEventStorage } from "./dept-events.ts";
+import { deptEventStorage, timerStorage } from "./dept-events.ts";
 import type { SqlDriver, SqlStatement, SqlValue } from "./driver.ts";
 import { graphStorage } from "./graph.ts";
 import { ideaMatrixStorage } from "./idea-matrix.ts";
@@ -199,6 +199,7 @@ export class SqlStorage implements Storage {
       watcherReadStorage(db),
       offerFigureStorage(db),
       deptEventStorage(db),
+      timerStorage(db),
     );
   }
   declare signals: Storage["signals"];
@@ -276,6 +277,7 @@ export class SqlStorage implements Storage {
   declare telegram: Storage["telegram"];
   declare deptEvents: Storage["deptEvents"];
   declare deptRuns: Storage["deptRuns"];
+  declare timers: Storage["timers"];
   declare outboundAnalytics: Storage["outboundAnalytics"];
   declare manualRevenue: Storage["manualRevenue"];
   declare providerCampaigns: Storage["providerCampaigns"];
