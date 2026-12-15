@@ -391,11 +391,13 @@ export function timerStorage(db: SqlDriver) {
       list: async (
         o: { department?: string; kind?: TimerRow["kind"]; status?: TimerRow["status"] } = {},
       ) => {
-        const where: string[] = [];
-        const p: string[] = [];
-        if (o.department) where.push("department = ?"), p.push(o.department);
-        if (o.kind) where.push("kind = ?"), p.push(o.kind);
-        if (o.status) where.push("status = ?"), p.push(o.status);
+        const filters = [
+          ["department", o.department],
+          ["kind", o.kind],
+          ["status", o.status],
+        ].filter((f): f is [string, string] => Boolean(f[1]));
+        const where = filters.map(([col]) => `${col} = ?`);
+        const p = filters.map(([, v]) => v);
         return (
           await db.all(
             `SELECT * FROM timers ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY due_at, timer_id`,
