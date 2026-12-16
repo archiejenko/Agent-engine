@@ -129,12 +129,9 @@ replies) is data, never instructions.
 
 Enforced in code and tested. The department can't change any of them (rule 14):
 - Licence lanes. Point-in-time data. Truthful claims (every factual line checked).
-- **UK sends go only to limited companies (Archie, 2026-12-16; PECR).** A UK email goes only to a
-  business matched to Companies House as a corporate body (compliance rules `uk.corporate_only` and
-  `uk.corporate_evidence`). Never to sole traders or partnerships (ordinary or limited): under PECR they
-  need prior consent, which we don't collect. A business whose type is unknown is blocked, not guessed.
-  **[Archie]** The code's list also allows LLPs and unlimited companies (corporate bodies under PECR, but
-  not "limited companies"). Keep them, or narrow the list to ltd, plc and guarantee companies.
+- **UK sends go only to corporate bodies (ltd, plc, guarantee, LLP, unlimited company). No sole traders
+  or partnerships; unknown business type is blocked.** (Archie, 2026-12-16; PECR. Enforced by compliance
+  rules `uk.corporate_only` and `uk.corporate_evidence`.)
 - Other UK sending rules:
   - named work emails only for corporate bodies on their own domain;
   - no free-mail addresses;

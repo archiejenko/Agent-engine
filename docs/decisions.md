@@ -2926,8 +2926,9 @@ Archie approved step 2 (2026-12-16) and asked for step 3 on its own branch based
    1.50 and `daily_spend_gbp` to cover mapping (`outbound-go-live.md` D3b); the daily cap is the real spend
    guard. Step 4 requirement: a deferred call becomes a card Archie can answer, never a silent refusal
    (`departments-plan.md`, step 4).
-2. **Spec.** Archie edits and signs it. Added: UK sends go only to limited companies (no sole traders or
-   partnerships, PECR). US sending is `[Archie: pending]` (target market UK + US).
+2. **Spec.** Archie edits and signs it. Added: UK sends go only to corporate bodies (ltd, plc, guarantee, LLP,
+   unlimited company); no sole traders or partnerships; unknown type blocked (PECR: corporate bodies vs
+   individuals). Company types unchanged in the compliance rules. US sending is `[Archie: pending]` (target market UK + US).
 3. **Assumed numbers accepted:** facts cap 2,000 tokens; `lessons` budget £2/month, £0.25/hour; 3 lessons
    distilled per tick. They stay labelled assumed (rule 23) until real use retunes them.
 4. **Reply drafts teach lessons.** A drafted reply goes on a `draft` card ("Reply draft for …", playbook
