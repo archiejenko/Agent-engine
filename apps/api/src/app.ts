@@ -19,6 +19,7 @@ import {
   entityOfRef,
   externalActionsAllowed,
   feedIsStale,
+  goLiveRefusal,
   handleTelegramUpdate,
   K,
   lastOutreachTask,
@@ -30,6 +31,7 @@ import {
   queuePaused,
   recordOutcome,
   requestAndDecide,
+  runPolicyProbe,
   setKillSwitch,
   setQueuePaused,
   setSpendTier,
@@ -941,6 +943,14 @@ export function createApp(deps: AppDeps) {
     });
   });
 
+  // Departments step 2 go-live check (docs/runbooks/dept-step2-deploy.md): one do-nothing dry-run tool
+  // call through the real registry, so the run log shows a policy verdict. Refused unless the global
+  // switch is ON, so it can only ever be a dry run.
+  app.post("/api/controls/policy-probe", async (c) => {
+    const r = await runPolicyProbe(deps.storage(c.env), loadInfraConfig());
+    return r.ok ? c.json(r) : c.json({ error: "probe_refused", reason: r.reason }, 409);
+  });
+
   app.post("/api/controls/kill", async (c) => {
     const b = z
       .object({
@@ -950,6 +960,12 @@ export function createApp(deps: AppDeps) {
       .safeParse(await c.req.json().catch(() => null));
     if (!b.success) return c.json({ error: "bad_request" }, 400);
     const storage = deps.storage(c.env);
+    // Go-live prerequisite (departments step 2): sending can't go live until a dry run has recorded a
+    // policy verdict. Switching ON (stopping) is never refused.
+    if (b.data.scope === "global" && !b.data.on) {
+      const why = await goLiveRefusal(storage);
+      if (why) return c.json({ error: "go_live_prerequisite", reason: why }, 409);
+    }
     await setKillSwitch(storage, b.data.scope, b.data.on, "archie (dashboard)");
     // Review fix 4: switching a kill switch ON pauses the Smartlead campaigns too, read back. The
     // answer says what Smartlead confirmed; an unconfirmed pause is also an urgent incident.

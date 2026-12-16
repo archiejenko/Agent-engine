@@ -10,6 +10,8 @@ import { vitestGate } from "./vitest-gate.ts";
  *   goes out exactly once; £0 spends proceed at a £0 threshold; a dry run records the verdict and
  *   continues, still under the spend caps; nothing can write a spec or the levels file; CODEOWNERS
  *   covers them.
+ * - go-live-prerequisite.test.ts: Go live is refused until a dry run has recorded a policy verdict; the
+ *   policy probe makes that dry run (global switch ON only) and writes its verdict to the run log.
  * - architecture.test.ts: only keys.ts reads keys; CODEOWNERS covers the safety layer (rule 14).
  * - spend-gateway.test.ts and global-cap.test.ts: the existing caps still hold with the new scope.
  * Everything runs on fakes and scratch SQLite; nothing external happens.
@@ -19,6 +21,10 @@ const FILES = [
   {
     file: "packages/infra/src/__tests__/dept-policy.test.ts",
     what: "action policy + department cap",
+  },
+  {
+    file: "apps/api/src/go-live-prerequisite.test.ts",
+    what: "go-live prerequisite (policy verdicts before Go live)",
   },
   { file: "tests/architecture.test.ts", what: "architecture (keys.ts only; rule 14 CODEOWNERS)" },
   { file: "packages/infra/src/__tests__/spend-gateway.test.ts", what: "spend gateway" },

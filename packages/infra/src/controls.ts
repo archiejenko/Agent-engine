@@ -19,6 +19,13 @@ export const K = {
    */
   queuePaused: "queue:paused",
   /**
+   * Departments step 2 go-live prerequisite (Archie, 2026-12-16): set by the policy probe
+   * (departments/probe.ts) once its dry-run call's verdict is in the run log. Only the step 2 code writes
+   * it, so its presence proves PR #8 is deployed and verdicts reach the run log. The dashboard refuses to
+   * switch the global kill switch off until it exists.
+   */
+  policyVerdictSeen: "policy:dry_run_verdict_seen",
+  /**
    * Review M1 (2026-12-14): a MONEY pause of the task queue, written only when a spend cap refuses a
    * call. Its own key, so a cap refusal can never overwrite or hide a safety pause. It stops paid work
    * (`queuePaused()` reads both keys) but is not a sending pause.
@@ -170,4 +177,15 @@ export async function checkSpend(
     });
     throw new SpendCapError(problems.join(", "));
   }
+}
+
+/**
+ * Why the global switch must not go OFF yet (null = it may). Departments step 2 prerequisite: a dry run
+ * must have recorded a policy verdict in the run log first (outbound-go-live.md D4).
+ */
+export async function goLiveRefusal(storage: Storage): Promise<string | null> {
+  const seen = await storage.controls.get<{ at: string }>(K.policyVerdictSeen);
+  return seen
+    ? null
+    : "PR #8 (department policy) must be deployed and a dry run must show policy verdicts in the run log before sending can go live (outbound-go-live.md D4)";
 }

@@ -93,6 +93,9 @@ const NOT_APPROVALS = new Set([
   // Core build Phase 4: Archie types in money that arrived outside Stripe/x402 (labelled "manual"). It
   // records a fact; it approves, spends and sends nothing, and learning never reads it (rule 12).
   "/api/revenue/manual",
+  // Departments step 2 go-live check (Archie, 2026-12-16): one do-nothing tool call, refused unless the
+  // global switch is ON, so it is always a dry run. It approves, spends and sends nothing.
+  "/api/controls/policy-probe",
 ]);
 describe("one decisions path (rule 18)", () => {
   const writes = sourceFiles(DASH).flatMap((f) =>

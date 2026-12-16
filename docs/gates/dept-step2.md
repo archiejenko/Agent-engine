@@ -1,6 +1,6 @@
 # Phase dept-step2 gate report
 
-Generated 2026-12-15T22:53:28.886Z on SYNTHETIC data with fake external systems.
+Generated 2026-12-16T16:53:09.514Z on SYNTHETIC data with fake external systems.
 
 | Criterion | Status | Evidence |
 |---|---|---|
@@ -65,6 +65,11 @@ Generated 2026-12-15T22:53:28.886Z on SYNTHETIC data with fake external systems.
 | action policy + department cap: P3: in dry run a defer is recorded and the dry run carries on a send that would wait for Archie runs dry, with the verdict in the run log | passed (synthetic) | packages/infra/src/__tests__/dept-policy.test.ts passed |
 | action policy + department cap: P3: in dry run a defer is recorded and the dry run carries on wallet_spend is still blocked in dry run | passed (synthetic) | packages/infra/src/__tests__/dept-policy.test.ts passed |
 | action policy + department cap: P3: in dry run a defer is recorded and the dry run carries on a paid call in dry run still meets the spend caps, and spends nothing | passed (synthetic) | packages/infra/src/__tests__/dept-policy.test.ts passed |
+| go-live prerequisite (policy verdicts before Go live): go-live prerequisite: policy verdicts in the run log refuses Go live before any dry-run verdict, and the switch stays ON | passed (synthetic) | apps/api/src/go-live-prerequisite.test.ts passed |
+| go-live prerequisite (policy verdicts before Go live): go-live prerequisite: policy verdicts in the run log allows Go live once a dry run has recorded a verdict | passed (synthetic) | apps/api/src/go-live-prerequisite.test.ts passed |
+| go-live prerequisite (policy verdicts before Go live): go-live prerequisite: policy verdicts in the run log never refuses stopping (switching the global switch ON) | passed (synthetic) | apps/api/src/go-live-prerequisite.test.ts passed |
+| go-live prerequisite (policy verdicts before Go live): the policy probe: the dry run the prerequisite asks for with the global switch ON: one dry-run call, its verdict in the run log, then Go live is allowed | passed (synthetic) | apps/api/src/go-live-prerequisite.test.ts passed |
+| go-live prerequisite (policy verdicts before Go live): the policy probe: the dry run the prerequisite asks for refuses with the global switch OFF (it may only ever be a dry run) | passed (synthetic) | apps/api/src/go-live-prerequisite.test.ts passed |
 | architecture (keys.ts only; rule 14 CODEOWNERS): architecture: database access only through the Storage interface finds source files to check | passed (synthetic) | tests/architecture.test.ts passed |
 | architecture (keys.ts only; rule 14 CODEOWNERS): architecture: database access only through the Storage interface no better-sqlite3 outside storage and composition roots | passed (synthetic) | tests/architecture.test.ts passed |
 | architecture (keys.ts only; rule 14 CODEOWNERS): architecture: database access only through the Storage interface no D1Database outside storage and composition roots | passed (synthetic) | tests/architecture.test.ts passed |
