@@ -34,6 +34,7 @@ export * from "./ledger.ts";
 export * from "./letters/render.ts";
 export * from "./lift.ts";
 export * from "./mailbox.ts";
+export * from "./memory.ts";
 export * from "./metered-model.ts";
 export * from "./missions.ts";
 export * from "./model-jobs.ts";

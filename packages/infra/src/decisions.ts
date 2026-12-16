@@ -155,7 +155,7 @@ export async function syncDecisions(d: DecisionDeps): Promise<number> {
     const entity = t.source_ref.match(/:entity:([A-Z0-9]{8})$/)?.[1] ?? "";
     const st = t.state as {
       awaiting?: { kind: string; item: unknown };
-      outputs?: { company_brief?: unknown };
+      outputs?: { company_brief?: unknown; triage?: unknown };
     };
     const est = await estimatePaid(storage, cfg, t.playbook);
     if (isOpportunityDraftTask(t)) {
@@ -199,6 +199,9 @@ export async function syncDecisions(d: DecisionDeps): Promise<number> {
         awaiting: st.awaiting ?? null,
         brief: st.outputs?.company_brief ?? null,
         cost_gbp: t.cost_gbp,
+        // Departments step 3: a reply draft's lesson topic (Archie's "No, here's why" on this card is
+        // loaded by the next reply run on the same kind of reply).
+        ...(t.playbook === "post_reply" ? { topics: replyDraftTopics(st.outputs?.triage) } : {}),
       },
       synthetic: t.synthetic,
     });
@@ -634,6 +637,12 @@ export type DashboardRequest = {
   money_at_stake_gbp?: number;
   context?: unknown;
 };
+
+/** The lesson topic of a reply draft: `reply:<triage>` (interested, question, price, not_now, complaint). */
+export function replyDraftTopics(triage: unknown): string[] {
+  const t = (triage as { triage?: unknown } | null | undefined)?.triage;
+  return typeof t === "string" && /^[a-z_]{1,30}$/.test(t) ? [`reply:${t}`] : [];
+}
 
 /**
  * Opens a decision for something Archie asked for on the dashboard (raise a spend tier, promote, pin or

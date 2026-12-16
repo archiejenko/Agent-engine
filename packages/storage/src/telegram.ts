@@ -74,6 +74,29 @@ const toAsk = (r: Record<string, unknown>): TelegramAskRow => ({
   answered_at: (r.answered_at as string | null) ?? null,
 });
 
+/** Departments step 3: a "No, here's why" prompt waiting for (or used by) Archie's reply. */
+export interface TelegramReasonRow {
+  prompt_message_id: number;
+  decision_id: string;
+  code: string;
+  prompted_at: string;
+  status: "prompted" | "used";
+  reason: string | null;
+  used_at: string | null;
+  lesson_path: string | null;
+}
+
+const toReason = (r: Record<string, unknown>): TelegramReasonRow => ({
+  prompt_message_id: Number(r.prompt_message_id),
+  decision_id: r.decision_id as string,
+  code: r.code as string,
+  prompted_at: r.prompted_at as string,
+  status: r.status as TelegramReasonRow["status"],
+  reason: (r.reason as string | null) ?? null,
+  used_at: (r.used_at as string | null) ?? null,
+  lesson_path: (r.lesson_path as string | null) ?? null,
+});
+
 export function telegramStorage(db: SqlDriver) {
   return {
     telegram: {
@@ -237,6 +260,48 @@ export function telegramStorage(db: SqlDriver) {
               [limit],
             )
           ).map(toAsk),
+      },
+      /** Departments step 3: reject-with-reason prompts (migration 0056). */
+      reasons: {
+        add: async (r: {
+          prompt_message_id: number;
+          decision_id: string;
+          code: string;
+          prompted_at: string;
+        }) => {
+          await db.run(
+            "INSERT OR IGNORE INTO telegram_reasons (prompt_message_id, decision_id, code, prompted_at) VALUES (?, ?, ?, ?)",
+            [r.prompt_message_id, r.decision_id, r.code, r.prompted_at],
+          );
+        },
+        get: async (promptMessageId: number): Promise<TelegramReasonRow | null> => {
+          const [r] = await db.all("SELECT * FROM telegram_reasons WHERE prompt_message_id = ?", [
+            promptMessageId,
+          ]);
+          return r ? toReason(r) : null;
+        },
+        /** Takes the reply, once (compare-and-set): true for the first reply, false after. */
+        use: async (promptMessageId: number, reason: string, at: string): Promise<boolean> =>
+          (
+            await db.run(
+              "UPDATE telegram_reasons SET status = 'used', reason = ?, used_at = ? WHERE prompt_message_id = ? AND status = 'prompted'",
+              [reason, at, promptMessageId],
+            )
+          ).changes === 1,
+        /** Reasons given whose lesson isn't saved yet (the departments job writes them). */
+        withoutLesson: async (limit = 10): Promise<TelegramReasonRow[]> =>
+          (
+            await db.all(
+              "SELECT * FROM telegram_reasons WHERE status = 'used' AND lesson_path IS NULL ORDER BY used_at LIMIT ?",
+              [limit],
+            )
+          ).map(toReason),
+        setLesson: async (promptMessageId: number, path: string) => {
+          await db.run("UPDATE telegram_reasons SET lesson_path = ? WHERE prompt_message_id = ?", [
+            path,
+            promptMessageId,
+          ]);
+        },
       },
       /**
        * Follow-up 3: the rolling 24-hour total approved from Telegram (migration 0051). Saying no is

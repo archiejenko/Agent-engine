@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { BUNDLED_DEPARTMENTS } from "./departments.generated.ts";
 import {
   departmentForKind,
+  departmentForLessons,
   departmentOfAgent,
   InvalidDepartmentSpecError,
   loadDepartments,
@@ -108,6 +109,46 @@ describe("department spec (departments plan PR 1)", () => {
         "schedules: []",
         "schedules:\n  - { id: x, reason: y, recurrence: { every_minutes: 1 } }",
       ),
+    );
+  });
+
+  it("step 3: the prose is a draft until Archie signs it, with a date", async () => {
+    const d = await parseDepartmentSpec("outbound", OUTBOUND);
+    expect(d.spec.prose).toEqual({ status: "draft" });
+    const signed = swap(
+      "prose: { status: draft }",
+      'prose: { status: signed, signed_by: archie, signed_at: "2026-12-20" }',
+    );
+    expect((await parseDepartmentSpec("outbound", signed)).spec.prose).toMatchObject({
+      status: "signed",
+    });
+    await refused(swap("prose: { status: draft }", "prose: { status: signed, signed_by: archie }"));
+    await refused(
+      swap(
+        "prose: { status: draft }",
+        'prose: { status: signed, signed_by: agent, signed_at: "2026-12-20" }',
+      ),
+    );
+  });
+
+  it("step 3: memory numbers are checked, and each decision type teaches one department", async () => {
+    await refused(swap("facts_max_tokens: 2000", "facts_max_tokens: 6000"));
+    const depts = await loadDepartments();
+    expect(departmentForLessons(depts, "tool_send")).toBe("outbound");
+    expect(departmentForLessons(depts, "ticket")).toBeNull();
+    // Two departments that split the agents and events cleanly but both learn from the same cards.
+    const first = swap(
+      "agents: [researcher, market_mapper, list_builder, enricher, campaign_manager]",
+      "agents: [researcher, market_mapper, list_builder, enricher]",
+    ).replace("handles: [reply_received, timer_due]", "handles: [reply_received]");
+    const second = OUTBOUND.replace("department: outbound", "department: second")
+      .replace(
+        "agents: [researcher, market_mapper, list_builder, enricher, campaign_manager]",
+        "agents: [campaign_manager]",
+      )
+      .replace("handles: [reply_received, timer_due]", "handles: [timer_due]");
+    await expect(loadDepartments({ outbound: first, second })).rejects.toThrow(
+      /lessons from tool_send decisions also go to/,
     );
   });
 });

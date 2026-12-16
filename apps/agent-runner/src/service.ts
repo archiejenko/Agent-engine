@@ -150,6 +150,17 @@ export const PLAYBOOK_IMPLS = new Map<string, PlaybookImpl>([
   ["post_reply", POST_REPLY],
 ]);
 
+/** Deterministic: restates Archie's feedback as the "why" and a rule built from the first topic. */
+export function fakeLessonDistiller(r: ModelRequest): string {
+  const u = JSON.parse(r.user) as { archies_feedback?: string; topics?: string[] };
+  const fb = (u.archies_feedback ?? "").replace(/\s+/g, " ").trim().slice(0, 300);
+  return JSON.stringify({
+    why: `Archie rejected it because: ${fb || "no reason given"}`.slice(0, 600),
+    principle:
+      `On ${u.topics?.[0] ?? "this topic"}, apply Archie's feedback before drafting.`.slice(0, 300),
+  });
+}
+
 /** The deterministic fake model used everywhere until cutover. */
 export function fakeModel(): FakeModel {
   return new FakeModel({
@@ -163,6 +174,8 @@ export function fakeModel(): FakeModel {
     graph_plan: fakePlanner,
     // v4: reply handling's classifier (handle_reply@1), the same fake the node evals use.
     handle_reply: NODE_FAKE_HANDLERS.handle_reply as (r: ModelRequest) => string,
+    // Departments step 3: a lesson's "why it was wrong" and "principle" (typed JSON, checked by code).
+    lesson_distill: fakeLessonDistiller,
   });
 }
 

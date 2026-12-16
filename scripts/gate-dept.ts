@@ -5,6 +5,7 @@ import { gateMarkdown } from "@ae/agent-runner";
 import { openSqliteStorage } from "@ae/storage/sqlite";
 import { runDeptStep1Gate } from "../apps/api/src/gates/dept-step1.ts";
 import { runDeptStep2Gate } from "../apps/api/src/gates/dept-step2.ts";
+import { runDeptStep3Gate } from "../apps/api/src/gates/dept-step3.ts";
 import { ROOT } from "./lib.ts";
 
 // Departments plan gates: `pnpm gate:dept --step N` writes docs/gates/dept-stepN.md
@@ -19,6 +20,7 @@ const GATES: Record<
 > = {
   "1": runDeptStep1Gate,
   "2": runDeptStep2Gate,
+  "3": runDeptStep3Gate,
 };
 const run = GATES[values.step as string];
 if (!run) throw new Error(`no departments gate for step ${values.step}`);

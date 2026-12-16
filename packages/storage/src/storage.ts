@@ -5,6 +5,7 @@ import type { GraphStorage } from "./graph.ts";
 import type { IdeaMatrixStorage } from "./idea-matrix.ts";
 import type { IdeasStorage } from "./ideas.ts";
 import type { LettersStorage } from "./letters.ts";
+import type { MemoryObjects } from "./memory-objects.ts";
 import type { OfferFigureStorage } from "./offer-figures.ts";
 import type { OsStorage } from "./os.ts";
 import type { OutboundStorage } from "./outbound.ts";
@@ -118,6 +119,8 @@ export interface Storage
     OfferFigureStorage,
     DeptEventStorage,
     TimerStorage {
+  /** Departments step 3: department memory, versioned in R2 (data/blobs locally, memory in tests). */
+  memory: MemoryObjects;
   runs: {
     start(input: { kind: string; config_versions?: Record<string, string> }): Promise<Run>;
     finish(runId: string, status: Exclude<RunStatus, "running">): Promise<void>;
