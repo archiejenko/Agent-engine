@@ -7,14 +7,23 @@ import {
   zonedDate,
   zonedParts,
 } from "@ae/config";
+import { departmentForLessons } from "@ae/config/departments";
 import { telegramMayDecide } from "@ae/guardrails";
 import { type TelegramApi, type TelegramButton, TelegramError } from "@ae/ports";
 import type { DecisionRow } from "@ae/storage";
 import { effectiveDeadline } from "../decisions.ts";
+import { bundledDepartments } from "../departments/registry.ts";
 import { buildDigest } from "../digest.ts";
 import { scrubError } from "../tickets.ts";
 import { alertText, dashboardLink, decisionText, digestText } from "./format.ts";
-import { ASK_OPTION, closeCard, enabled, newCode, type TelegramDeps } from "./webhook.ts";
+import {
+  ASK_OPTION,
+  closeCard,
+  enabled,
+  newCode,
+  REASON_OPTION,
+  type TelegramDeps,
+} from "./webhook.ts";
 
 /**
  * Core build Phase 3: what we send to Archie's phone, once per cron tick (every 5 minutes).
@@ -214,8 +223,13 @@ async function sendCard(
   for (const o of x.options)
     if ((await telegramMayDecide(d.storage, x, o.key, cfg, now)).ok) allowed.push(o.key);
   const expires = new Date(now.getTime() + cfg.code_ttl_days * 86_400_000).toISOString();
+  // Departments step 3: on a card whose type a department learns from, "No, here's why" asks for Archie's
+  // reason; Archie's reply rejects the card and becomes a lesson. Only where a plain "reject" is allowed here.
+  const learns =
+    allowed.includes("reject") && departmentForLessons(await bundledDepartments(), x.type) !== null;
   const codes = [
     ...allowed.map((option) => ({ code: newCode("d"), option })),
+    ...(learns ? [{ code: newCode("d"), option: REASON_OPTION }] : []),
     { code: newCode("a"), option: ASK_OPTION },
   ];
   await d.storage.telegram.codes.add(
@@ -227,7 +241,8 @@ async function sendCard(
       expires_at: expires,
     })),
   );
-  const label = (key: string) => x.options.find((o) => o.key === key)?.label ?? key;
+  const label = (key: string) =>
+    key === REASON_OPTION ? "No, here's why" : (x.options.find((o) => o.key === key)?.label ?? key);
   const buttons: TelegramButton[][] = [];
   const decide = codes.filter((c) => c.option !== ASK_OPTION);
   for (let i = 0; i < decide.length; i += 2)

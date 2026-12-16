@@ -88,6 +88,8 @@ const CORE = [
   "telegram_messages",
   "telegram_asks",
   "telegram_approvals",
+  // departments step 3: reject-with-reason prompts
+  "telegram_reasons",
   // departments plan PR 2: the per-department event inbox and its run log
   "events",
   "dept_runs",

@@ -99,7 +99,36 @@ export const DepartmentSpec = z
         max_days_ahead: z.number().int().min(1).max(365),
       })
       .strict(),
-    memory: z.object({ max_context_tokens: z.number().int().min(500).max(100_000) }).strict(),
+    /**
+     * Departments step 3: memory. Tokens are estimated in code (4 characters ≈ 1 token). Every run loads
+     * the facts files first, so they may use at most `facts_max_tokens` of the budget; lessons from Archie's
+     * reject-with-reason on decision types in `lessons_from` are this department's; at most
+     * `distill_per_tick` new lessons a tick get their "why" and "principle" written by a model.
+     */
+    memory: z
+      .object({
+        max_context_tokens: z.number().int().min(500).max(100_000),
+        facts_max_tokens: z.number().int().min(100).max(50_000).default(2000),
+        lessons_from: z.array(z.string().regex(/^[a-z][a-z0-9_]{1,40}$/)).default([]),
+        distill_per_tick: z.number().int().min(0).max(20).default(3),
+      })
+      .strict(),
+    /**
+     * Departments step 3: the prose is Archie's to edit and sign. Until he does, it's a draft: code
+     * treats it as a draft (agents don't load it as instructions).
+     */
+    prose: z
+      .discriminatedUnion("status", [
+        z.object({ status: z.literal("draft") }).strict(),
+        z
+          .object({
+            status: z.literal("signed"),
+            signed_by: z.literal("archie"),
+            signed_at: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+          })
+          .strict(),
+      ])
+      .default({ status: "draft" }),
     schedules: z
       .array(
         z
@@ -188,6 +217,8 @@ export async function parseDepartmentSpec(
     );
   if (new Set(spec.schedules.map((s) => s.id)).size !== spec.schedules.length)
     problems.push("two schedules share an id");
+  if (spec.memory.facts_max_tokens >= spec.memory.max_context_tokens)
+    problems.push("memory.facts_max_tokens must leave room under memory.max_context_tokens");
 
   // The nine sections, each exactly once, in order.
   const body = m[2] as string;
@@ -240,6 +271,16 @@ export async function loadDepartments(
         );
       kinds.set(k, d.spec.department);
     }
+  const lessonTypes = new Map<string, string>();
+  for (const d of out.values())
+    for (const t of d.spec.memory.lessons_from) {
+      if (lessonTypes.has(t))
+        throw new InvalidDepartmentSpecError(
+          d.spec.department,
+          `lessons from ${t} decisions also go to ${lessonTypes.get(t)}`,
+        );
+      lessonTypes.set(t, d.spec.department);
+    }
   const missing = (o.agentIds ?? AgentId.options).filter(
     (a) => !(SYSTEM_AGENTS as readonly string[]).includes(a) && !owner.has(a),
   );
@@ -252,6 +293,16 @@ export async function loadDepartments(
 export function departmentOfAgent(depts: Map<string, Department>, agent: string): string | null {
   for (const d of depts.values())
     if ((d.spec.agents as string[]).includes(agent)) return d.spec.department;
+  return null;
+}
+
+/** The department that learns from Archie's reasons on this decision type, or null. */
+export function departmentForLessons(
+  depts: Map<string, Department>,
+  decisionType: string,
+): string | null {
+  for (const d of depts.values())
+    if (d.spec.memory.lessons_from.includes(decisionType)) return d.spec.department;
   return null;
 }
 

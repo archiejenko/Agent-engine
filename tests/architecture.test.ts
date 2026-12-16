@@ -854,6 +854,7 @@ describe("spend: one gateway for every model and paid call (review fix 1+2)", ()
       "packages/ports/src/model.ts", // FakeBatchModel answering with its fake model
       "packages/infra/src/idea-cards.ts", // service.model; system "idea_questions"
       "packages/infra/src/telegram/ask.ts", // SpendGateway in the same file
+      "packages/infra/src/memory.ts", // departments step 3: rt.service.model (gateway); system "lessons"
       "packages/infra/src/watcher/explain.ts", // SpendGateway in the same file
       "packages/infra/src/keys.ts", // keyedModel: the key-injecting layer under the gateway
       "packages/infra/src/playbooks/sme_outreach.ts", // ctx.model = the runner's gateway model

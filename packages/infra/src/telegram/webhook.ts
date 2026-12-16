@@ -4,6 +4,7 @@ import type { TelegramApi, TelegramButton } from "@ae/ports";
 import type { DecisionRow, Storage } from "@ae/storage";
 import { K, queuePaused, setKillSwitch, setQueuePaused } from "../controls.ts";
 import { type DecisionDeps, DecisionError, decide, effectiveDeadline } from "../decisions.ts";
+import { lessonFromRejection } from "../departments/lessons.ts";
 import { createTicket, requestApproval } from "../tickets.ts";
 import { dashboardLink, decidedLine, esc, londonTime, safe } from "./format.ts";
 
@@ -80,6 +81,7 @@ export type UpdateOutcome =
   | `refused:${string}`
   | `decided:${string}`
   | `ask:${string}`
+  | `reason:${string}`
   | `command:${string}`
   | "answered:help";
 
@@ -104,6 +106,11 @@ export function newCode(prefix: "d" | "a"): string {
 
 /** The option key that marks an Ask button's code (never a real decision option). */
 export const ASK_OPTION = "__ask";
+/**
+ * Departments step 3: the option key of a "No, here's why" button. Pressing it only asks for the reason;
+ * Archie's reply rejects the card (the plain "reject" option, through decide()) and writes a lesson.
+ */
+export const REASON_OPTION = "__reject_reason";
 
 const isUpdate = (u: unknown): u is TelegramUpdate =>
   typeof u === "object" &&
@@ -155,6 +162,8 @@ async function route(
     if (!d.api) return "ignored:no_bot";
     if (!(await enabled(d.storage))) return "ignored:off";
     if (m.reply_to_message) {
+      const why = await d.storage.telegram.reasons.get(m.reply_to_message.message_id);
+      if (why) return onReasonReply(d, cfg, d.api, why.prompt_message_id, m.text ?? "");
       const ask = await d.storage.telegram.asks.get(m.reply_to_message.message_id);
       if (ask) return onAskReply(d, cfg, d.api, ask.prompt_message_id, m.text ?? "");
     }
@@ -205,6 +214,7 @@ async function onButton(
     return "refused:code";
   }
   if (row.option === ASK_OPTION) return onAskButton(d, api, x, answer);
+  if (row.option === REASON_OPTION) return onReasonButton(d, cfg, api, x, code, answer);
   if (x.status !== "open") {
     await answer("Already decided.");
     await closeCard(d, api, x);
@@ -308,6 +318,110 @@ async function onAskReply(
     });
   if (d.enqueueAsk) await d.enqueueAsk(promptId);
   return "ask:asked";
+}
+
+// ---- Reject with a reason (departments step 3)
+
+async function onReasonButton(
+  d: TelegramDeps,
+  cfg: TelegramConfig,
+  api: TelegramApi,
+  x: DecisionRow,
+  code: string,
+  answer: (t: string) => Promise<void>,
+): Promise<UpdateOutcome> {
+  if (x.status !== "open") {
+    await answer("Already decided.");
+    await closeCard(d, api, x);
+    return "refused:closed";
+  }
+  const v = await telegramMayDecide(d.storage, x, "reject", cfg, new Date(at(d)));
+  if (!v.ok) {
+    await answer(`Not from Telegram: ${v.reason}.`);
+    return "refused:policy";
+  }
+  // The code is spent only when the reply decides, so the prompt can't be skipped past.
+  const prompt = await api.sendMessage({
+    chat_id: d.chatId as string,
+    text: `Why not: <b>${safe(x.summary.slice(0, 200))}</b>?\n<i>Reply to this message in your own words. Your reply rejects the card and is saved word for word as a lesson the department loads next time.</i>`,
+    force_reply_placeholder: "Why not?",
+  });
+  await d.storage.telegram.reasons.add({
+    prompt_message_id: prompt.message_id,
+    decision_id: x.id,
+    code,
+    prompted_at: at(d),
+  });
+  await answer("Type your reason as a reply.");
+  return "reason:prompted";
+}
+
+async function onReasonReply(
+  d: TelegramDeps,
+  cfg: TelegramConfig,
+  api: TelegramApi,
+  promptId: number,
+  text: string,
+): Promise<UpdateOutcome> {
+  const reason = text.trim().slice(0, 2000);
+  if (!reason) return "ignored:other";
+  const now = at(d);
+  const row = await d.storage.telegram.reasons.get(promptId);
+  const x = row ? await d.storage.decisions.get(row.decision_id) : null;
+  if (!row || !x) return "ignored:other";
+  if (row.status !== "prompted") {
+    await say(d, api, "That reason was already given. Tap the button again for a new one.", true);
+    return "refused:reason_used";
+  }
+  if (x.status !== "open") {
+    await say(d, api, "That card was already decided, so your reason wasn't recorded.", true);
+    return "refused:closed";
+  }
+  const code = await d.storage.telegram.codes.get(row.code);
+  if (!code || code.used_at || code.expires_at <= now) {
+    await say(d, api, "That button has expired. Open the decision on the dashboard.", true);
+    return "refused:code";
+  }
+  const v = await telegramMayDecide(d.storage, x, "reject", cfg, new Date(now));
+  if (!v.ok) {
+    await say(d, api, `Not from Telegram: ${esc(v.reason)}.`, true);
+    return "refused:policy";
+  }
+  if (!(await d.storage.telegram.reasons.use(promptId, reason, now))) return "refused:reason_used";
+  if (!(await d.storage.telegram.codes.spend(row.code, now))) return "refused:code";
+  try {
+    await decide(
+      d.decisions,
+      x.id,
+      "reject",
+      "archie (telegram)",
+      {},
+      {
+        channel: "telegram",
+        comment: reason,
+      },
+    );
+  } catch (e) {
+    const why = e instanceof DecisionError ? e.message : "it couldn't be applied";
+    await say(d, api, `Not done: ${esc(why)}`, true);
+    return `refused:${e instanceof DecisionError ? e.message.split(":")[0] : "error"}`;
+  }
+  await d.storage.telegram.codes.spendAllFor(x.id, now);
+  const closed = await d.storage.decisions.get(x.id);
+  if (closed) await closeCard(d, api, closed);
+  // The lesson. If memory can't be written now, the departments job writes it from this row later.
+  let saved = "";
+  try {
+    const l = closed ? await lessonFromRejection(d.storage, closed, reason, now) : null;
+    if (l) {
+      await d.storage.telegram.reasons.setLesson(promptId, l.path);
+      saved = ` Saved as a lesson for ${esc(l.department)}.`;
+    }
+  } catch {
+    saved = " The lesson will be saved on the next scheduled pass.";
+  }
+  await say(d, api, `Rejected.${saved}`, true);
+  return "decided:reject";
 }
 
 // ---- Commands

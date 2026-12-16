@@ -2857,7 +2857,7 @@ Plan: `brain/build-reports/departments-plan.md`.
 ## 2026-12-15: Departments step 2: the policy's open choices (Archie's review, 2026-12-15)
 
 The plan and decisions A–J didn't settle these. The first draft took the option that defers or blocks.
-Archie reviewed PR #8: P2, P4, P5 and P6 are **final**; P1 and P3 were changed as he asked.
+Archie reviewed PR #8: P2, P4, P5 and P6 are **final**; P1 and P3 were changed as Archie asked.
 
 - **Level 0 sends after approval (changed).** Level 0 defers every external action for Archie's approval;
   it doesn't forbid sending. A deferred call goes ahead, once, with Archie's recorded approval of exactly
@@ -2882,3 +2882,40 @@ Archie reviewed PR #8: P2, P4, P5 and P6 are **final**; P1 and P3 were changed a
 - **P6. Where the check sits. FINAL.** The policy runs after the static refusals (deny-list, step listing,
   role, lane, allocation gate) and before anything is reserved, recorded or attempted. `in_approved_campaign`
   is true only for a tool that needs an allocation, after the allocation gate has cleared it.
+
+## 2026-12-16: Departments step 3: the outbound spec prose and the memory store
+
+Archie approved step 2 (2026-12-16) and asked for step 3 on its own branch based on #8.
+
+- **Go-live prerequisite (Archie).** `docs/runbooks/outbound-go-live.md` (and `go-live.md`) now say: "PR #8
+  (department policy) is deployed and a dry run shows policy verdicts in the run log", above the step that
+  turns the global kill switch off. Code enforces it: `POST /api/controls/kill` refuses to turn the global
+  switch off until the policy check (`POST /api/controls/policy-probe`, Controls → "Run policy check (dry
+  run)") has written a verdict to the run log and read it back. Post-deploy checklist:
+  `docs/runbooks/dept-step2-deploy.md`.
+- **Memory lives in R2, with versions (Archie; replaces decision B, the Vault).** R2 has no object
+  versioning (checked in the Cloudflare docs, 2026-12-16), so each version is its own create-only object,
+  `memory/<path>/v/000001.json` (an `If-None-Match: *` put that fails if the object exists). Nothing is
+  overwritten; rollback writes a new version holding the old text. Locally the same layout sits under
+  `data/blobs` (create-only file writes).
+- **What a run loads, in order, whole files only, within `memory.max_context_tokens` (6,000):** the facts
+  (`instructions.md`, `index.md`, `reported.md`, together capped at `memory.facts_max_tokens`, 2,000),
+  `company/sources.md`, the task's `progress/<task_id>.md`, then the lessons whose topics match the run's
+  events, newest first. A file that doesn't fit is skipped and named. Tokens are estimated in code (4
+  characters ≈ 1 token). Each run logs a `memory_load` step: budget, used, each file loaded and why, each
+  file skipped.
+- **Lessons.** "No, here's why" on Telegram (only on card types in the spec's `memory.lessons_from`, and
+  only where a plain reject is allowed) asks for Archie's reason. Archie's reply rejects the card and is
+  saved verbatim as a lesson (what happened, Archie's feedback, why it was wrong, the principle). The why
+  and principle are written later by a model (`lesson_distill`, typed JSON checked by code) as a new
+  version labelled agent-written. Emails and phone numbers in a reason are removed and labelled, never
+  refused. If the lesson can't be saved at the time, the 5-minute departments job saves it later.
+- **Memory rules.** A run that touched outside content can't write memory (rule 4). No emails or phone
+  numbers in normal writes. `instructions.md` is Archie's only. `company/sources.md` is generated from
+  `sources.json`, never hand-kept.
+- **Lessons shape copy only.** Targeting still learns from ledger outcomes only (rule 12). No targeting
+  code loads lessons; step 4 adds the test that proves it.
+- **ASSUMED (rule 23):** the facts cap of 2,000 tokens; the `lessons` system budget (£2 a month, £0.25 an
+  hour, under `post_reply`); distilling 3 lessons a tick.
+- **The spec prose is a draft** (`prose: { status: draft }`) until Archie edits it and signs it
+  (`status: signed`, `signed_by: archie`, `signed_at`). No agent loads the prose as instructions yet.

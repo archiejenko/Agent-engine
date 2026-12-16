@@ -8,6 +8,7 @@ import { graphStorage } from "./graph.ts";
 import { ideaMatrixStorage } from "./idea-matrix.ts";
 import { ideasStorage } from "./ideas.ts";
 import { lettersStorage } from "./letters.ts";
+import { memoryObjects } from "./memory-objects.ts";
 import { offerFigureStorage } from "./offer-figures.ts";
 import { osStorage } from "./os.ts";
 import { outboundStorage } from "./outbound.ts";
@@ -165,12 +166,15 @@ export class SqlStorage implements Storage {
 
   /** Where large bodies go (data layer plan, step 3): R2 on Cloudflare, data/blobs locally. */
   readonly blobs: BlobStore;
+  /** Departments step 3: department memory (versioned objects in the same bucket, under memory/). */
+  readonly memory: Storage["memory"];
 
   constructor(
     private readonly db: SqlDriver,
     blobs: BlobStore = memoryBlobStore(),
   ) {
     this.blobs = blobs;
+    this.memory = memoryObjects(blobs);
     const bodies = makeBodies(blobs);
     Object.assign(
       this,
