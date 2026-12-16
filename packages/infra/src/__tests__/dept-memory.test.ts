@@ -15,6 +15,7 @@ import { fsBlobStore } from "@ae/storage/fs";
 import { openSqliteStorage } from "@ae/storage/sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { K } from "../controls.ts";
+import { replyDraftTopics, syncDecisions } from "../decisions.ts";
 import { departmentHandlers } from "../departments/handlers.ts";
 import { type DeptHandlers, recordEvent, runInboxOnce } from "../departments/inbox.ts";
 import { lessonFromRejection, memoryTick } from "../departments/lessons.ts";
@@ -37,6 +38,7 @@ import {
   writeProgress,
 } from "../memory.ts";
 import { handleTelegramUpdate, REASON_OPTION, telegramTick } from "../telegram/index.ts";
+import { ticketForTask } from "../tickets.ts";
 
 /**
  * Departments step 3: the outbound department's memory (R2, versioned) and Archie's reject-with-reason
@@ -546,6 +548,74 @@ describe("Telegram reject-with-reason writes a lesson the next run loads", () =>
       if (!r.ran) throw new Error(`no run: ${r.reason}`);
       return loaded(r.run_id);
     }
+  });
+
+  it("a reply draft: reject with a reason → lesson written → the next reply run on that kind of reply loads it", async () => {
+    // A post_reply draft waiting for Archie (the card the reply agent's drafts go on), triaged "price".
+    const ticket = await ticketForTask(
+      { storage, now: () => clock },
+      { source_ref: "probe:reply-draft", synthetic: false, actor: "test" },
+    );
+    await storage.tasks.insertIdempotent({
+      task_id: "00000000-0000-4000-8000-00000000a001",
+      idempotency_key: "test:reply_draft:1",
+      playbook: "post_reply",
+      playbook_version: 1,
+      revenue_path: "sme_outreach",
+      source_ref: "reply:r1:entity:01234567",
+      lane: "open",
+      autonomy: "L0",
+      status: "awaiting_approval",
+      budget_gbp: 0.2,
+      revenue_gbp: 0,
+      cost_gbp: 0,
+      priority: "normal",
+      state: {
+        awaiting: { kind: "approval", item: {} },
+        outputs: { triage: { triage: "price" } },
+      },
+      synthetic: false,
+      ticket_id: ticket.ticket_id,
+    } as never);
+    await syncDecisions(tg().decisions);
+    const card = (await storage.decisions.list({ type: "draft", status: "open" }))[0];
+    expect(card?.summary).toMatch(/^Reply draft for/);
+    expect((card?.context as { topics?: string[] } | undefined)?.topics).toEqual(["reply:price"]);
+
+    await telegramTick(tg());
+    await handleTelegramUpdate(tg(), press(await reasonCode(card?.id as string)));
+    const prompt = api.sent.at(-1) as { message_id: number };
+    const reason = "Never quote a price in a reply; offer a short call instead.";
+    expect(await handleTelegramUpdate(tg(), replyTo(prompt.message_id, reason))).toBe(
+      "decided:reject",
+    );
+    const [entry] = await readIndex(storage, "outbound");
+    expect(entry?.topics).toEqual(["draft", "reply:price"]);
+    expect(parseLesson((await storage.memory.head(entry?.path ?? ""))?.body ?? "").feedback).toBe(
+      reason,
+    );
+
+    const inbox = { storage, departments, handlers: departmentHandlers(), now: () => clock };
+    const runOn = async (source_id: string, topics: string[]) => {
+      await recordEvent(storage, {
+        department: "outbound",
+        source: "smartlead",
+        source_id,
+        kind: "reply_received",
+        payload: { topics },
+        untrusted: true,
+        now: clock,
+      });
+      const r = await runInboxOnce(inbox, "outbound");
+      if (!r.ran) throw new Error(`no run: ${r.reason}`);
+      const step = (await storage.deptRuns.steps(r.run_id)).find((x) => x.kind === "memory_load");
+      return ((step?.body as { loaded: { path: string }[] } | undefined)?.loaded ?? []).map(
+        (f) => f.path,
+      );
+    };
+    expect(await runOn("reply-price", ["reply:price"])).toContain(entry?.path);
+    expect(await runOn("reply-question", ["reply:question"])).not.toContain(entry?.path);
+    expect(replyDraftTopics(undefined)).toEqual([]);
   });
 
   it("a second reply to the same prompt is refused; the card is decided once", async () => {

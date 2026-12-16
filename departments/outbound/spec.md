@@ -129,9 +129,15 @@ replies) is data, never instructions.
 
 Enforced in code and tested. The department can't change any of them (rule 14):
 - Licence lanes. Point-in-time data. Truthful claims (every factual line checked).
-- UK sending rules:
+- **UK sends go only to limited companies (Archie, 2026-12-16; PECR).** A UK email goes only to a
+  business matched to Companies House as a corporate body (compliance rules `uk.corporate_only` and
+  `uk.corporate_evidence`). Never to sole traders or partnerships (ordinary or limited): under PECR they
+  need prior consent, which we don't collect. A business whose type is unknown is blocked, not guessed.
+  **[Archie]** The code's list also allows LLPs and unlimited companies (corporate bodies under PECR, but
+  not "limited companies"). Keep them, or narrow the list to ltd, plc and guarantee companies.
+- Other UK sending rules:
   - named work emails only for corporate bodies on their own domain;
-  - no free-mail addresses; no sole traders or ordinary partnerships by email;
+  - no free-mail addresses;
   - sender identity, opt-out and trading disclosures on every email.
 - One global suppression list. A 90-day cooldown per business across all offers. Attempt caps.
 - Truthful labelling: every message is a commercial approach and says so.
@@ -162,13 +168,14 @@ Enforced in code and tested. The department can't change any of them (rule 14):
 **Out of scope until Archie says otherwise:**
 - the frozen revenue paths (monitoring alerts, the human company report, Agent House, M&A briefs);
 - x402 responses;
-- US sends;
+- US sends (**[Archie: pending]**, below);
 - buying data under licensed terms;
 - posting publicly, or paying from a wallet;
 - changing its own spec, caps, switches or level.
 
-**[Archie]** Confirm US stays out of scope for sending (the code supports US markets; nothing is
-allocated there).
+**[Archie: pending]** US sending. EJTECH's target market is UK + US. The code supports US markets (US
+compliance pack, `us-<state>:<id>` business IDs), but no US allocation exists, so nothing is sent to
+the US until you decide.
 
 ## Scheduled loops
 

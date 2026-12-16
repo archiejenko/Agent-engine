@@ -295,6 +295,17 @@ CREATE INDEX timers_due ON timers (status, due_at);
 
 ### Step 4: one end-to-end loop (2 PRs)
 
+**Requirement (Archie, 2026-12-16): a deferred call becomes a card Archie can answer, never a silent
+refusal.** Every `ToolDeferredError`, in a department run or any other caller of the tool registry, opens
+one `tool_send` / `tool_call` decision (`openDeferredDecision`) and ends the run or step `deferred`.
+Approving it lets exactly that call go ahead once; rejecting it (with or without a reason) records the
+answer. Gate test: every caller that can receive a deferral is listed, and each one opens a card (a test
+fails if any path swallows the error or turns it into a plain failure).
+
+**Done already in step 3 (not rebuilt here):** "No, here's why" on Telegram, the lesson file, the index,
+the distilling pass, and reply-draft cards tagged `reply:<triage>`. Step 4 adds the reply class to the
+`reply_received` event's `payload.topics`, so the next reply run of that kind loads the lesson.
+
 **PR 7: the department handler and the reply loop**
 - `packages/infra/src/departments/outbound.ts` handles the `reply_received` event. It reuses
   `classifyReplies`, `answer_reply@1` and the decision card path in `packages/nodes/src/reply-agent.ts`.

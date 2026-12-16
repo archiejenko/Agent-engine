@@ -2919,3 +2919,20 @@ Archie approved step 2 (2026-12-16) and asked for step 3 on its own branch based
   hour, under `post_reply`); distilling 3 lessons a tick.
 - **The spec prose is a draft** (`prose: { status: draft }`) until Archie edits it and signs it
   (`status: signed`, `signed_by: archie`, `signed_at`). No agent loads the prose as instructions yet.
+
+### Step 3 review answers (Archie, 2026-12-16)
+
+1. **Level 0 and paid calls: both (a) and (b).** At go-live Archie raises `approval_threshold_gbp` to
+   1.50 and `daily_spend_gbp` to cover mapping (`outbound-go-live.md` D3b); the daily cap is the real spend
+   guard. Step 4 requirement: a deferred call becomes a card Archie can answer, never a silent refusal
+   (`departments-plan.md`, step 4).
+2. **Spec.** Archie edits and signs it. Added: UK sends go only to limited companies (no sole traders or
+   partnerships, PECR). US sending is `[Archie: pending]` (target market UK + US).
+3. **Assumed numbers accepted:** facts cap 2,000 tokens; `lessons` budget £2/month, £0.25/hour; 3 lessons
+   distilled per tick. They stay labelled assumed (rule 23) until real use retunes them.
+4. **Reply drafts teach lessons.** A drafted reply goes on a `draft` card ("Reply draft for …", playbook
+   `post_reply`), which already has "No, here's why". Its card now carries the topic `reply:<triage>`, so
+   the lesson loads on the next reply run of that kind. The `reply_review` card ("couldn't classify: is it
+   an opt-out?") holds no draft and has no reject option, so it doesn't get the button.
+5. **Memory in R2 replaces the Vault (decision B). Confirmed.** On the future dashboard memory page,
+   lessons come first.

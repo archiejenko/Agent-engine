@@ -1,6 +1,6 @@
 # Phase dept-step3 gate report
 
-Generated 2026-12-16T17:39:08.979Z on SYNTHETIC data with fake external systems.
+Generated 2026-12-16T19:13:53.796Z on SYNTHETIC data with fake external systems.
 
 | Criterion | Status | Evidence |
 |---|---|---|
@@ -25,6 +25,7 @@ Generated 2026-12-16T17:39:08.979Z on SYNTHETIC data with fake external systems.
 | memory + lessons: what a run loads (the 6,000-token budget) a file that doesn't fit is skipped and named; the total never passes the budget | passed (synthetic) | packages/infra/src/__tests__/dept-memory.test.ts passed |
 | memory + lessons: what a run loads (the 6,000-token budget) the task's progress file is loaded when the run names the task | passed (synthetic) | packages/infra/src/__tests__/dept-memory.test.ts passed |
 | memory + lessons: Telegram reject-with-reason writes a lesson the next run loads reject → lesson file written → the next run on the same topic loads it (and a run on another topic doesn't) | passed (synthetic) | packages/infra/src/__tests__/dept-memory.test.ts passed |
+| memory + lessons: Telegram reject-with-reason writes a lesson the next run loads a reply draft: reject with a reason → lesson written → the next reply run on that kind of reply loads it | passed (synthetic) | packages/infra/src/__tests__/dept-memory.test.ts passed |
 | memory + lessons: Telegram reject-with-reason writes a lesson the next run loads a second reply to the same prompt is refused; the card is decided once | passed (synthetic) | packages/infra/src/__tests__/dept-memory.test.ts passed |
 | memory + lessons: Telegram reject-with-reason writes a lesson the next run loads the reason button appears only on cards a department learns from | passed (synthetic) | packages/infra/src/__tests__/dept-memory.test.ts passed |
 | memory + lessons: Telegram reject-with-reason writes a lesson the next run loads if the lesson couldn't be saved at the time, the next memory pass saves it, then distils it | passed (synthetic) | packages/infra/src/__tests__/dept-memory.test.ts passed |
