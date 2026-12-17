@@ -38,7 +38,7 @@ as placeholders. `pnpm cf:deploy` refuses until you fill them in. The exact step
   { "binding": "STRIPE_SECRET_KEY",     "store_id": "<STORE_ID>", "secret_name": "STRIPE_SECRET_KEY" },
   { "binding": "STRIPE_WEBHOOK_SECRET", "store_id": "<STORE_ID>", "secret_name": "STRIPE_WEBHOOK_SECRET" },
   // Outbound overhaul, Phase 8 (the paid pilot): add these three before the pilot.
-  { "binding": "TREG_API_TOKEN",        "store_id": "<STORE_ID>", "secret_name": "TREG_API_TOKEN" },
+  { "binding": "TREG_API_TOKEN",        "store_id": "<STORE_ID>", "secret_name": "TREG_API_KEY" },
   { "binding": "NEVERBOUNCE_API_KEY",   "store_id": "<STORE_ID>", "secret_name": "NEVERBOUNCE_API_KEY" },
   { "binding": "GEMINI_API_KEY",        "store_id": "<STORE_ID>", "secret_name": "GEMINI_API_KEY" }
   // Integrations (brain/build-reports/integrations-plan.md §7): add each one only when its phase goes

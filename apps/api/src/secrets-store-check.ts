@@ -7,6 +7,15 @@ import { parseJsonc } from "./access-check.ts";
  * any is still a placeholder, or the bindings don't all name the one store.
  */
 export const SECRETS_STORE_KEYS = ["TREG_API_TOKEN", "NEVERBOUNCE_API_KEY", "GEMINI_API_KEY"];
+/**
+ * The store's name for each key (binding name -> secret_name). The binding keeps the name the code reads;
+ * the store already holds the treg key as TREG_API_KEY (Archie, 2026-12-17), so that binding points there.
+ */
+export const SECRETS_STORE_NAMES: Record<string, string> = {
+  TREG_API_TOKEN: "TREG_API_KEY",
+  NEVERBOUNCE_API_KEY: "NEVERBOUNCE_API_KEY",
+  GEMINI_API_KEY: "GEMINI_API_KEY",
+};
 export const PLACEHOLDER = /^PLACEHOLDER_|^<|^$/;
 /** Cloudflare account and store IDs are 32 lowercase hex characters. */
 const HEX32 = /^[0-9a-f]{32}$/;
@@ -38,8 +47,9 @@ export function secretsStoreProblems(wranglerText: string): string[] {
       out.push(`secrets_store_secrets has no binding for ${k}`);
       continue;
     }
-    if (b.secret_name !== k)
-      out.push(`${k}: secret_name must be "${k}" (the Keys page writes that name)`);
+    const want = SECRETS_STORE_NAMES[k] ?? k;
+    if (b.secret_name !== want)
+      out.push(`${k}: secret_name must be "${want}" (the Keys page writes that name)`);
     if (PLACEHOLDER.test(b.store_id))
       out.push(`${k}: store_id is still a placeholder ("${b.store_id}")`);
     else if (b.store_id !== v.SECRETS_STORE_ID)
