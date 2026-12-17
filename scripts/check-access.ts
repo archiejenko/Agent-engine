@@ -1,3 +1,4 @@
+import { lookup } from "node:dns/promises";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
@@ -89,6 +90,20 @@ if (values.live) {
   // After the deploy: the public host answers claim paths itself (no Access login), and never /api.
   const lines: string[] = [...startLines];
   let ok = true;
+  // A custom domain created by this deploy can take a few seconds to resolve (2026-12-17: ENOTFOUND
+  // 2 s after wrangler created sites.ejtech.co.uk). Wait up to 60 s for DNS before probing; any other
+  // error, or still no DNS after 60 s, fails as before.
+  for (let waited = 0; ; waited += 5) {
+    try {
+      await lookup(publicHost);
+      if (waited > 0) lines.push(`ok   ${publicHost} resolves (after ${waited} s)`);
+      break;
+    } catch (e) {
+      const code = (e as { code?: string }).code;
+      if ((code !== "ENOTFOUND" && code !== "EAI_AGAIN") || waited >= 60) throw e;
+      await new Promise((r) => setTimeout(r, 5000));
+    }
+  }
   const probe = async (url: string) =>
     fetch(url, { redirect: "manual", headers: { accept: "text/html" } });
   const offer = await probe(`https://${publicHost}/claim/offer/${"x".repeat(43)}`);
