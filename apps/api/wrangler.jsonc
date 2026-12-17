@@ -8,7 +8,10 @@
   // The dashboard lives on engine.ejtech.co.uk, which the ejtech.co.uk Access app covers.
   // workers.dev is off: that hostname sits outside the ejtech.co.uk Access app.
   "workers_dev": false,
-  "routes": [{ "pattern": "engine.ejtech.co.uk", "custom_domain": true }],
+  "routes": [
+    { "pattern": "engine.ejtech.co.uk", "custom_domain": true },
+    { "pattern": "sites.ejtech.co.uk", "custom_domain": true }
+  ],
   // Version/preview URLs off until Access covers them too.
   "preview_urls": false,
   "observability": { "enabled": true },
@@ -107,7 +110,7 @@
     // The public host for checkout pages, e.g. "https://sites.ejtech.co.uk" (live-cutover Stage 6b).
     // Claim pages answer only there; empty = they answer nowhere. Add the same host to "routes" as a
     // Custom Domain and give it an Access app with the action Bypass: `pnpm cf:deploy` checks both.
-    "PUBLIC_BASE_URL": "",
+    "PUBLIC_BASE_URL": "https://sites.ejtech.co.uk",
     // Core build Phase 3: links in Telegram messages point here. Archie's chat and user ids are NOT
     // vars (kept out of git): `wrangler secret put TELEGRAM_CHAT_ID` / `TELEGRAM_USER_ID`
     // (docs/runbooks/telegram.md).
