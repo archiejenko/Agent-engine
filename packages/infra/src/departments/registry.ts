@@ -1,4 +1,10 @@
-import { type Department, departmentForKind, loadDepartments } from "@ae/config/departments";
+import { agentForPlaybook, loadAgentsConfig } from "@ae/config";
+import {
+  type Department,
+  departmentForKind,
+  departmentOfAgent,
+  loadDepartments,
+} from "@ae/config/departments";
 import type { EventSource, Storage } from "@ae/storage";
 import { recordEvent } from "./inbox.ts";
 
@@ -31,4 +37,14 @@ export async function recordKindEvent(
   if (!department) return null;
   const { inserted } = await recordEvent(storage, { ...e, department });
   return { department, inserted };
+}
+
+/** The department that owns a task's work (its playbook → agent → department), or null. */
+export function departmentOfPlaybook(
+  depts: Map<string, Department>,
+  playbook: string,
+): Department | null {
+  const agent = agentForPlaybook(loadAgentsConfig(), playbook);
+  const name = agent ? departmentOfAgent(depts, agent.id) : null;
+  return name ? (depts.get(name) ?? null) : null;
 }

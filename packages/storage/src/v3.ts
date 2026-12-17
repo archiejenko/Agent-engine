@@ -283,6 +283,20 @@ export function v3Storage(db: SqlDriver, bodies: Bodies, blobs: BlobStore) {
         )[0];
         return r ? toDecision(r) : null;
       },
+      /**
+       * Departments step 2: the latest decision Archie DECIDED (never a defaulted one) for one of these
+       * types and this source, newest first. Used to find the approval behind a deferred tool call.
+       */
+      decidedFor: async (types: string[], sourceRef: string) => {
+        if (!types.length) return null;
+        const r = (
+          await all(
+            `SELECT * FROM decisions WHERE type IN (${types.map(() => "?").join(", ")}) AND source_ref = ? AND status = 'decided' AND approval_id IS NOT NULL ORDER BY decided_at DESC LIMIT 1`,
+            [...types, sourceRef],
+          )
+        )[0];
+        return r ? toDecision(r) : null;
+      },
       /** Open decisions, highest money at stake first, then the nearest deadline. */
       list: async (o: { status?: DecisionStatus; type?: string; limit?: number } = {}) => {
         const where: string[] = [];

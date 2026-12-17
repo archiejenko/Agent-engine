@@ -1,9 +1,10 @@
-import { agentForPlaybook, loadAgentsConfig } from "@ae/config";
-import { type Department, departmentOfAgent } from "@ae/config/departments";
+import type { Department } from "@ae/config/departments";
 import type { Storage } from "@ae/storage";
 import type { ToolRegistry } from "../tools.ts";
-import { bundledDepartments } from "./registry.ts";
+import { bundledDepartments, departmentOfPlaybook } from "./registry.ts";
 import { setFollowup } from "./timers.ts";
+
+export { departmentOfPlaybook };
 
 /**
  * Departments plan PR 3: tools for department work. Internal only (no external action, no spend), so they
@@ -11,16 +12,6 @@ import { setFollowup } from "./timers.ts";
  * code calls the tool through this registry.
  */
 export const DEPARTMENT_TOOLS = ["set_followup"] as const;
-
-/** The department that owns a task's work (its playbook → agent → department), or null. */
-export function departmentOfPlaybook(
-  depts: Map<string, Department>,
-  playbook: string,
-): Department | null {
-  const agent = agentForPlaybook(loadAgentsConfig(), playbook);
-  const name = agent ? departmentOfAgent(depts, agent.id) : null;
-  return name ? (depts.get(name) ?? null) : null;
-}
 
 export function registerDepartmentTools(
   registry: ToolRegistry,
@@ -41,6 +32,7 @@ export function registerDepartmentTools(
       allowed_roles: ["researcher", "writer", "checker", "operator"],
       rate_limit_per_min: 60,
       cost_gbp_per_call: 0,
+      action: "write_internal",
     },
     async (args, env) => {
       const a = (args ?? {}) as { due_at?: unknown; reason?: unknown };

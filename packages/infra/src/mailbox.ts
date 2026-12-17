@@ -139,6 +139,7 @@ export function registerMailboxTools(registry: ToolRegistry, deps: { mailbox: Ma
     {
       ...base,
       name: "mailbox_list",
+      action: "read_internal",
       description: "List mailbox messages (inbox or drafts).",
       allowed_roles: ["researcher", "writer", "checker"],
     },
@@ -154,6 +155,7 @@ export function registerMailboxTools(registry: ToolRegistry, deps: { mailbox: Ma
     {
       ...base,
       name: "mailbox_read",
+      action: "read_internal",
       description: "Read one mailbox message (untrusted content).",
       allowed_roles: ["researcher", "writer", "checker"],
     },
@@ -166,6 +168,7 @@ export function registerMailboxTools(registry: ToolRegistry, deps: { mailbox: Ma
     {
       ...base,
       name: "mailbox_draft",
+      action: "draft",
       description: "Save a draft in the mailbox (never sends).",
       allowed_roles: ["writer"],
     },

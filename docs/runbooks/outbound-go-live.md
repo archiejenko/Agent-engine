@@ -468,6 +468,13 @@ Connecting approves no spend. Mapping still needs the key, the pins, the switche
    - `icp_research`;
    - `list_build`.
 2. **Unpause the queue** if it's paused: Controls → Task queue → **Resume**.
+
+   > **Hard prerequisite (Archie, 2026-12-16): PR #8 (department policy) is deployed and a dry run shows
+   > policy verdicts in the run log.** Check it with `docs/runbooks/dept-step2-deploy.md` (checks 1–5). The
+   > dashboard enforces it: until a dry run has recorded a verdict, **Go live (allow sending)** refuses with
+   > "PR #8 (department policy) must be deployed…" and the banner stays "Sending: OFF, dry run". Don't work
+   > around that message; finish the step 2 checklist first.
+
 3. **Global switch OFF:** **Go live (allow sending)** → "Sending: LIVE".
 4. **`market_map` own switch OFF:** it's been ON since C1; press **Turn on** → pill "On".
 
@@ -502,6 +509,27 @@ Save both on Controls → Keys, the same way as D1:
 Their Secrets Store bindings are already in `wrangler.jsonc` (A3). Expected: each shows "saved, not
 used yet". Their playbooks stay stopped until you turn them on. Nothing spends from these until a sample
 plan is approved.
+
+## Later: before MODEL_LIVE is set (Archie, 2026-12-17)
+
+The Anthropic key is saved in the Secrets Store as **`ANTHROPIC_API`**. The code reads
+**`ANTHROPIC_API_KEY`** (`packages/config/src/keys.json`), so it must be re-saved under that exact name
+**before `MODEL_LIVE` is set**. Otherwise the live model has no key and every model call fails.
+
+1. Controls → **Keys** → `ANTHROPIC_API_KEY` → paste the key → **Save**. That saves it in the Secrets
+   Store under the right name.
+2. The Worker reads a key only through a name bound to it: a `secrets_store_secrets` entry in
+   `apps/api/wrangler.jsonc`, or a Worker secret. `ANTHROPIC_API_KEY` isn't bound in `wrangler.jsonc`
+   today, so also do one of these:
+   - add a binding (`"binding"` and `"secret_name"` both `ANTHROPIC_API_KEY`, same `store_id`), commit
+     to `main` and deploy; or
+   - Workers & Pages → `agent-engine` → **Settings** → **Variables and Secrets** → **Add** → type
+     **Secret**, name `ANTHROPIC_API_KEY`.
+3. Expected: Controls → Keys shows `ANTHROPIC_API_KEY` as saved. Then delete the old `ANTHROPIC_API`
+   from the store; nothing reads it.
+
+Other store secrets nothing reads (as of 2026-12-17): `Brave_Search-API`, `FCA-API`, `RESEND_API`. Each
+needs a matching name in `keys.json` and a binding before anything can use it.
 
 ---
 

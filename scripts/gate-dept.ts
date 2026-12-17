@@ -4,6 +4,7 @@ import { parseArgs } from "node:util";
 import { gateMarkdown } from "@ae/agent-runner";
 import { openSqliteStorage } from "@ae/storage/sqlite";
 import { runDeptStep1Gate } from "../apps/api/src/gates/dept-step1.ts";
+import { runDeptStep2Gate } from "../apps/api/src/gates/dept-step2.ts";
 import { ROOT } from "./lib.ts";
 
 // Departments plan gates: `pnpm gate:dept --step N` writes docs/gates/dept-stepN.md
@@ -17,6 +18,7 @@ const GATES: Record<
   ) => ReturnType<typeof runDeptStep1Gate>
 > = {
   "1": runDeptStep1Gate,
+  "2": runDeptStep2Gate,
 };
 const run = GATES[values.step as string];
 if (!run) throw new Error(`no departments gate for step ${values.step}`);

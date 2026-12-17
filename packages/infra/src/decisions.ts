@@ -979,6 +979,11 @@ async function apply(
       // source_ref "postmaster:<domain>:<week>". 0.1% or more, or no answer, pauses the domain's inboxes.
       await applyPostmasterAnswer(storage, x, option, o.defaulted, d.now?.() ?? new Date());
       return;
+    case "tool_call":
+    case "tool_send":
+      // Departments step 2: a deferred tool call. Nothing to apply here: the owner approval IS the
+      // answer, and the next run's call finds it (bound to the task, the tool and the exact arguments).
+      return;
     case "opportunity_draft":
       // source_ref "task:<id>". The answer reaches the waiting graph run; defaulted sends nothing and
       // is recorded as defaulted, not as Archie's rejection (rule 19).

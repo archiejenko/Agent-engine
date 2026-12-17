@@ -41,7 +41,10 @@ const post = (path: string, body: unknown) =>
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
   }).then(async (r) => {
-    if (!r.ok) throw new Error((await r.json()).error ?? `HTTP ${r.status}`);
+    if (!r.ok) {
+      const j = (await r.json()) as { error?: string; reason?: string };
+      throw new Error(j.reason ?? j.error ?? `HTTP ${r.status}`);
+    }
   });
 const pct = (x: number) => `${(x * 100).toFixed(0)}%`;
 
@@ -77,6 +80,15 @@ export function Controls() {
         >
           {d.kill_global ? "Go live (allow sending)" : "Stop all sending"}
         </button>
+        {d.kill_global && (
+          <button
+            type="button"
+            title="One do-nothing dry-run call, so the run log shows a policy verdict (needed before Go live)"
+            onClick={() => act(post("/api/controls/policy-probe", {}))}
+          >
+            Run policy check (dry run)
+          </button>
+        )}
       </div>
       <p>
         Task queue: <b>{d.queue_paused ? "paused" : "running"}</b>{" "}

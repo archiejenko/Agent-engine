@@ -1,7 +1,7 @@
 ---
 type: build-report
 date: 2026-12-14
-status: plan approved; decisions A-J taken; step 1 built, gate 97/97, waiting for Archie
+status: plan approved; decisions A-J taken; step 1 approved (2026-12-15); step 2 built on claude/departments-step2, waiting for Archie
 branch: claude/gifted-gauss-hakgez
 ---
 
@@ -130,7 +130,7 @@ All dry-run, on branch `claude/gifted-gauss-hakgez`. Each step's gate runs `pnpm
   - `department`, `version`, `agents[]`;
   - `model: {provider, model}`, plus optional per-role overrides;
   - `autonomy_level` (0–3);
-  - `spend: {daily_model_gbp, approval_threshold_gbp}`;
+  - `spend: {daily_spend_gbp, approval_threshold_gbp}`;
   - `inbox: {batch_window_s, max_batch, mid_run: queue}`;
   - `schedules[]`.
 - `agents.json` gains `department`. A test checks that every non-system agent belongs to exactly one
@@ -238,11 +238,12 @@ CREATE INDEX timers_due ON timers (status, due_at);
     the `deferred` end state.
 - The existing checks (allocation gate, kill switches, dry run, caps) stay and still apply after
   `proceed`.
-- The effective node rung is `min(node_autonomy rung, department ceiling)`, mapped 0→R0, 1→D1, 2→S2,
-  3→V3. Nothing about the node ladder is removed.
+- The effective node rung is `min(node_autonomy rung, department ceiling)`, mapped 0→D1, 1→D1, 2→S2,
+  3→V3 (2026-12-15: was 0→R0; level 0 defers sends for Archie's approval, it doesn't forbid them; an
+  approved send goes out once). Nothing about the node ladder is removed.
 - Raising a level means editing the spec (CODEOWNERS). A test proves no tool and no agent path can
   write it.
-- The spend gateway gains a `department` scope (`daily_model_gbp`), checked with the agent and global
+- The spend gateway gains a `department` scope (`daily_spend_gbp`), checked with the agent and global
   caps.
 - No proxy Worker, no wallet code and no model screen (decision G).
 
@@ -441,7 +442,7 @@ CREATE TABLE dept_outbox (
 - **H. Timers on the 5-min cron.**
 - **I. Mid-run policy:** only `queue` built.
 - **J. Numbers to set** (all marked assumed):
-  - outbound `daily_model_gbp` (suggest £5);
+  - outbound `daily_spend_gbp` (suggest £5);
   - `approval_threshold_gbp` (suggest £0 while at level 0);
   - follow-up delay after an unanswered reply (suggest 4 days);
   - `memory.max_context_tokens` (suggest 6,000).

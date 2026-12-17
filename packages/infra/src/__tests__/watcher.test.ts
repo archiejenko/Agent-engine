@@ -649,6 +649,7 @@ describe("static: every action function calls assertAgentMay first", () => {
       "packages/infra/src/spend-gateway.ts", // cap hit on a shared cap: pauses only
       "packages/infra/src/decisions.ts", // apply(): only after decide (guarded); low runway pauses
       "packages/guardrails/src/fixes.ts", // FixerStorage: pauses the queue only
+      "packages/infra/src/departments/probe.ts", // go-live marker, only after its dry run's verdict is logged
       "apps/agent-runner/src/sandbox.ts", // sandbox scenarios: switches a playbook OFF only
       "scripts/screens/seed.ts", // screenshot seed on a throwaway local DB, run by hand
       "scripts/screens/public-copy.ts", // screenshot copy on a throwaway local DB, run by hand

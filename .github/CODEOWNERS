@@ -98,3 +98,4 @@
 # Departments plan: each department's spec (autonomy level, spend limits, model) and its loader
 /departments/                               @archiejenko
 /packages/config/src/departments.ts         @archiejenko
+/packages/config/src/autonomy-levels.json   @archiejenko

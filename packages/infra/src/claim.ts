@@ -427,6 +427,7 @@ export function registerClaimTools(
   registry.register(
     {
       name: "send_customer_email",
+      action: "publish_external",
       description: "Email a paying customer about their site (operator only).",
       allowed_lanes: ["open"],
       external: true,
@@ -475,6 +476,7 @@ export function registerClaimTools(
   registry.register(
     {
       name: "publish_site",
+      action: "publish_external",
       description: "Put an approved customer site live (operator only).",
       allowed_lanes: ["open"],
       external: true,

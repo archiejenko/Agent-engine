@@ -1420,6 +1420,10 @@ function phase5Tools(
           spends: t.spends,
           ...(t.max_cost_gbp !== undefined ? { max_cost_gbp: t.max_cost_gbp } : {}),
           ...(t.requires_allocation ? { requires_allocation: t.requires_allocation } : {}),
+          // Departments step 2: a provider call that acts on no one is a spend, priced at its listed cost
+          // (a free status or results call is a £0 spend, which proceeds at a £0 threshold). One that acts
+          // externally stays untyped (publish_external, fail closed).
+          ...(!t.external ? { action: "spend" as const } : {}),
         },
         async () => {
           n++;

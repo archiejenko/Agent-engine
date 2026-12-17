@@ -319,6 +319,12 @@ verified lead for this ICP.
 **This is the first step that talks to Smartlead.** It creates a campaign there, **paused**. Nothing is
 sent.
 
+> **Hard prerequisite (Archie, 2026-12-16): PR #8 (department policy) is deployed and a dry run shows
+> policy verdicts in the run log.** Check it with `docs/runbooks/dept-step2-deploy.md` (checks 1–5). The
+> dashboard enforces it: until a dry run has recorded a verdict, **Go live (allow sending)** refuses with
+> "PR #8 (department policy) must be deployed…" and the banner stays "Sending: OFF, dry run". Don't work
+> around that message; finish the step 2 checklist first.
+
 1. Controls → playbook table → **`sme_outreach`** → **Turn on**.
 2. Controls → top banner → **Go live (allow sending)**. Expected: "Sending: LIVE".
 3. Read one Email draft card carefully, then **approve** it.

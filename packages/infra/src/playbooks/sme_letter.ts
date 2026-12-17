@@ -241,6 +241,7 @@ export function registerLetterTools(
   registry.register(
     {
       name: "prepare_letter",
+      action: "draft",
       description:
         "Render a demo homepage (unpublished) and a print-ready letter PDF. Internal: nothing is sent or published.",
       allowed_lanes: ["open"],

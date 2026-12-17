@@ -142,3 +142,11 @@ phase; commit + push per phase with CI green. Branch then: `claude/nifty-curie-9
     per department. Smartlead replies now also record an inbox event.
   - PR 3: core 0055 (`timers`), schedules from the spec, and `set_followup` in the tool registry.
   - Nothing changes in how replies are handled yet; that's step 4. Fakes only, no spend.
+- **2026-12-15: Departments step 1 approved. Trunk moves to `main`; step 2 built, STOPPED for Archie.**
+  - Step 1 PR #7 (base: the old default branch; it retargets to `main` when that branch is renamed).
+    Deploy runbook with the production baseline: `docs/runbooks/dept-step1-deploy.md`.
+  - Step 2 (branch `claude/departments-step2`): `actionPolicy` (proceed / block / defer) in
+    `packages/guardrails`, called by `ToolRegistry.call` on every call; `ToolDeferredError`;
+    `autonomy-levels.json`; an `action` type on every tool; a department daily cap on the spend gateway;
+    and the department level as a ceiling over the node ladder. Provisional choices P1–P6 are in
+    `docs/decisions.md`. Gate: `docs/gates/dept-step2.md`.

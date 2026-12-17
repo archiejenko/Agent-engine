@@ -77,7 +77,7 @@ export const DepartmentSpec = z
     autonomy_level: z.number().int().min(0).max(3),
     spend: z
       .object({
-        daily_model_gbp: z.number().nonnegative(),
+        daily_spend_gbp: z.number().nonnegative(),
         approval_threshold_gbp: z.number().nonnegative(),
         assumed: z.boolean(),
       })
@@ -182,9 +182,9 @@ export async function parseDepartmentSpec(
       problems.push(`${where}: ${c.model} isn't a ${c.provider} model`);
   }
   const global = (o.infra ?? loadInfraConfig()).caps.global_per_day_gbp;
-  if (spec.spend.daily_model_gbp > global + 1e-9)
+  if (spec.spend.daily_spend_gbp > global + 1e-9)
     problems.push(
-      `spend.daily_model_gbp £${spec.spend.daily_model_gbp} is above the global daily cap £${global}`,
+      `spend.daily_spend_gbp £${spec.spend.daily_spend_gbp} is above the global daily cap £${global}`,
     );
   if (new Set(spec.schedules.map((s) => s.id)).size !== spec.schedules.length)
     problems.push("two schedules share an id");

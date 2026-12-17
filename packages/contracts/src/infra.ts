@@ -95,6 +95,22 @@ export type PlaybookSpec = z.infer<typeof PlaybookSpec>;
  * - external tools (act outside / serve a customer) can never run in the licensed lane (guardrail 1)
  * - external tools can only be called by the operator role (guardrail 4)
  */
+/**
+ * Departments plan step 2: what a tool call does, for the proceed/block/defer policy
+ * (`@ae/guardrails` actionPolicy). A tool with no `action` counts as `publish_external` (fail closed).
+ */
+export const ToolAction = z.enum([
+  "read_internal",
+  "write_internal",
+  "draft",
+  "send_reply_in_campaign",
+  "send_campaign_email",
+  "publish_external",
+  "spend",
+  "wallet_spend",
+]);
+export type ToolAction = z.infer<typeof ToolAction>;
+
 export const ToolRegistration = z
   .object({
     name: Slug,
@@ -131,8 +147,35 @@ export const ToolRegistration = z
       .optional(),
     /** The argument naming the business (a CH number or business id), when the call carries one. */
     business_arg: z.string().min(1).optional(),
+    /** Departments step 2: the action type the policy judges. Absent: `publish_external`. */
+    action: ToolAction.optional(),
   })
   .superRefine((t, ctx) => {
+    // Departments step 2: a tool can't declare itself internal while it can reach outside (it acts
+    // externally, serves a customer or is handed keys), and a tool that spends must say it spends.
+    const internal =
+      t.action === "read_internal" || t.action === "write_internal" || t.action === "draft";
+    if (internal && (t.external || t.serves_customer || (t.keys?.length ?? 0) > 0)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["action"],
+        message:
+          "a tool that acts externally, serves a customer or uses keys can't be typed internal",
+      });
+    }
+    if (
+      t.spends &&
+      t.action !== undefined &&
+      !t.external &&
+      t.action !== "spend" &&
+      t.action !== "wallet_spend"
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["action"],
+        message: "a tool that spends money and acts on no one must be typed spend or wallet_spend",
+      });
+    }
     if ((t.external || t.serves_customer) && t.allowed_lanes.includes("licensed")) {
       ctx.addIssue({
         code: "custom",
@@ -178,6 +221,16 @@ export const ToolCall = z.object({
   result: z.json(),
   blocked: z.boolean(),
   error: z.string().nullable(),
+  /** Departments step 2: the action policy's verdict on this call (proceed / block / defer). */
+  policy: z
+    .object({
+      verdict: z.enum(["proceed", "block", "defer"]),
+      rule: z.string(),
+      action: z.string(),
+      approval_id: z.string().optional(),
+      dry_run_continued: z.boolean().optional(),
+    })
+    .optional(),
 });
 
 export const RunLogEntry = z.object({

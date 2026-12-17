@@ -14,6 +14,7 @@ import type { Storage, StoredTask } from "@ae/storage";
 import { isMetered, meteredModel, priceOfCall, worstCaseGbp } from "@ae/verification";
 import {
   type BudgetPort,
+  departmentScope,
   isExplore,
   LocalBudgetPort,
   playbookDailyCap,
@@ -237,6 +238,8 @@ export class SpendGateway {
             excludeSteps: ex,
           }),
         });
+      const dept = await departmentScope(storage, infra, c.playbook, now);
+      if (dept) scopes.push(dept);
     }
     const perHour = c.system ? this.systems.budgets[c.system]?.per_hour_gbp : undefined;
     if (c.system && perHour !== undefined)

@@ -1,6 +1,9 @@
 import { type AllocatorConfig, loadAllocatorConfig } from "@ae/config";
+import type { Department } from "@ae/config/departments";
 import type { OpportunityConfig } from "@ae/contracts";
+import { departmentCeilingRung, lowerRung } from "@ae/guardrails";
 import type { Rung, Storage, StoredTask } from "@ae/storage";
+import { bundledDepartments } from "./departments/registry.ts";
 import { SAMPLE_CARD_TYPE, SAMPLE_OK, SAMPLE_PROBLEM } from "./spot-check.ts";
 
 /**
@@ -30,6 +33,22 @@ const CEILING: Record<OpportunityConfig["autonomy_ceiling"], Rung> = {
 export const ceilingRung = (c: Pick<OpportunityConfig, "autonomy_ceiling">) =>
   CEILING[c.autonomy_ceiling];
 const idx = (r: Rung) => RUNGS.indexOf(r);
+
+/**
+ * Departments step 2 (decision E): a department's autonomy level is a ceiling over the node ladder. The
+ * effective ceiling is the lower of the opportunity's own and the department's (0→D1, 1→D1, 2→S2, 3→V3; level 0 defers every external action for approval).
+ * Opportunities don't yet say which department runs them, so the LOWEST department ceiling applies
+ * (provisional, 2026-12-15; with one department, that is outbound's).
+ */
+export function effectiveCeiling(
+  c: Pick<OpportunityConfig, "autonomy_ceiling">,
+  departments: Map<string, Department>,
+): Rung {
+  let r: Rung = ceilingRung(c);
+  for (const d of departments.values())
+    r = lowerRung(r, departmentCeilingRung(d.spec.autonomy_level));
+  return r;
+}
 
 export interface LadderEvidence {
   drafts: number;
@@ -320,11 +339,18 @@ export interface LadderResult {
 export async function ladderTick(
   storage: Storage,
   c: Pick<OpportunityConfig, "opportunity_id" | "version" | "autonomy_ceiling">,
-  o: { nodes: string[]; now: Date; synthetic: boolean; cfg?: AllocatorConfig },
+  o: {
+    nodes: string[];
+    now: Date;
+    synthetic: boolean;
+    cfg?: AllocatorConfig;
+    /** Department specs (default: the bundled ones). */
+    departments?: Map<string, Department>;
+  },
 ): Promise<LadderResult[]> {
   const cfg = o.cfg ?? loadAllocatorConfig();
   const at = o.now.toISOString();
-  const ceiling = ceilingRung(c);
+  const ceiling = effectiveCeiling(c, o.departments ?? (await bundledDepartments()));
   const out: LadderResult[] = [];
   for (const node of o.nodes) {
     let row = await storage.nodeRungs.get(c.opportunity_id, c.version, node);
@@ -389,11 +415,18 @@ export async function ladderTick(
 export async function approveVolume(
   storage: Storage,
   c: Pick<OpportunityConfig, "opportunity_id" | "version" | "autonomy_ceiling">,
-  o: { node_id: string; approval_id: string; now: Date; synthetic: boolean },
+  o: {
+    node_id: string;
+    approval_id: string;
+    now: Date;
+    synthetic: boolean;
+    departments?: Map<string, Department>;
+  },
 ): Promise<boolean> {
   if (!o.approval_id) return false;
   const row = await storage.nodeRungs.get(c.opportunity_id, c.version, o.node_id);
-  if (!row || row.rung !== "S2" || ceilingRung(c) !== "V3") return false;
+  const ceiling = effectiveCeiling(c, o.departments ?? (await bundledDepartments()));
+  if (!row || row.rung !== "S2" || ceiling !== "V3") return false;
   await storage.nodeRungs.move({
     event_id: crypto.randomUUID(),
     opportunity_id: c.opportunity_id,

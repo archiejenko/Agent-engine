@@ -23,7 +23,7 @@ describe("department spec (departments plan PR 1)", () => {
     const d = depts.get("outbound");
     expect(d?.spec.autonomy_level).toBe(0);
     expect(d?.spec.inbox.mid_run).toBe("queue");
-    expect(d?.spec.spend).toEqual({ daily_model_gbp: 5, approval_threshold_gbp: 0, assumed: true });
+    expect(d?.spec.spend).toEqual({ daily_spend_gbp: 5, approval_threshold_gbp: 0, assumed: true });
     expect(d?.spec_hash).toMatch(/^[a-f0-9]{64}$/);
     expect(Object.keys(d?.sections ?? {})).toEqual([...SPEC_SECTIONS]);
     expect(departmentOfAgent(depts, "campaign_manager")).toBe("outbound");
@@ -51,7 +51,7 @@ describe("department spec (departments plan PR 1)", () => {
   it("refuses an unpriced model, a provider mismatch and a cap above the global cap", async () => {
     await refused(swap("model: claude-opus-5-5 }", "model: claude-made-up }"));
     await refused(swap("provider: anthropic", "provider: gemini"));
-    await refused(swap("daily_model_gbp: 5", "daily_model_gbp: 5000"));
+    await refused(swap("daily_spend_gbp: 5", "daily_spend_gbp: 5000"));
   });
 
   it("refuses a system agent, an unknown agent and a folder/name mismatch", async () => {

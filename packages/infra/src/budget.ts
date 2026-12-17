@@ -4,10 +4,12 @@ import {
   type InfraConfig,
   loadAgentsConfig,
 } from "@ae/config";
+import type { Department } from "@ae/config/departments";
 import { CLOSED_STATUSES } from "@ae/contracts";
 import { assertAgentMay } from "@ae/guardrails";
 import type { Storage, StoredTask } from "@ae/storage";
 import { K, pauseQueueForBudget, phaseEnded, SpendCapError } from "./controls.ts";
+import { bundledDepartments, departmentOfPlaybook } from "./departments/registry.ts";
 import { blockTicketForBudget } from "./tickets.ts";
 
 /**
@@ -264,6 +266,35 @@ export function weekStart(d: Date): string {
   return x.toISOString().slice(0, 10);
 }
 
+/**
+ * Departments step 2: the department's daily cap (`spend.daily_spend_gbp` in its spec), over every
+ * agent the department runs. It counts every reserved call, model or paid tool, the same as the agent
+ * caps (stricter than models alone). Null when the playbook belongs to no department.
+ */
+export async function departmentScope(
+  storage: Storage,
+  cfg: InfraConfig,
+  playbook: string,
+  now: Date,
+  departments?: Map<string, Department>,
+): Promise<ScopeLimit | null> {
+  const dept = departmentOfPlaybook(departments ?? (await bundledDepartments()), playbook);
+  if (!dept) return null;
+  const since = `${dayKey(now)}T00:00:00.000Z`;
+  let spent = 0;
+  for (const agent of dept.spec.agents)
+    spent += await storage.costEvents.spendFor({
+      agent,
+      since,
+      excludeSteps: cfg.caps.exclude_steps,
+    });
+  return {
+    key: `department:${dept.spec.department}:${dayKey(now)}`,
+    cap: dept.spec.spend.daily_spend_gbp,
+    seed_spent: spent,
+  };
+}
+
 /** The scopes a step's spend counts against, with seeds from what's already on record. */
 export async function scopesFor(
   storage: Storage,
@@ -272,6 +303,8 @@ export async function scopesFor(
   now: Date,
   /** The named agents (agents.json); a gate may pass its own to isolate one limit. */
   agents: AgentsConfig = loadAgentsConfig(),
+  /** Department specs (default: the bundled ones). */
+  departments?: Map<string, Department>,
 ): Promise<ScopeLimit[]> {
   const day = `${dayKey(now)}T00:00:00.000Z`;
   const ex = cfg.caps.exclude_steps;
@@ -313,6 +346,8 @@ export async function scopesFor(
         excludeSteps: ex,
       }),
     });
+  const dept = await departmentScope(storage, cfg, task.playbook, now, departments);
+  if (dept) scopes.push(dept);
   if (isExplore(task)) {
     const wk = weekStart(now);
     scopes.push({

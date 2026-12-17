@@ -1,4 +1,5 @@
 // v4 Phase 2: the guardrail layer (PLAN.md §6). Deterministic, no model, read-only to agents (rule 14).
+export * from "./action-policy.ts";
 export * from "./agent-limits.ts";
 export * from "./allocation-gate.ts";
 export * from "./audit.ts";
