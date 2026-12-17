@@ -115,25 +115,25 @@
     // Cutover Stage 1b (Archie, 2026-12-12): Cloudflare Secrets Store. Not secret (they name the account
     // and the store; they grant nothing). Archie replaces both placeholders with the 32-character IDs
     // (docs/runbooks/outbound-go-live.md A3); `pnpm cf:deploy` refuses to deploy until he has.
-    "CF_ACCOUNT_ID": "PLACEHOLDER_CF_ACCOUNT_ID",
-    "SECRETS_STORE_ID": "PLACEHOLDER_SECRETS_STORE_ID"
+    "CF_ACCOUNT_ID": "f081d7a0f5a6c7756d4b4886db557672",
+    "SECRETS_STORE_ID": "592bd2167de0450595700e2992cfb315"
   },
   // The keys the outbound pilot uses, read from Secrets Store (rule 20: only the tool registry reads them).
   // store_id must equal vars.SECRETS_STORE_ID. The Keys page saves values under the same secret names.
   "secrets_store_secrets": [
     {
       "binding": "TREG_API_TOKEN",
-      "store_id": "PLACEHOLDER_SECRETS_STORE_ID",
+      "store_id": "592bd2167de0450595700e2992cfb315",
       "secret_name": "TREG_API_TOKEN"
     },
     {
       "binding": "NEVERBOUNCE_API_KEY",
-      "store_id": "PLACEHOLDER_SECRETS_STORE_ID",
+      "store_id": "592bd2167de0450595700e2992cfb315",
       "secret_name": "NEVERBOUNCE_API_KEY"
     },
     {
       "binding": "GEMINI_API_KEY",
-      "store_id": "PLACEHOLDER_SECRETS_STORE_ID",
+      "store_id": "592bd2167de0450595700e2992cfb315",
       "secret_name": "GEMINI_API_KEY"
     }
   ],
