@@ -238,6 +238,9 @@ describe("CODEOWNERS covers the safety layer (rule 14)", () => {
       "/.github/",
       // Integrations I1: which outside tools exist, what they may do, and the transport's limits.
       "/packages/config/src/integrations.json",
+      // Departments plan: specs set autonomy and spend; only Archie changes them.
+      "/departments/",
+      "/packages/config/src/departments.ts",
       "/packages/infra/src/integrations.ts",
       "/packages/infra/src/integration-parsers.ts",
       "/packages/ports/src/mcp.ts",

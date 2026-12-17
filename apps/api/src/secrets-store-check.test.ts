@@ -7,7 +7,16 @@ import { SECRETS_STORE_KEYS, secretsStoreProblems } from "./secrets-store-check.
  * Cutover Stage 1b (Archie, 2026-12-12): Secrets Store bindings for the three pilot keys, with the
  * account and store IDs as placeholders Archie fills in. The deploy refuses while any is a placeholder.
  */
-const text = readFileSync(fileURLToPath(new URL("../wrangler.jsonc", import.meta.url)), "utf8");
+const committed = readFileSync(
+  fileURLToPath(new URL("../wrangler.jsonc", import.meta.url)),
+  "utf8",
+);
+/** The committed file with its real IDs (A3, 2026-12-17) put back to the placeholders, as a template. */
+const idOf = (key: string) =>
+  new RegExp(`"${key}": "([^"]*)"`).exec(committed)?.[1] ?? `PLACEHOLDER_${key}`;
+const text = committed
+  .replaceAll(`"${idOf("CF_ACCOUNT_ID")}"`, '"PLACEHOLDER_CF_ACCOUNT_ID"')
+  .replaceAll(`"${idOf("SECRETS_STORE_ID")}"`, '"PLACEHOLDER_SECRETS_STORE_ID"');
 const ACCOUNT = "0123456789abcdef0123456789abcdef";
 const STORE = "fedcba9876543210fedcba9876543210";
 const filled = (t = text) =>
@@ -24,7 +33,11 @@ describe("Secrets Store in wrangler.jsonc", () => {
     for (const k of SECRETS_STORE_KEYS) expect(text).toContain(`"binding": "${k}"`);
   });
 
-  it("fails: as committed (placeholders), the deploy refuses and names each one", () => {
+  it("passes: the committed file has both real IDs filled in everywhere (A3)", () => {
+    expect(secretsStoreProblems(committed)).toEqual([]);
+  });
+
+  it("fails: with the placeholders, the deploy refuses and names each one", () => {
     const p = secretsStoreProblems(text);
     expect(p.join("\n")).toMatch(/vars\.CF_ACCOUNT_ID is still a placeholder/);
     expect(p.join("\n")).toMatch(/vars\.SECRETS_STORE_ID is still a placeholder/);

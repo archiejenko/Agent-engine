@@ -2795,3 +2795,61 @@ and that follow-ups skipped the send gate. Archie asked for structural fixes.
   Node runtime. On the Worker, with no verified email, it throws and the request gets a 403
   `no_verified_actor`.
 - L1–L3 and L5–L8 are in `docs/backlog.md` (items 5–11).
+
+## 2026-12-14: Departments plan, decisions A–D (Archie)
+
+Plan: `brain/build-reports/departments-plan.md`.
+
+- **A. Build now, in dry-run.** Steps 1–4 are built on `claude/gifted-gauss-hakgez` alongside go-live.
+  Everything is simulated, and nothing reaches production until Archie approves each gate. This lifts the
+  2026-12-13 "no new features" freeze for this plan only.
+- **B. Memory lives in the Vault (D1 `note_versions`), not R2.** It already gives versions, rollback,
+  provenance (rule 21) and a viewer. Paths: `memory/<department>/…` and `memory/company/…`.
+- **C. Models return typed answers and code acts.** No free tool-calling loops. Tools such as
+  `set_followup` are applied by code through the tool registry, so there's no tool-call translator per
+  provider.
+- **D. ICP judges are a pass/fail checklist.** Code filters the variants, and the existing bandit ranks
+  the survivors on real replies. Rule 4 is unchanged.
+
+## 2026-12-14: Departments plan, decisions E–J (Archie)
+
+- **E. The department level is a ceiling over the existing node rungs** (0→R0, 1→D1, 2→S2, 3→V3). There
+  is no third ladder. Outbound starts at level 0, so Archie approves every external action. Only Archie
+  raises the level, by editing the spec (CODEOWNERS).
+- **F. Telegram stays a private chat.** Forum topics wait for department #2.
+- **G. Dropped:** the credential-proxy Worker (keys.ts already injects and scrubs keys inside the tool
+  registry), the cheap-model safety screen (comply stays deterministic) and Coinbase wallet work.
+  `wallet_spend` is always blocked by policy.
+- **H. Timers run on the existing 5-minute cron.**
+- **I. Mid-run events: only `queue` is built.** `fold` and `interrupt` stay as config names for later.
+- **J. Starting numbers, all ASSUMED (rule 23):**
+  - outbound `daily_model_gbp` £5;
+  - `approval_threshold_gbp` £0 while at level 0;
+  - follow-up 4 days after an unanswered reply;
+  - `memory.max_context_tokens` 6,000.
+
+## 2026-12-15: Departments step 1 follow-ups (Archie)
+
+- **Before step 4 the inbox only records.** The outbound `reply_received` handler logs a step and ends
+  `nothing_sent`. There's no handler for `timer_due` yet. A run's context carries no model and no tool
+  registry. A test fences storage to `events` and `dept_runs`. The `replies` job stays the only path that
+  acts on replies.
+- **Set-aside inbox events are quiet.** An event that fails every attempt is marked `failed` and listed in
+  the 08:00 Telegram digest (count, event ids, last run error), with no message of its own. It doesn't
+  create a `dead_letters` row: that would send an urgent alert, open a `dead_letter` card and raise a
+  watcher incident.
+- **One logical send goes out once.** Step 4 adds `dept_outbox` (core 0056) keyed on department + origin
+  event + action, and that key becomes the registry's effect key (plan, step 4).
+
+## 2026-12-15: The trunk moves to `main`
+
+- **What:** `main` replaces the session branch `claude/nifty-curie-91l1nq` as the default branch. Runbooks
+  (`go-live.md`, `outbound-go-live.md`, `deploy.md`) now say `main`. Build reports, gate reports and older
+  decision entries keep the old name because they record what happened at the time.
+- **Why:** an auto-generated session branch as trunk is confusing and had no protection, so CODEOWNERS
+  protected nothing.
+- **Not in code:** the CI and Deploy workflows, `wrangler.jsonc` and the scripts name no branch, so nothing
+  else changes.
+- **Done by Archie (a cloud session can't):** create `main` (or rename the default branch), make it the
+  default, add the ruleset (PR + Code Owner review, repo admins bypass), and limit the `production`
+  environment to `main`.

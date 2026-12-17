@@ -94,3 +94,7 @@
 # The tests that enforce all of the above, CI config and this file
 /tests/architecture.test.ts                 @archiejenko
 /.github/                                   @archiejenko
+
+# Departments plan: each department's spec (autonomy level, spend limits, model) and its loader
+/departments/                               @archiejenko
+/packages/config/src/departments.ts         @archiejenko

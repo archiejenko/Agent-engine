@@ -179,9 +179,11 @@ export async function telegramTick(
         if (spent > 0) agents.push({ agent: a.id, spent_gbp: spent });
       }
       const blocked = (await d.storage.tickets.list({ status: ["blocked"], limit: 1000 })).length;
+      const setAside = await d.storage.deptEvents.setAside(from, until);
       const text = digestText(dg, {
         agents,
         blockedTickets: blocked,
+        setAside,
         dashboard: dashboardLink(d.dashboardUrl, "/#/"),
         cfg,
       });

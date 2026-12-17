@@ -23,6 +23,7 @@ import {
   scheduled,
   storageOf,
   telegramParts,
+  wakeDepartment,
   workerKeyStore,
 } from "./runtime-worker.ts";
 
@@ -157,6 +158,7 @@ function buildWith(
       hosts,
       claimLimiter,
       smartlead,
+      wakeDepartment: (e, d) => wakeDepartment(e as Env, d),
       telegram,
       ...(payments ? { payments } : {}),
     });
@@ -179,6 +181,7 @@ function buildWith(
     hosts,
     claimLimiter,
     smartlead,
+    wakeDepartment: (e, d) => wakeDepartment(e as Env, d),
     telegram,
     ...(payments ? { payments } : {}),
     x402: {
@@ -203,6 +206,7 @@ function buildWith(
 export {
   BudgetObject,
   ChangeFeed,
+  DepartmentInbox,
   EngineWorkflow,
   GraphRunWorkflow,
   RunState,

@@ -9,8 +9,8 @@ sends **no email**: the campaign is created in Smartlead **paused**, and only yo
 it. Pressing **Launch** is outside this runbook (outbound Phase 9, real sends).
 
 **Words used here.**
-- **Default branch** means `claude/nifty-curie-91l1nq`. This repo has no `main`; deploys come from the
-  default branch.
+- **Default branch** means `main` (it was `claude/nifty-curie-91l1nq` until 2026-12-15). Deploys come
+  from `main`.
 - **Public host** means the `PUBLIC_BASE_URL` host (the offer-page hostname). It sits outside Access for
   named paths only (`docs/runbooks/deploy.md` → "Public routes and the public host").
 - **"Global switch ON"** means "Sending: OFF, dry run". It's the same wording as
@@ -132,7 +132,7 @@ This branch holds core build Phases 1–5 (tickets, Telegram, analytics, watcher
 campaigns) and adds core migrations **0048 to 0053**.
 
 1. GitHub → **Pull requests** → **New pull request**.
-2. Base: **`claude/nifty-curie-91l1nq`**. Compare: **`claude/agent-engine-core-bx9mjs`**.
+2. Base: **`main`**. Compare: **`claude/agent-engine-core-bx9mjs`**.
 3. Title: "Core build Phases 1–5". **Create pull request**.
 4. Wait for the checks to go green (they run `pnpm check`: typecheck, lint, about 1,800 tests).
 5. **Merge pull request** → **Confirm merge**.
@@ -157,7 +157,7 @@ lists all four names. The values are never shown.
 ## 6. Deploy (2 minutes, plus 5–10 minutes running, £0)
 
 1. GitHub → **Actions** → **Deploy** → **Run workflow**.
-2. Branch: **`claude/nifty-curie-91l1nq`**.
+2. Branch: **`main`**.
 3. Press **Run workflow**.
 
 Before touching production, the deploy rehearses the new migrations on a copy of the production

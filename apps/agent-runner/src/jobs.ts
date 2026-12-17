@@ -14,9 +14,11 @@ import {
   answerWaitingAsks,
   askQuestion,
   autonomyLadderTick,
+  bundledDepartments,
   type CompanyEvent,
   chunkEvents,
   dailyDigest,
+  departmentHandlers,
   expireDecisions,
   externalActionsAllowed,
   feedIsStale,
@@ -32,9 +34,12 @@ import {
   processEvents,
   runApprovedBackfill,
   runGraphNodeJob,
+  runInboxOnce,
   runModelBatches,
   syncDecisions,
+  syncSchedules,
   telegramTick,
+  timersTick,
   transitionTicket,
   type WorkflowPort,
   watcherTick,
@@ -124,6 +129,8 @@ export type Job =
    * NEW incident, under the watcher's cap.
    */
   | { kind: "watcher" }
+  /** Departments plan PR 2: wake (Worker) or run (local) every department's inbox. */
+  | { kind: "departments" }
   /** Task graph runtime (graph plan G2): run one role node, then wake its graph_run. */
   | GraphNodeJob;
 
@@ -159,6 +166,11 @@ export interface JobRuntime {
     userId: string | null;
     dashboardUrl: string | null;
   } | null;
+  /**
+   * Departments plan PR 2: wakes a department's inbox (its Durable Object on Cloudflare, so runs stay
+   * one at a time per department). Absent (local): the inbox runs here, in this job.
+   */
+  wakeDepartment?: (department: string) => Promise<void>;
 }
 
 /** What the scheduled trigger enqueues on each run. */
@@ -177,6 +189,7 @@ export function scheduledJobs(): Job[] {
     { kind: "replies" },
     { kind: "telegram" },
     { kind: "watcher" },
+    { kind: "departments" },
   ];
 }
 
@@ -458,6 +471,36 @@ async function runJob(rt: JobRuntime, job: Job): Promise<unknown> {
         job.text,
         job.by,
       );
+    case "departments": {
+      const depts = await bundledDepartments();
+      const out: Record<string, unknown> = {};
+      // Departments plan PR 3: schedules follow the specs; due timers become inbox events.
+      out.schedules = await syncSchedules({ storage, departments: depts, now: () => now });
+      out.timers = await timersTick({ storage, now: () => now });
+      for (const name of depts.keys()) {
+        if (rt.wakeDepartment) {
+          await rt.wakeDepartment(name);
+          out[name] = "woken";
+          continue;
+        }
+        // Local: run until nothing waits (each run takes one batch).
+        for (let i = 0; i < 20; i++) {
+          const r = await runInboxOnce(
+            {
+              storage,
+              departments: depts,
+              handlers: departmentHandlers(),
+              now: () => rt.now?.() ?? new Date(),
+              synthetic: rt.service.synthetic,
+            },
+            name,
+          );
+          out[name] = r;
+          if (!r.ran || r.status === "failed") break;
+        }
+      }
+      return out;
+    }
     case "watcher": {
       const r = await watcherTick({
         storage,

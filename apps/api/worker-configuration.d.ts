@@ -19,13 +19,14 @@ interface __BaseEnv_Env {
 	CHANGE_FEED: DurableObjectNamespace<import("./src/worker").ChangeFeed>;
 	BUDGET: DurableObjectNamespace<import("./src/worker").BudgetObject>;
 	RUN_STATE: DurableObjectNamespace<import("./src/worker").RunState>;
+	DEPT_INBOX: DurableObjectNamespace<import("./src/worker").DepartmentInbox>;
 	ENGINE: Workflow<Parameters<import("./src/worker").EngineWorkflow['run']>[0]['payload']>;
 	GRAPH: Workflow<Parameters<import("./src/worker").GraphRunWorkflow['run']>[0]['payload']>;
 }
 declare namespace Cloudflare {
 	interface GlobalProps {
 		mainModule: typeof import("./src/worker");
-		durableNamespaces: "ChangeFeed" | "BudgetObject" | "RunState";
+		durableNamespaces: "ChangeFeed" | "BudgetObject" | "RunState" | "DepartmentInbox";
 	}
 	interface Env extends __BaseEnv_Env {}
 }
