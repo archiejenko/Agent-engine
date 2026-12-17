@@ -2853,3 +2853,16 @@ Plan: `brain/build-reports/departments-plan.md`.
 - **Done by Archie (a cloud session can't):** create `main` (or rename the default branch), make it the
   default, add the ruleset (PR + Code Owner review, repo admins bypass), and limit the `production`
   environment to `main`.
+
+## 2026-12-17: One queue job per invocation, and every job run logged
+
+- **What:** the `ae-jobs` consumer takes one message per invocation (`max_batch_size` 10 → 1). The queue
+  consumer logs one structured line per job run: `{ msg: "job_run", job, outcome, ms, d1_calls }`, where
+  `d1_calls` counts D1 round trips (each a Workers subrequest), the job's runtime set-up included.
+- **Why:** on 2026-12-17 at 20:58:45, the first queue batch after the deploy (4 jobs, 145 s) exceeded the
+  per-invocation subrequest limit and `departments` and `watcher` failed with "Too many API requests by
+  single Worker invocation". Jobs in one batch share one budget, so one heavy job fails the others. With
+  one job per invocation each job gets its own budget (about 4,000 more invocations a day, within the
+  Paid plan's included requests).
+- **Held:** batching or capping the heavy job waits until the log names it. `limits.subrequests` is not
+  raised (Archie, 2026-12-17).

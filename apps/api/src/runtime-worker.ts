@@ -56,6 +56,7 @@ import { HttpMcpToolClient } from "@ae/ports/mcp-real";
 import { liveRefresh } from "@ae/products";
 import {
   createD1Storage,
+  type D1CallCounter,
   type DurableSqlLike,
   durableSqlDriver,
   type GraphNodeRunRow,
@@ -70,6 +71,7 @@ import {
   sqlRunStore,
 } from "@ae/storage";
 import { CompaniesHouseClient, defaultContext, HttpChangeStream } from "@ae/verification";
+import { jobRunLine } from "./job-log.ts";
 import { outboundClients } from "./outbound-clients.ts";
 import { safeLogLine } from "./safe-error.ts";
 
@@ -80,12 +82,13 @@ import { safeLogLine } from "./safe-error.ts";
 type Vars = Record<string, string | undefined>;
 
 /** Storage over the three D1 databases (data layer plan, step 2): core, facts and telemetry. */
-export function storageOf(env: Env): Storage {
+export function storageOf(env: Env, counter?: D1CallCounter): Storage {
   return createD1Storage({
     core: env.DB,
     facts: env.FACTS,
     telemetry: env.TELEMETRY,
     files: env.FILES,
+    ...(counter ? { counter } : {}),
   });
 }
 
@@ -138,9 +141,9 @@ function bothInboxes(a: Inbox, b: Inbox): Inbox {
   };
 }
 
-async function runtimeFor(env: Env): Promise<JobRuntime> {
+async function runtimeFor(env: Env, counter?: D1CallCounter): Promise<JobRuntime> {
   const vars = env as unknown as Vars;
-  const storage = storageOf(env);
+  const storage = storageOf(env, counter);
   const models = loadModelsConfig();
   const ring = new KeyRing(workerKeyStore(env), storage);
   // The real model only when explicitly switched on (cutover); otherwise the deterministic fake.
@@ -265,15 +268,22 @@ export async function queue(batch: MessageBatch<Job>, env: Env) {
     }
     return;
   }
-  const rt = await runtimeFor(env);
+  // One job per invocation (max_batch_size 1, 2026-12-17): each job gets its own subrequest budget.
+  // Each job's run is logged with its D1 round trips (setup included), so a heavy job is named.
   for (const m of batch.messages) {
+    const counter: D1CallCounter = { calls: 0 };
+    const started = Date.now();
+    let outcome: "ok" | "failed" = "ok";
     try {
-      await handleJob(rt, m.body);
+      await handleJob(await runtimeFor(env, counter), m.body);
       m.ack();
     } catch (e) {
+      outcome = "failed";
       // Review M3: one scrubbed line, never the raw message (a provider error can quote an address).
       console.error(safeLogLine(`job ${String(m.body?.kind ?? "?")}`, e));
       m.retry();
+    } finally {
+      console.log(jobRunLine(String(m.body?.kind ?? "?"), outcome, Date.now() - started, counter));
     }
   }
   await storage.runtimeStatus.beat("queue_consumer", { messages: batch.messages.length });

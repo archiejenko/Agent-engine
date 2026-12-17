@@ -56,7 +56,9 @@
     "consumers": [
       {
         "queue": "ae-jobs",
-        "max_batch_size": 10,
+        // One job per invocation (2026-12-17): on 2026-12-17 20:58 a batch of 4 jobs shared one
+        // subrequest budget and two failed with "Too many API requests by single Worker invocation".
+        "max_batch_size": 1,
         "max_batch_timeout": 5,
         "max_retries": 3,
         "retry_delay": 60,

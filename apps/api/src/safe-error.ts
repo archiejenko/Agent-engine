@@ -32,5 +32,10 @@ export function safeErrorLine(err: unknown, method: string, url: string): string
  * it can come from a queue message.
  */
 export function safeLogLine(what: string, err: unknown): string {
-  return `${scrubError(String(what).replace(EMAIL, "[email]")).slice(0, 120)} failed: ${scrubbed(err)}`;
+  return `${safeName(what)} failed: ${scrubbed(err)}`;
+}
+
+/** A name for a log line (a job kind, an event type) that may come from a queue message: scrubbed. */
+export function safeName(what: string): string {
+  return scrubError(String(what).replace(EMAIL, "[email]")).slice(0, 120);
 }
