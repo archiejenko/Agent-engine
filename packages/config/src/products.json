@@ -41,7 +41,7 @@
     "details_wait_days": 14,
     "publish_wait_days": 30,
     "human_minutes_target": 30,
-    "base_url": "https://sites.ejtech.example",
+    "base_url": "https://sites.ejtech.co.uk",
     "terms_version": "draft-2026-11-16",
     "offer_line": "A mobile-ready website for your business, built from the details you send us and checked before it goes live.",
     "terms": [

@@ -302,12 +302,14 @@ describe("condition 1: claim pages are on the public Bypass host, never behind A
       toAccessApp({ name: "b", self_hosted_domains: ["old.ejtech.co.uk"] }, []).domains,
     ).toEqual(["old.ejtech.co.uk"]);
   });
-  it("wrangler.jsonc: the dashboard host, no public host yet, and the rate limit matches the config", () => {
+  it("wrangler.jsonc: the dashboard host, the public host (sites.ejtech.co.uk, 2026-12-17), and the rate limit matches the config", () => {
     const w = wranglerHosts(
       readFileSync(fileURLToPath(new URL("../wrangler.jsonc", import.meta.url)), "utf8"),
     );
     expect(w.dashboardHost).toBe(DASH);
-    expect(w.publicHost).toBeNull();
+    expect(w.publicHost).toBe("sites.ejtech.co.uk");
+    expect(w.publicHostProblem).toBeNull();
+    expect(w.customDomains).toContain("sites.ejtech.co.uk");
     const rl = loadSalesLinkConfig().public_rate_limit;
     expect(w.claimRateLimit?.simple).toEqual({ limit: rl.limit, period: rl.period_s });
   });
