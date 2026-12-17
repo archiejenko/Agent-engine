@@ -55,11 +55,12 @@ describe("review M3: the Worker's other log lines are scrubbed too", () => {
     expect(safeLogLine("job x", "thrown string a@b.example")).not.toMatch(/a@b\.example/);
   });
 
-  it("runtime-worker.ts logs only through safeLogLine (the queue consumer and sendEvent)", () => {
+  it("runtime-worker.ts logs only through safeLogLine or jobRunLine (both scrubbed)", () => {
     const src = readFileSync(join(import.meta.dirname, "runtime-worker.ts"), "utf8");
     const calls = [...src.matchAll(/console\.(error|warn|log)\(([^;]*)\);/g)].map((m) => m[2]);
     expect(calls.length).toBeGreaterThanOrEqual(2);
-    for (const args of calls) expect(args?.trim()).toMatch(/^safeLogLine\(/);
+    // jobRunLine (2026-12-17): the job's kind (scrubbed), outcome, run time and D1 call count only.
+    for (const args of calls) expect(args?.trim()).toMatch(/^(safeLogLine|jobRunLine)\(/);
     expect(src).not.toMatch(/\(e as Error\)\.message\)/);
   });
 });

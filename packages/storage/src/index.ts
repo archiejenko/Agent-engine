@@ -16,7 +16,7 @@ export {
   type StoredBody,
 } from "./bodies.ts";
 export type * from "./claims.ts";
-export { type D1Like, d1Driver } from "./d1.ts";
+export { type D1CallCounter, type D1Like, d1Driver } from "./d1.ts";
 export type * from "./dept-events.ts";
 export { type DurableSqlLike, durableSqlDriver } from "./do-sql.ts";
 export type { SqlDriver, SqlStatement, SqlValue } from "./driver.ts";
@@ -77,7 +77,7 @@ export type * from "./v3.ts";
 export type * from "./watcher-reads.ts";
 
 import { type R2Like, r2BlobStore } from "./blobs.ts";
-import { type D1Like, d1Driver } from "./d1.ts";
+import { type D1CallCounter, type D1Like, d1Driver } from "./d1.ts";
 import { routedDriver } from "./placement.ts";
 import { SqlStorage } from "./sql-storage.ts";
 
@@ -91,12 +91,14 @@ export function createD1Storage(d: {
   telemetry: D1Like;
   /** The R2 bucket for large bodies (agent-engine-files), data layer plan step 3. */
   files: R2Like;
+  /** Optional: counts every D1 round trip across the three databases (per-job logging). */
+  counter?: D1CallCounter;
 }): SqlStorage {
   return new SqlStorage(
     routedDriver({
-      core: d1Driver(d.core),
-      facts: d1Driver(d.facts),
-      telemetry: d1Driver(d.telemetry),
+      core: d1Driver(d.core, d.counter),
+      facts: d1Driver(d.facts, d.counter),
+      telemetry: d1Driver(d.telemetry, d.counter),
     }),
     r2BlobStore(d.files),
   );
