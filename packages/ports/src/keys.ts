@@ -65,8 +65,6 @@ export class SecretsStoreKeyStore implements KeyStore {
       storeId?: string | undefined;
       /** CF_SECRETS_TOKEN: "Account Secrets Store Edit" only. */
       token?: string | undefined;
-      /** Key -> the store's secret name, where they differ (the binding's secret_name). */
-      secretNames?: Record<string, string>;
       fetch?: typeof fetch;
     },
   ) {}
@@ -95,7 +93,6 @@ export class SecretsStoreKeyStore implements KeyStore {
         "saving keys from the dashboard needs CF_ACCOUNT_ID, SECRETS_STORE_ID and CF_SECRETS_TOKEN; until then set it with Wrangler",
       );
     const f = this.api.fetch ?? fetch;
-    const name = this.api.secretNames?.[key] ?? key;
     const base = `https://api.cloudflare.com/client/v4/accounts/${accountId}/secrets_store/stores/${storeId}/secrets`;
     const headers = { authorization: `Bearer ${token}`, "content-type": "application/json" };
     // Never include the response body in an error: it could echo the request.
@@ -110,7 +107,7 @@ export class SecretsStoreKeyStore implements KeyStore {
     if (!list.ok) throw new KeyStoreWriteError(`Secrets Store list failed (HTTP ${list.status})`);
     const found = (
       ((await list.json()) as { result?: { id: string; name: string }[] }).result ?? []
-    ).find((s) => s.name === name);
+    ).find((s) => s.name === key);
     if (found) {
       await check(
         await f(`${base}/${found.id}`, {
@@ -127,7 +124,7 @@ export class SecretsStoreKeyStore implements KeyStore {
           headers,
           body: JSON.stringify([
             {
-              name,
+              name: key,
               value,
               scopes: ["workers"],
               comment: "set from the Agent Engine Keys page",

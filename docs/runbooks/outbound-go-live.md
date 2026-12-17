@@ -173,8 +173,7 @@ If it stops with a Secrets Store error saying a secret doesn't exist, the docs d
 binding may point at a secret that hasn't been created yet. Create the missing secret, then run Deploy
 again:
 1. Dashboard → **Secrets Store** → **Create secret**.
-2. Name: exactly `TREG_API_KEY` (the treg key; the Worker reads it as `TREG_API_TOKEN`),
-   `NEVERBOUNCE_API_KEY` or `GEMINI_API_KEY`.
+2. Name: exactly `TREG_API_TOKEN`, `NEVERBOUNCE_API_KEY` or `GEMINI_API_KEY`.
 3. Permission scope: **Workers**.
 4. Value: the real key.
 

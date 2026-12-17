@@ -1,11 +1,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import {
-  SECRETS_STORE_KEYS,
-  SECRETS_STORE_NAMES,
-  secretsStoreProblems,
-} from "./secrets-store-check.ts";
+import { SECRETS_STORE_KEYS, secretsStoreProblems } from "./secrets-store-check.ts";
 
 /**
  * Cutover Stage 1b (Archie, 2026-12-12): Secrets Store bindings for the three pilot keys, with the
@@ -32,12 +28,9 @@ const pkg = JSON.parse(
 ) as { scripts: Record<string, string> };
 
 describe("Secrets Store in wrangler.jsonc", () => {
-  it("passes: binds exactly the three pilot keys, each under the store's name for it", () => {
+  it("passes: binds exactly the three pilot keys, each under its own secret name", () => {
     expect(SECRETS_STORE_KEYS).toEqual(["TREG_API_TOKEN", "NEVERBOUNCE_API_KEY", "GEMINI_API_KEY"]);
     for (const k of SECRETS_STORE_KEYS) expect(text).toContain(`"binding": "${k}"`);
-    expect(SECRETS_STORE_NAMES.TREG_API_TOKEN).toBe("TREG_API_KEY");
-    expect(committed).toContain('"secret_name": "TREG_API_KEY"');
-    expect(committed).not.toContain('"secret_name": "TREG_API_TOKEN"');
   });
 
   it("passes: the committed file has both real IDs filled in everywhere (A3)", () => {
@@ -67,8 +60,8 @@ describe("Secrets Store in wrangler.jsonc", () => {
       /GEMINI_API_KEY: store_id is still a placeholder/,
     );
     const otherStore = filled().replace(
-      `"store_id": "${STORE}",\n      "secret_name": "TREG_API_KEY"`,
-      `"store_id": "${"a".repeat(32)}",\n      "secret_name": "TREG_API_KEY"`,
+      `"store_id": "${STORE}",\n      "secret_name": "TREG_API_TOKEN"`,
+      `"store_id": "${"a".repeat(32)}",\n      "secret_name": "TREG_API_TOKEN"`,
     );
     expect(secretsStoreProblems(otherStore).join("\n")).toMatch(
       /TREG_API_TOKEN: store_id isn't vars/,

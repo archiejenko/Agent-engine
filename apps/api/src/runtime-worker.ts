@@ -72,7 +72,6 @@ import {
 import { CompaniesHouseClient, defaultContext, HttpChangeStream } from "@ae/verification";
 import { outboundClients } from "./outbound-clients.ts";
 import { safeLogLine } from "./safe-error.ts";
-import { SECRETS_STORE_NAMES } from "./secrets-store-check.ts";
 
 /**
  * The v2 runtime on Cloudflare (decision D3): Cron → Queue → consumer, a dead-letter queue, Workflows,
@@ -100,7 +99,6 @@ export function workerKeyStore(env: Env) {
     accountId: vars.CF_ACCOUNT_ID,
     storeId: vars.SECRETS_STORE_ID,
     token: vars.CF_SECRETS_TOKEN,
-    secretNames: SECRETS_STORE_NAMES,
   });
 }
 

@@ -68,30 +68,6 @@ describe("KeyStore adapters", () => {
     expect(err).not.toContain(SECRET);
   });
 
-  it("writes under the store's secret name when it differs from the key", async () => {
-    const calls: { url: string; method: string; body: string }[] = [];
-    const fake = (async (url: string, init?: RequestInit) => {
-      calls.push({ url, method: init?.method ?? "GET", body: String(init?.body ?? "") });
-      const result = (init?.method ?? "GET") === "GET" ? [{ id: "t1", name: "TREG_API_KEY" }] : [];
-      return new Response(JSON.stringify({ success: true, result }), { status: 200 });
-    }) as unknown as typeof fetch;
-    const s = new SecretsStoreKeyStore(
-      {},
-      {
-        accountId: "a",
-        storeId: "s",
-        token: "tok",
-        fetch: fake,
-        secretNames: { TREG_API_TOKEN: "TREG_API_KEY" },
-      },
-    );
-    await s.put("TREG_API_TOKEN", SECRET);
-    expect(calls.at(-1)).toMatchObject({
-      method: "PATCH",
-      url: expect.stringMatching(/\/secrets\/t1$/),
-    });
-  });
-
   it("refuses to write without the account, store and token (and says what to set)", async () => {
     const s = new SecretsStoreKeyStore({}, {});
     await expect(s.put("X_KEY", SECRET)).rejects.toThrow(/CF_SECRETS_TOKEN/);

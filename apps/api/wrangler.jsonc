@@ -122,13 +122,12 @@
     "SECRETS_STORE_ID": "592bd2167de0450595700e2992cfb315"
   },
   // The keys the outbound pilot uses, read from Secrets Store (rule 20: only the tool registry reads them).
-  // store_id must equal vars.SECRETS_STORE_ID. secret_name must match SECRETS_STORE_NAMES
-  // (apps/api/src/secrets-store-check.ts); the Keys page saves values under those store names.
+  // store_id must equal vars.SECRETS_STORE_ID. The Keys page saves values under the same secret names.
   "secrets_store_secrets": [
     {
       "binding": "TREG_API_TOKEN",
       "store_id": "592bd2167de0450595700e2992cfb315",
-      "secret_name": "TREG_API_KEY"
+      "secret_name": "TREG_API_TOKEN"
     },
     {
       "binding": "NEVERBOUNCE_API_KEY",
