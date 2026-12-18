@@ -2866,3 +2866,19 @@ Plan: `brain/build-reports/departments-plan.md`.
   Paid plan's included requests).
 - **Held:** batching or capping the heavy job waits until the log names it. `limits.subrequests` is not
   raised (Archie, 2026-12-17).
+
+## 2026-12-18: The v4 Phase 1 gate checks seed problems only
+
+- **What:** criterion 5 of `runV4Phase1Gate` (`apps/api/src/gates/v4-phase1.ts`), which the pre-deploy
+  rehearsal runs on a copy of production, now counts and checks only problems whose `source` is
+  `SEED_PROBLEM_SOURCE` (`packages/infra/src/problems.ts`). Both halves are scoped: the map count must equal
+  the problems seeded from ideas, and no seed problem may have evidence or a status other than sensed
+  (rule 23). Problems from other sources are reported in the evidence, not checked. `problems.map()` and
+  `problems.evidencedCount()` take an optional `source`; without it they behave as before (the mood board).
+- **Why:** 3 minutes after the 2026-12-17 deploy, the Worker registered the signed opportunity config and
+  wrote `prb_no_modern_website` (`source` `opportunity_config`). The gate assumed every problem came from
+  seed ideas, so Deploy run 50170026658 was refused in the rehearsal. Opportunity-config problems are
+  expected to gain evidence and change status as outreach runs, so checking them would refuse every deploy
+  after real activity (Archie, 2026-12-18).
+- **Tests:** `v4-phase1.test.ts`: an `opportunity_config` problem with evidence and status `evidenced`
+  passes; a seed problem with evidence still fails.

@@ -9,6 +9,9 @@ import type { Storage } from "@ae/storage";
  * become evidenced only from verified facts and signals (Phase 4 onwards). Idempotent.
  */
 
+/** The `source` of every problem seeded here. Problems from signed opportunity configs use their own. */
+export const SEED_PROBLEM_SOURCE = "brain/ideas/seed-500.csv";
+
 const slug = (s: string) =>
   s
     .toLowerCase()
@@ -41,7 +44,7 @@ export async function seedProblemsFromIdeas(
       status: "sensed" as const,
       markets_seen: ["UK" as const],
       seed_hypothesis_ids: [],
-      source: "brain/ideas/seed-500.csv",
+      source: SEED_PROBLEM_SOURCE,
       synthetic: false,
     };
     g.seed_hypothesis_ids.push(h.id);
