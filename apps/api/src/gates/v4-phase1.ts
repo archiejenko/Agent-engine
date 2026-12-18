@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { buildSyntheticWorld, fakeModel, type GateCriterion } from "@ae/agent-runner";
 import { loadPortfolioConfig, loadSourcesConfig } from "@ae/config";
-import { importIdeas, seedProblemsFromIdeas } from "@ae/infra";
+import { importIdeas, SEED_PROBLEM_SOURCE, seedProblemsFromIdeas } from "@ae/infra";
 import { parseFramework, runModule } from "@ae/opportunity";
 import { PLACEMENT, type SqlStorage } from "@ae/storage";
 import {
@@ -130,19 +130,23 @@ export async function runV4Phase1Gate(
     evidence: `${r.engine_signals_copied} engine signals and ${r.scout_signals_copied} scout signals copied; ${uncopied} left uncopied. The old tables stay until Phase 3 moves their readers.`,
   });
 
-  // 5. Problems from the 500 seed ideas, all sensed (rule 23).
+  // 5. Problems from the 500 seed ideas, all sensed (rule 23). Seed problems only (2026-12-18): a problem
+  // from a signed opportunity config is expected to gain evidence and change status as outreach runs.
   const p = await seedProblemsFromIdeas(storage);
-  const map = await storage.portfolio.problems.map();
+  const seed = { source: SEED_PROBLEM_SOURCE };
+  const map = await storage.portfolio.problems.map(seed);
+  const seedEvidenced = await storage.portfolio.problems.evidencedCount(seed);
+  const allProblems = await storage.portfolio.problems.count();
   criteria.push({
     criterion:
-      "The problem map is seeded from every seed idea present (500 in the synthetic world; industry × function × category); every problem is sensed with no evidence (rule 23: seeds are guesses)",
+      "The problem map is seeded from every seed idea present (500 in the synthetic world; industry × function × category); every seed problem is sensed with no evidence (rule 23: seeds are guesses)",
     status: pass(
       p.ideas === ideasPresent &&
         (!synthetic || p.ideas === 500) &&
         map.reduce((a, c) => a + c.problems, 0) === p.problems &&
-        (await storage.portfolio.problems.evidencedCount()) === 0,
+        seedEvidenced === 0,
     ),
-    evidence: `${p.ideas} ideas → ${p.problems} problems in ${new Set(map.map((m) => m.industry_code)).size} industries × ${new Set(map.map((m) => m.function)).size} functions. Problems with any evidence or a status other than sensed: ${await storage.portfolio.problems.evidencedCount()}.`,
+    evidence: `${p.ideas} ideas → ${p.problems} seed problems in ${new Set(map.map((m) => m.industry_code)).size} industries × ${new Set(map.map((m) => m.function)).size} functions. Seed problems with any evidence or a status other than sensed: ${seedEvidenced}. Problems from every source, opportunity configs included (not checked here): ${allProblems}.`,
   });
 
   // 6. Routes and channels: only registered ones; no AI voice or SMS channel exists.

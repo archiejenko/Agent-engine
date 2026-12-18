@@ -562,18 +562,28 @@ export function v4Storage(db: SqlDriver, bodies: Bodies) {
           );
         },
         count: () => count(db, "SELECT COUNT(*) AS n FROM problems"),
-        /** Problems with any evidence or a status other than sensed (seeds must have none: rule 23). */
-        evidencedCount: () =>
+        /**
+         * Problems with any evidence or a status other than sensed (seeds must have none: rule 23).
+         * `source` limits it to one source (the v4 gate checks seed problems only).
+         */
+        evidencedCount: (o: { source?: string } = {}) =>
           count(
             db,
-            "SELECT COUNT(*) AS n FROM problems WHERE status <> 'sensed' OR evidence_strength <> 0 OR evidence_fact_ids <> '[]'",
+            `SELECT COUNT(*) AS n FROM problems
+             WHERE (status <> 'sensed' OR evidence_strength <> 0 OR evidence_fact_ids <> '[]')
+               AND (? IS NULL OR source = ?)`,
+            [o.source ?? null, o.source ?? null],
           ),
-        /** Problems per industry × function: the mood board's cells. */
-        map: async (): Promise<{ industry_code: string; function: string; problems: number }[]> =>
+        /** Problems per industry × function: the mood board's cells. `source` limits it to one source. */
+        map: async (
+          o: { source?: string } = {},
+        ): Promise<{ industry_code: string; function: string; problems: number }[]> =>
           (
             await db.all<{ industry_code: string; function: string; problems: number }>(
               `SELECT industry_code, function, COUNT(*) AS problems FROM problems
-               WHERE status <> 'retired' GROUP BY industry_code, function ORDER BY industry_code, function`,
+               WHERE status <> 'retired' AND (? IS NULL OR source = ?)
+               GROUP BY industry_code, function ORDER BY industry_code, function`,
+              [o.source ?? null, o.source ?? null],
             )
           ).map((r) => ({ ...r, problems: Number(r.problems) })),
       },
