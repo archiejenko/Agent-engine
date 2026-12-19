@@ -252,7 +252,8 @@ describe("Missions, tracks, CRM row and Command at 390 px (outbound Phase 7)", (
   it("Command: the headline, KPIs and the top of Needs you (answered there, not here)", async () => {
     const { storage } = await seeded();
     const url = await start(storage);
-    const page = await open(url, "/");
+    // UI Phase 1: the old Command head sits on Control › Old pages › Old cockpit for one phase.
+    const page = await open(url, "/more/home");
     await page.waitForSelector('[data-testid="command-headline"]');
     expect(await page.locator('[data-testid="command-headline"]').textContent()).toMatch(
       /1 campaign: 2 sent, 1 replied, 0 paid\./,
@@ -272,7 +273,8 @@ describe("Missions, tracks, CRM row and Command at 390 px (outbound Phase 7)", (
 
   it("Command empty: says no campaign is running", async () => {
     const url = await start(await openSqliteStorage(":memory:"));
-    const page = await open(url, "/");
+    // UI Phase 1: the old Command head sits on Control › Old pages › Old cockpit for one phase.
+    const page = await open(url, "/more/home");
     await page.waitForSelector('[data-testid="command-headline"]');
     expect(await page.locator('[data-testid="command-headline"]').textContent()).toContain(
       "No campaign is running yet",

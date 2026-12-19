@@ -446,7 +446,7 @@
 .chips button.on {
   background: var(--c-accent);
   border-color: var(--c-accent);
-  color: var(--ink);
+  color: var(--bg);
 }
 .chips {
   display: flex;
@@ -503,7 +503,7 @@ fieldset.chips {
   padding: 0 7px;
   border-radius: 999px;
   background: var(--c-accent);
-  color: var(--ink);
+  color: var(--bg);
   font-size: 0.75rem;
   vertical-align: middle;
 }
@@ -782,7 +782,7 @@ fieldset.chips {
 .autonomy-steps li.on {
   background: var(--c-accent);
   border-color: var(--c-accent);
-  color: var(--ink);
+  color: var(--bg);
 }
 
 /* Stat strip (Inbox) */

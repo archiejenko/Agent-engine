@@ -74,7 +74,7 @@ const gbp = (n: number | null | undefined) =>
     : `£${n.toLocaleString("en-GB", { maximumFractionDigits: 4 })}`;
 const COLOUR = {
   agent: "var(--raised)",
-  deterministic: "var(--panel)",
+  deterministic: "var(--surface)",
   needs_you: "var(--raised)",
 } as const;
 
@@ -143,7 +143,7 @@ export function GraphView({ graph }: { graph: NonNullable<PlanData["graph"]> }) 
               stroke={n.external ? "var(--broken)" : "var(--muted)"}
               strokeWidth={n.external ? 2 : 1}
             />
-            <text x={p.x} y={p.y + 4} fontSize="11" textAnchor="middle" fill="var(--text)">
+            <text x={p.x} y={p.y + 4} fontSize="11" textAnchor="middle" fill="var(--ink)">
               {id.length > 14 ? `${id.slice(0, 13)}…` : id}
               {n.external ? " ↗" : ""}
             </text>

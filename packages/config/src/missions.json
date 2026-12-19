@@ -19,5 +19,9 @@
   "radar_max_dots": 4000,
   "best_sector_min_spend_gbp": 50,
   "runway_warn_days": 14,
-  "spend_warn_share": 0.9
+  "spend_warn_share": 0.9,
+  "hub": {
+    "_note": "UI Phase 1 (PLAN-ui.md): the Hub shows no reply rate until this many sends, so a handful of sends can't look like a trend. 100 is from Archie's mockup; ASSUMED until Archie confirms it.",
+    "reply_rate_min_sends": 100
+  }
 }

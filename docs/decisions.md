@@ -2882,3 +2882,26 @@ Plan: `brain/build-reports/departments-plan.md`.
   after real activity (Archie, 2026-12-18).
 - **Tests:** `v4-phase1.test.ts`: an `opportunity_config` problem with evidence and status `evidenced`
   passes; a seed problem with evidence still fails.
+
+## 2026-12-19: UI Phase 1 (mockup shell and Hub)
+
+- **What:** the dashboard takes the mockup's light theme (white, slate ink, blue `#1D4ED8` action) and
+  Inter (`@fontsource/inter` 5.3.2, self-hosted, no font CDN). Colours live in
+  `packages/config/src/tokens.json` (version 2) and are generated into CSS; tests hold every text colour
+  at WCAG AA. The bottom bar is the mockup's five tabs: Hub, Agents, CRM, Money, Sources. Control (bell
+  row's gear icon) holds Settings, the frozen Phase 4 card and "Old pages" (Missions, Map, Analytics and
+  the v3 pages, kept for one phase). Old links redirect once.
+- **What:** a read-only `GET /api/hub` (`apps/api/src/hub.ts`) feeds the Hub. It is pulled forward from
+  Phase 3 because Archie asked for the "Blocked by you" card to list the LIA, notice URL, booking link,
+  letters and the £149 placeholder price with the leads each holds. Lead counts come from real,
+  non-synthetic held allocations (`comply:…named_person…` for the LIA and notice URL, `route:held` on UK
+  businesses for letters) and from positive replies with no sale (booking link, price). The price title
+  reads from the fulfilment-ready assumed offer in `offers.json`, so it changes with config.
+- **What:** the Hub pipeline uses the data model's order (Mapped, Allocated, Verified, Sent, Replied,
+  Positive, Customer), not the mockup's Mapped, Verified, Allocated: an email is only verified after the
+  lead is allocated. The reply rate is hidden below `missions.json` `hub.reply_rate_min_sends`
+  (100, **assumed**). "Held for running calls" shows from Phase 3 (no reservation total exists yet).
+- **What:** the Hub's 30-day revenue reads `revenueSince` in `packages/nodes/src/outbound-analytics.ts`,
+  so manual revenue is still read only by the analytics code (rule 12 test unchanged).
+- **Why:** Archie's answers to `PLAN-ui.md` (2026-12-18). Phases 4–7 stay frozen until the first 50 real
+  sends; Control and Dictation show what they will do with no controls.

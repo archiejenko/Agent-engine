@@ -1339,6 +1339,37 @@ export function outboundStorage(db: SqlDriver) {
              GROUP BY e.reason ORDER BY n DESC, reason`,
           )
         ).map((r) => ({ ...r, n: Number(r.n) })),
+      /**
+       * UI Phase 1 (the Hub's "Blocked by you" card): the real allocations held now whose hold reason
+       * matches a SQL LIKE pattern (e.g. "comply:%named_person%"), one row per campaign × business.
+       */
+      heldMatching: async (
+        pattern: string,
+      ): Promise<{ opportunity_id: string; business_id: string }[]> =>
+        db.all<{ opportunity_id: string; business_id: string }>(
+          `SELECT DISTINCT a.opportunity_id AS opportunity_id, a.business_id AS business_id
+           FROM campaign_allocations a JOIN allocation_events e
+             ON e.opportunity_id = a.opportunity_id AND e.business_id = a.business_id
+           WHERE a.state = 'held' AND a.synthetic = 0 AND e.to_state = 'held' AND e.reason LIKE ?
+           ORDER BY a.opportunity_id, a.business_id`,
+          [pattern],
+        ),
+      /**
+       * UI Phase 1: businesses with a real positive reply (a real send, not holdout, not simulated) and
+       * no real payment yet. They wait on the booking link or a real price (the Hub's blockers card).
+       */
+      positiveUnpaid: async (): Promise<string[]> =>
+        (
+          await db.all<{ business_id: string }>(
+            `SELECT DISTINCT t.business_id AS business_id FROM replies r
+             JOIN touches t ON t.touch_id = r.touch_id
+             WHERE r.class = 'positive' AND r.synthetic = 0 AND t.synthetic = 0 AND t.holdout = 0
+               AND t.dry_run = 0
+               AND NOT EXISTS (SELECT 1 FROM opportunity_sales s WHERE s.business_id = t.business_id
+                               AND s.test_mode = 0 AND s.synthetic = 0 AND s.amount_gbp > 0)
+             ORDER BY t.business_id`,
+          )
+        ).map((r) => r.business_id),
       /** Businesses already in a campaign (any state but released): never allocated twice. */
       taken: async (): Promise<Set<string>> =>
         new Set(

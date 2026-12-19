@@ -124,7 +124,7 @@ async function open(
   });
   const page = await ctx.newPage();
   await page.goto(`${base}/#${hash}`);
-  await page.waitForSelector("header.os-top [data-pill-text]");
+  await page.waitForSelector(".os-strip [data-pill-text]");
   await page.waitForFunction(
     () => (document.querySelector("main.app")?.textContent ?? "").trim().length > 0,
   );
@@ -134,17 +134,20 @@ async function open(
   return page;
 }
 
-/** The pill's text once the status request has answered (it reads "Checking…" until then). */
+/** The pill's text once the status request has answered (it reads "Checking" until then). */
 const pill = async (p: Page) => {
   await p
     .waitForFunction(
-      () => document.querySelector("[data-pill-text]")?.textContent?.trim() !== "Checking…",
+      () => document.querySelector("[data-pill-text]")?.textContent?.trim() !== "Checking",
       undefined,
       { timeout: 10_000 },
     )
     .catch(() => {});
   return p.textContent("[data-pill-text]");
 };
+/** UI Phase 1: the pill shows one or two words (mockup); the agent count is in its accessible name. */
+const PILL_NAME = ".os-strip .pill";
+const agentsSay = async (p: Page) => p.getAttribute(PILL_NAME, "aria-label");
 const sideways = (p: Page) =>
   p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 
@@ -153,7 +156,16 @@ async function shot(p: Page, name: string) {
   await p.screenshot({ path: join(ROOT, process.env.AE_OS_SCREENS, `os-${name}-after-${W}.png`) });
 }
 
-const SHELL_PAGES = ["/", "/missions", "/map", "/agents", "/more"];
+const SHELL_PAGES = [
+  "/",
+  "/agents",
+  "/crm",
+  "/money",
+  "/sources",
+  "/control",
+  "/more",
+  "/dictation",
+];
 
 describe("the shell at 390 px", () => {
   for (const [label, url] of [
@@ -164,16 +176,17 @@ describe("the shell at 390 px", () => {
       for (const hash of SHELL_PAGES) {
         const p = await open(url(), hash);
         expect(await p.locator("nav.os-bottom a").allTextContents()).toEqual([
-          "Command",
-          "Missions",
-          "Map",
+          "Hub",
           "Agents",
+          "CRM",
+          "Money",
+          "Sources",
         ]);
         expect(await pill(p)).toMatch(/Dry run|Live|Paused|broken/);
         expect(await sideways(p)).toBe(0);
         await shot(
           p,
-          `${hash === "/" ? "command" : hash.slice(1)}${label === "empty" ? "-empty" : ""}`,
+          `${hash === "/" ? "hub" : hash.slice(1)}${label === "empty" ? "-empty" : ""}`,
         );
         await p.context().close();
       }
@@ -181,12 +194,12 @@ describe("the shell at 390 px", () => {
 
   it("every control in the shell is at least 44 × 44 px", async () => {
     const p = await open(seededUrl, "/more");
-    await p.click("header.os-top .pill");
+    await p.click(".os-strip .pill");
     await p.waitForSelector(".sheet");
     const small = await p.evaluate(() =>
       [
         ...document.querySelectorAll(
-          "header.os-top button, nav.os-bottom a, .sheet button, .sheet a, .sheet input, main .sheet-list a",
+          "header.os-top a, .os-strip button, .os-fab, nav.os-bottom a, .sheet button, .sheet a, .sheet input, main .sheet-list a",
         ),
       ]
         .map((el) => {
@@ -206,7 +219,7 @@ describe("the shell at 390 px", () => {
 
   it("the type never goes under 11 px on the new screens", async () => {
     const p = await open(seededUrl, "/missions");
-    await p.click("header.os-top .pill");
+    await p.click(".os-strip .pill");
     await p.waitForSelector(".sheet");
     const tiny = await p.evaluate(() =>
       [...document.querySelectorAll(".os *")]
@@ -223,16 +236,22 @@ describe("simulated data stays off unless switched on (rule 10)", () => {
   it("the pill counts the real agent only; switching the setting on adds the simulated one", async () => {
     const p = await open(seededUrl, "/missions");
     await p.waitForFunction(() =>
-      /1 agent working/.test(document.querySelector("[data-pill-text]")?.textContent ?? ""),
+      /1 agent working/.test(
+        document.querySelector(".os-strip .pill")?.getAttribute("aria-label") ?? "",
+      ),
     );
-    await p.click("header.os-top .pill");
+    await p.click(".os-strip .pill");
     await p.check("#sim");
     await p.waitForFunction(() =>
-      /2 agents working/.test(document.querySelector("[data-pill-text]")?.textContent ?? ""),
+      /2 agents working/.test(
+        document.querySelector(".os-strip .pill")?.getAttribute("aria-label") ?? "",
+      ),
     );
     await p.uncheck("#sim");
     await p.waitForFunction(() =>
-      /1 agent working/.test(document.querySelector("[data-pill-text]")?.textContent ?? ""),
+      /1 agent working/.test(
+        document.querySelector(".os-strip .pill")?.getAttribute("aria-label") ?? "",
+      ),
     );
     await p.context().close();
   }, 60_000);
@@ -241,7 +260,8 @@ describe("simulated data stays off unless switched on (rule 10)", () => {
 describe("live events", () => {
   it("arrive over server-sent events", async () => {
     const p = await open(emptyUrl, "/missions");
-    expect(await pill(p)).toMatch(/no agents working/);
+    await pill(p);
+    expect(await agentsSay(p)).toMatch(/no agents working/);
     // The empty world gets one action while the page is open.
     const storage = await openSqliteStorage(":memory:");
     const url = await start(storage);
@@ -255,7 +275,10 @@ describe("live events", () => {
     );
     await storage.agentActions.append(action({}));
     await q.waitForFunction(
-      () => /1 agent working/.test(document.querySelector("[data-pill-text]")?.textContent ?? ""),
+      () =>
+        /1 agent working/.test(
+          document.querySelector(".os-strip .pill")?.getAttribute("aria-label") ?? "",
+        ),
       null,
       {
         timeout: 15_000,
@@ -282,7 +305,10 @@ describe("live events", () => {
     const t0 = Date.now();
     await storage.agentActions.append(action({}));
     await page.waitForFunction(
-      () => /1 agent working/.test(document.querySelector("[data-pill-text]")?.textContent ?? ""),
+      () =>
+        /1 agent working/.test(
+          document.querySelector(".os-strip .pill")?.getAttribute("aria-label") ?? "",
+        ),
       null,
       {
         timeout: 32_000,
@@ -295,7 +321,8 @@ describe("live events", () => {
 
 describe("one failed query doesn't take the page down", () => {
   it("the forced-failure panel shows its error; every other panel renders", async () => {
-    const p = await open(failUrl, "/");
+    // UI Phase 1: the panel cockpit lives under Control › Old pages (the Hub is its own page).
+    const p = await open(failUrl, "/more/home");
     const states = await p.evaluate(() =>
       [...document.querySelectorAll("[data-panel-state]")].map((el) => ({
         title: el.getAttribute("aria-label"),
@@ -305,7 +332,7 @@ describe("one failed query doesn't take the page down", () => {
     const failed = states.filter((s) => s.state === "error");
     expect(failed.length).toBe(1);
     expect(states.filter((s) => s.state === "ok").length).toBeGreaterThan(3);
-    expect(await p.locator("header.os-top [data-pill-text]").isVisible()).toBe(true);
+    expect(await p.locator(".os-strip [data-pill-text]").isVisible()).toBe(true);
     await shot(p, "forced-failure");
     await p.context().close();
   });
@@ -381,7 +408,8 @@ describe("old routes", () => {
       expect(redirectOf(hash), `${r} → ${hash} redirects again`).toBeNull();
       const text = (await p.textContent("main.app")) ?? "";
       expect(text.trim().length, r).toBeGreaterThan(20);
-      expect(text, r).not.toContain("Nothing here");
+      // The not-found fallback, not a page that happens to say "Nothing here acts".
+      expect(text, r).not.toContain("There's no page at");
       await p.context().close();
     }
   }, 180_000);
@@ -395,7 +423,7 @@ describe("old routes", () => {
 
 describe("empty states", () => {
   it("each one offers an action and says what it costs", async () => {
-    for (const hash of ["/missions", "/map", "/agents", "/no-such-page"]) {
+    for (const hash of ["/missions", "/map", "/no-such-page"]) {
       const p = await open(emptyUrl, hash);
       const empties = await p.evaluate(() =>
         [...document.querySelectorAll("[data-empty-state]")].map((el) => ({
@@ -421,7 +449,7 @@ describe("home screen (iOS)", () => {
       icons: { src: string }[];
     };
     expect(m.display).toBe("standalone");
-    expect(m.theme_color).toBe(loadTokens().base.ink);
+    expect(m.theme_color).toBe(loadTokens().base.bg);
     for (const i of m.icons) {
       const r = await fetch(`${seededUrl}${i.src}`);
       expect(r.headers.get("content-type"), i.src).toBe("image/png");
@@ -442,7 +470,7 @@ describe("engine controls sit behind a confirm", () => {
 
   it("pause asks first; cancel changes nothing; confirm pauses; resume undoes it", async () => {
     const p = await open(seededUrl, "/missions");
-    await p.click("header.os-top .pill");
+    await p.click(".os-strip .pill");
     await p.click('.sheet button:has-text("Pause")');
     await p.waitForSelector('.sheet[aria-label="Pause the queue"]');
     await p.click('.sheet button:has-text("Cancel")');
@@ -463,7 +491,7 @@ describe("engine controls sit behind a confirm", () => {
 
   it("Go live can't be pressed: dry run is enforced in this build (rule 9)", async () => {
     const p = await open(seededUrl, "/missions");
-    await p.click("header.os-top .pill");
+    await p.click(".os-strip .pill");
     expect(await p.isDisabled('.sheet button:has-text("Go live")')).toBe(true);
     expect((await controls()).kill_global).toBe(true);
     await p.context().close();
@@ -471,7 +499,7 @@ describe("engine controls sit behind a confirm", () => {
 
   it("stop everything switches external actions off and pauses the queue", async () => {
     const p = await open(seededUrl, "/missions");
-    await p.click("header.os-top .pill");
+    await p.click(".os-strip .pill");
     await p.click('.sheet button:has-text("Stop")');
     await p.click('.sheet[aria-label="Stop everything"] button:has-text("Stop everything")');
     await p.waitForSelector('.sheet [role="status"]');

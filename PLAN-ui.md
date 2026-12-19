@@ -1,6 +1,27 @@
 # PLAN-ui — the dashboard rebuilt to match Archie's mockup
 
-Status: **plan only, waiting for Archie's approval.** No app code has been written.
+Status: **approved 2026-12-18 with Archie's answers below; Phase 1 built and stopped at its gate**
+(`docs/gates/ui-phase1.md`). Phases 2–3 are unfrozen; Phases 4–7 stay frozen until the first 50 real
+sends are out.
+
+### Archie's answers (2026-12-18, binding)
+
+1. **Inter:** yes.
+2. **GitHub PRs (Phase 4):** approved as designed. Don't ask for the token until Phase 4 is unfrozen.
+   Branch protection on `main` is on.
+3. **Freeze:** Phases 1–3 unfrozen. Phases 4–7 stay frozen until the first 50 real sends are out. Until
+   then Control, Workflow, Skill, Matrix and Dictation show data with no controls. The Hub's "Blocked by
+   you" card lists the LIA, notice URL, booking link, letters and the £149 placeholder price, with the
+   leads each one holds.
+4. **Ideas:** `idea_matrix` stays a separate list labelled "4-factor (old scale)". Every 6-factor idea
+   shows a RAG now, from its band (Do first = green; Big bet or Quick win = amber; Park = red), tagged
+   "estimated · assumed" and computed in code. A tested idea switches to a measured RAG from the outcome
+   ledger, labelled "measured". "Not tested" stays the status, not a replacement for the colour.
+5. **All 18 rule conflicts:** agreed; the rule wins in every case.
+
+Smaller questions: keep Missions, Map and Analytics for one phase under Control › Old pages, then remove
+them; read the 40/30/30 split from config; desktop is one column, 720 px max, with Decisions and CRM
+detail as a right-hand panel on wide screens; keep the engine paused while building.
 Inputs: `docs/design/mockup/` (13 phone screens + `canvas.json`, copied from `agent-engine-ui-mockup.zip`),
 `agent-engine-ui-prompt.md`, repo at `main` @ `17c97ff`.
 

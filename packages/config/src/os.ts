@@ -309,6 +309,8 @@ export const MissionsConfig = z.object({
   best_sector_min_spend_gbp: z.number().min(0),
   runway_warn_days: z.number().int().min(1),
   spend_warn_share: z.number().min(0).max(1),
+  /** UI Phase 1: the Hub hides the reply rate until this many sends (assumed, from the mockup). */
+  hub: z.object({ reply_rate_min_sends: z.number().int().min(1) }),
 });
 export type MissionsConfig = z.infer<typeof MissionsConfig>;
 export function loadMissionsConfig(raw: unknown = missionsJson): MissionsConfig {
@@ -343,18 +345,40 @@ export function loadMissionStepsConfig(raw: unknown = missionStepsJson): Mission
 
 // ---- Design tokens ------------------------------------------------------------------------------
 
+const STATUS = <T extends z.ZodTypeAny>(v: T) =>
+  z.object({ live: v, earning: v, needs_you: v, broken: v, dry_run: v });
+
 export const TokensConfig = z.object({
   version: z.number().int().min(1),
   base: z.object({
-    ink: HEX,
-    panel: HEX,
+    bg: HEX,
+    surface: HEX,
     raised: HEX,
     line: HEX,
-    text: HEX,
+    /** Button outlines (the mockup's secondary buttons). */
+    line_strong: HEX,
+    ink: HEX,
     muted: HEX,
     faint: HEX,
+    action: HEX,
+    on_action: HEX,
+    tint: HEX,
+    /** Secondary text in lists (funnel stages). */
+    ink_soft: HEX,
+    /** Empty bar tracks and row dividers. */
+    track: HEX,
+    /** The halo round an acting agent's dot. */
+    halo: HEX,
+    /** Money held for running calls: the bar and its legend text. */
+    held: HEX,
+    held_ink: HEX,
+    /** The "Blocked by you" card's outline and fill. */
+    warn_line: HEX,
+    warn_surface: HEX,
   }),
-  status: z.object({ live: HEX, earning: HEX, needs_you: HEX, broken: HEX, dry_run: HEX }),
+  /** Each status's ink (text, marks) and its background (tags, cards). */
+  status: STATUS(HEX),
+  status_bg: STATUS(HEX),
   status_cue: z.object({
     live: z.literal("halo"),
     earning: z.literal("ring"),
@@ -397,10 +421,13 @@ const GENERATED =
 /** tokens.json → CSS custom properties on :root (the dashboard's single colour/type/shape source). */
 export function tokensCss(t: TokensConfig = loadTokens()): string {
   const lines: string[] = [`/* ${GENERATED} */`, ":root {"];
-  for (const [k, v] of Object.entries(t.base)) lines.push(`  --${k}: ${v};`);
+  for (const [k, v] of Object.entries(t.base)) lines.push(`  --${kebab(k)}: ${v};`);
   for (const [k, v] of Object.entries(t.status)) lines.push(`  --${kebab(k)}: ${v};`);
+  for (const [k, v] of Object.entries(t.status_bg)) lines.push(`  --${kebab(k)}-bg: ${v};`);
   for (const [k, v] of Object.entries(t.sector)) lines.push(`  --sector-${kebab(k)}: ${v};`);
-  lines.push(`  --font-display: "${t.font.display}", "Instrument Sans", system-ui, sans-serif;`);
+  lines.push(
+    `  --font-display: "${t.font.display}", system-ui, -apple-system, "Segoe UI", sans-serif;`,
+  );
   lines.push(`  --font-ui: "${t.font.ui}", system-ui, -apple-system, "Segoe UI", sans-serif;`);
   for (const px of t.type_scale) lines.push(`  --fs-${px}: ${px}px;`);
   for (const [k, v] of Object.entries(t.radius)) lines.push(`  --r-${k}: ${v}px;`);
