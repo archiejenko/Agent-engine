@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Agent detail with model toggle</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0;font-family:Inter,system-ui,sans-serif;color:#0F172A;-webkit-font-smoothing:antialiased}
+a{color:#1D4ED8;text-decoration:none}a:hover{color:#1E3A8A}
+.num{font-variant-numeric:tabular-nums}
+</style>
+</helmet>
+<div style="width: 390px; height: 1800px; box-sizing: border-box; background: #FFFFFF; position: relative; overflow: hidden">
+
+<header style="display: flex; align-items: center; gap: 4px; padding: 12px 8px; border-bottom: 1px solid #E2E8F0">
+<a href="Main.dc.html" aria-label="Back to hub" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; color: #0F172A"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"></path></svg></a>
+<div style="flex: 1">
+<h1 style="margin: 0; font-size: 17px; font-weight: 700">Campaign manager</h1>
+<div style="font-size: 12px; color: #475569">Outbound · drafts, checks, sends, replies</div>
+</div>
+<span style="margin-right: 8px; display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: #1D4ED8"><span style="width: 8px; height: 8px; border-radius: 50%; background: #1D4ED8; box-shadow: 0 0 0 4px #DBEAFE"></span>Acting</span>
+</header>
+
+<main style="padding: 16px; display: flex; flex-direction: column; gap: 16px">
+
+<section style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px">
+<div style="background: #EFF6FF; border-radius: 12px; padding: 10px"><div style="font-size: 11px; color: #475569">Today</div><div class="num" style="font-size: 17px; font-weight: 700">£3.10</div><div class="num" style="font-size: 11px; color: #475569">of £10 cap</div></div>
+<div style="background: #EFF6FF; border-radius: 12px; padding: 10px"><div style="font-size: 11px; color: #475569">Cost per result</div><div class="num" style="font-size: 17px; font-weight: 700">£0.0008</div><div style="font-size: 11px; color: #475569">per passed draft</div></div>
+<div style="background: #EFF6FF; border-radius: 12px; padding: 10px"><div style="font-size: 11px; color: #475569">Pass rate</div><div class="num" style="font-size: 17px; font-weight: 700">91%</div><div style="font-size: 11px; color: #475569">checker, 7 days</div></div>
+</section>
+
+<section>
+<div style="display: flex; justify-content: space-between; align-items: baseline">
+<h2 style="margin: 0; font-size: 15px; font-weight: 700">Model</h2>
+<span style="font-size: 12px; color: #475569">At 1,200 drafts a month</span>
+</div>
+<p style="margin: 4px 0 10px; font-size: 12px; color: #475569">Tap a model to compare. Switching is recorded as your decision. <a href="Matrix.dc.html" style="font-weight: 600">Compare all 22 models</a></p>
+<div role="radiogroup" aria-label="Model for campaign manager" style="display: flex; flex-direction: column; gap: 8px">
+<sc-for list="{{models}}" as="m" hint-placeholder-count="5">
+<button role="radio" aria-checked="{{m.checked}}" disabled="{{m.disabled}}" onClick="{{m.pick}}" style="text-align: left; width: 100%; border: {{m.border}}; background: {{m.bg}}; border-radius: 12px; padding: 12px; font-family: Inter, sans-serif; color: #0F172A; opacity: {{m.opacity}}; cursor: pointer">
+<div style="display: flex; align-items: center; gap: 10px">
+<span style="width: 18px; height: 18px; border-radius: 50%; border: 2px solid {{m.ring}}; display: flex; align-items: center; justify-content: center; flex: none"><span style="width: 8px; height: 8px; border-radius: 50%; background: {{m.dot}}"></span></span>
+<span style="flex: 1; font-size: 14px; font-weight: 600">{{m.name}}</span>
+<span style="font-size: 11px; font-weight: 600; color: #1D4ED8">{{m.tag}}</span>
+</div>
+<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin: 10px 0 0 28px">
+<div><div style="font-size: 10.5px; color: #475569">Cost per result</div><div class="num" style="font-size: 13px; font-weight: 600">{{m.cpr}}</div></div>
+<div><div style="font-size: 10.5px; color: #475569">Per month</div><div class="num" style="font-size: 13px; font-weight: 600">{{m.month}}</div></div>
+<div><div style="font-size: 10.5px; color: #475569">Eval</div><div class="num" style="font-size: 13px; font-weight: 600">{{m.eval}}</div></div>
+</div>
+<div style="margin: 8px 0 0 28px; font-size: 11.5px; color: {{m.noteColor}}">{{m.note}}</div>
+</button>
+</sc-for>
+</div>
+<div style="margin-top: 12px; border-radius: 12px; padding: 12px; background: #0F172A; color: #FFFFFF">
+<div style="font-size: 13px; font-weight: 600">{{summary}}</div>
+<div style="font-size: 12px; color: #CBD5E1; margin-top: 4px">{{detail}}</div>
+<sc-if value="{{canSwitch}}" hint-placeholder-val="{{ false }}">
+<button style="margin-top: 10px; width: 100%; height: 44px; border: 0; border-radius: 10px; background: #3B82F6; color: #FFFFFF; font: 600 14px Inter, sans-serif">{{cta}}</button>
+</sc-if>
+</div>
+</section>
+
+<section>
+<h2 style="margin: 0 0 10px; font-size: 15px; font-weight: 700">Last actions</h2>
+<div style="border: 1px solid #E2E8F0; border-radius: 14px; overflow: hidden">
+<div style="padding: 11px 14px"><div style="display: flex; justify-content: space-between; font-size: 13px; font-weight: 600"><span>Drafted email · Bolton Dental Care</span><span class="num" style="color: #475569; font-weight: 500">14:32</span></div><div style="font-size: 12px; color: #475569; margin-top: 2px">Site last updated 2019 · no online booking · £0.004</div><a href="Sources.dc.html" style="font-size: 12px; font-weight: 600">Why?</a></div>
+<div style="padding: 11px 14px; border-top: 1px solid #F1F5F9"><div style="display: flex; justify-content: space-between; font-size: 13px; font-weight: 600"><span>Checker failed a draft · Stockport Smiles</span><span class="num" style="color: #475569; font-weight: 500">14:29</span></div><div style="font-size: 12px; color: #475569; margin-top: 2px">Claimed "5 dentists"; no verified fact · redrafting</div><a href="Sources.dc.html" style="font-size: 12px; font-weight: 600">Why?</a></div>
+<div style="padding: 11px 14px; border-top: 1px solid #F1F5F9"><div style="display: flex; justify-content: space-between; font-size: 13px; font-weight: 600"><span>Classified reply · positive</span><span class="num" style="color: #475569; font-weight: 500">13:58</span></div><div style="font-size: 12px; color: #475569; margin-top: 2px">"Can we talk next week?" · sent to you as a hot reply</div><a href="Sources.dc.html" style="font-size: 12px; font-weight: 600">Why?</a></div>
+</div>
+</section>
+
+<section>
+<div style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 10px"><h2 style="margin: 0; font-size: 15px; font-weight: 700">Playbooks</h2><a href="Skill.dc.html" style="font-size: 13px; font-weight: 600">Edit skill files</a></div>
+<div style="border: 1px solid #E2E8F0; border-radius: 14px; overflow: hidden; font-size: 13px">
+<div style="display: flex; align-items: center; justify-content: space-between; padding: 10px 14px"><span>sme_outreach · L0</span><label style="display: flex; align-items: center; gap: 8px; color: #475569"><input type="checkbox" checked style="width: 20px; height: 20px; accent-color: #1D4ED8">On</label></div>
+<div style="display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; border-top: 1px solid #F1F5F9"><span>post_reply · L0</span><label style="display: flex; align-items: center; gap: 8px; color: #475569"><input type="checkbox" checked style="width: 20px; height: 20px; accent-color: #1D4ED8">On</label></div>
+<div style="display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; border-top: 1px solid #F1F5F9"><span>claim_site · L0</span><label style="display: flex; align-items: center; gap: 8px; color: #475569"><input type="checkbox" checked style="width: 20px; height: 20px; accent-color: #1D4ED8">On</label></div>
+</div>
+<button style="margin-top: 10px; width: 100%; height: 44px; border: 1px solid #B91C1C; border-radius: 10px; background: #FFFFFF; color: #B91C1C; font: 600 14px Inter, sans-serif">Stop this agent</button>
+</section>
+
+<section>
+<h2 style="margin: 0 0 10px; font-size: 15px; font-weight: 700">Model history</h2>
+<div style="border-left: 2px solid #BFDBFE; padding-left: 12px; display: flex; flex-direction: column; gap: 10px; font-size: 12px">
+<div><div style="font-weight: 600; font-size: 13px">12 Dec · Opus 5.5 → Haiku 5.5</div><div class="num" style="color: #475569">£0.032 → £0.0008 per passed draft · pass rate 93% → 91%</div><button style="margin-top: 4px; padding: 0; border: 0; background: none; color: #1D4ED8; font: 600 12px Inter, sans-serif">Roll back</button></div>
+<div><div style="font-weight: 600; font-size: 13px">2 Dec · started on Opus 5.5</div></div>
+</div>
+</section>
+</main>
+
+<nav style="position: absolute; left: 0; right: 0; bottom: 0; height: 80px; border-top: 1px solid #E2E8F0; background: #FFFFFF; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); padding-bottom: 14px; box-sizing: border-box">
+<a href="Main.dc.html" style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 11px; color: #475569"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 11l9-7 9 7v9H3z"></path></svg>Hub</a>
+<a href="Agent.dc.html" style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 11px; font-weight: 600; color: #1D4ED8"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="8" r="4"></circle><path d="M4 21c1-4 4-6 8-6s7 2 8 6"></path></svg>Agents</a>
+<a href="Pipeline.dc.html" style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 11px; color: #475569"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 5h18l-7 8v6l-4 2v-8z"></path></svg>CRM</a>
+<a href="Money.dc.html" style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 11px; color: #475569"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="6" width="18" height="13" rx="2"></rect><path d="M3 10h18"></path></svg>Money</a>
+<a href="Sources.dc.html" style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 11px; color: #475569"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><ellipse cx="12" cy="6" rx="8" ry="3"></ellipse><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"></path></svg>Sources</a>
+</nav>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":1800}}'>
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { picked: 'haiku' }; }
+  renderVals() {
+    const current = 'haiku';
+    const list = [
+      { id: 'opus', name: 'Claude Opus 5.5', cprN: 0.0316, cpr: '£0.032', month: '£37.92', eval: '97%', evalN: 97, note: 'Measured · personal data allowed' },
+      { id: 'sonnet', name: 'Claude Sonnet 5.5', cprN: 0.0158, cpr: '£0.016', month: '£18.96', eval: '96%', evalN: 96, note: 'Projected · personal data allowed' },
+      { id: 'haiku', name: 'Claude Haiku 5.5', cprN: 0.0008, cpr: '£0.0008', month: '£0.95', eval: '94%', evalN: 94, note: 'Measured · personal data allowed' },
+      { id: 'gemini', name: 'Gemini 3.8 Flash', cprN: 0.0059, cpr: '£0.0059', month: '£7.11', eval: 'None', evalN: null, note: 'Projected · no eval yet · run one for up to £0.50' },
+      { id: 'deepseek', name: 'DeepSeek V4 Flash', cprN: 0.0011, cpr: '£0.0011', month: '£1.31', eval: 'None', evalN: null, note: 'Not allowed: drafts hold named contacts, and this API stores data in China', blocked: true }
+    ];
+    const picked = this.state.picked;
+    const models = list.map((m) => {
+      const on = m.id === picked;
+      return {
+        ...m,
+        checked: on ? 'true' : 'false',
+        disabled: !!m.blocked,
+        opacity: m.blocked ? 0.55 : 1,
+        border: on ? '2px solid #1D4ED8' : '1px solid #E2E8F0',
+        bg: on ? '#EFF6FF' : '#FFFFFF',
+        ring: on ? '#1D4ED8' : '#94A3B8',
+        dot: on ? '#1D4ED8' : 'transparent',
+        tag: m.id === current ? 'Current' : (m.id === 'haiku' ? '' : ''),
+        noteColor: m.blocked ? '#B91C1C' : '#475569',
+        pick: () => { if (!m.blocked) this.setState({ picked: m.id }); }
+      };
+    });
+    const cur = list.find((m) => m.id === current);
+    const sel = list.find((m) => m.id === picked);
+    let summary, detail, cta, canSwitch;
+    if (picked === current) {
+      summary = 'Claude Haiku 5.5 is running this agent';
+      detail = 'Ties with GPT-6 Luna on price; eval within 3 points of Opus.';
+      canSwitch = false; cta = '';
+    } else {
+      const diff = (sel.cprN - cur.cprN) * 1200;
+      const word = diff > 0 ? 'costs £' + diff.toFixed(2) + ' more' : 'saves £' + (-diff).toFixed(2);
+      summary = 'Switch to ' + sel.name + ': ' + word + ' a month';
+      detail = sel.evalN === null ? 'No eval yet. Run one first, or switch with a typed confirmation.' : 'Eval ' + sel.eval + ' against ' + cur.eval + ' now. Recorded as your decision; one-tap rollback.';
+      cta = sel.evalN === null ? 'Run eval · up to £0.50' : 'Switch model';
+      canSwitch = true;
+    }
+    return { models, summary, detail, cta, canSwitch };
+  }
+}
+</script>
+</body>
+</html>

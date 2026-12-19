@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Workflow editor</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0;font-family:Inter,system-ui,sans-serif;color:#0F172A;-webkit-font-smoothing:antialiased}
+a{color:#1D4ED8;text-decoration:none}a:hover{color:#1E3A8A}
+.num{font-variant-numeric:tabular-nums}
+select{font:500 13px Inter,sans-serif;color:#0F172A}
+input[type=range]{accent-color:#1D4ED8}
+</style>
+</helmet>
+<div style="width: 390px; height: 1900px; box-sizing: border-box; background: #FFFFFF; position: relative; overflow: hidden">
+
+<header style="display: flex; align-items: center; gap: 4px; padding: 12px 8px; border-bottom: 1px solid #E2E8F0">
+<a href="Control.dc.html" aria-label="Back to control" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; color: #0F172A"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"></path></svg></a>
+<div style="flex: 1">
+<h1 style="margin: 0; font-size: 18px; font-weight: 700">Workflow: SME websites</h1>
+<div style="font-size: 12px; color: #475569">12 steps · tap a step to see and change everything in it</div>
+</div>
+</header>
+
+<main style="padding: 16px 16px 120px; display: flex; flex-direction: column; gap: 8px">
+<sc-for list="{{steps}}" as="s" hint-placeholder-count="12">
+<div style="border: {{s.border}}; border-radius: 12px; overflow: hidden">
+<button onClick="{{s.toggle}}" aria-expanded="{{s.openAria}}" style="width: 100%; display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 0; background: {{s.headBg}}; text-align: left; font-family: Inter, sans-serif; color: #0F172A">
+<span class="num" style="width: 26px; height: 26px; border-radius: 13px; background: {{s.dotBg}}; color: {{s.dotFg}}; font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center; flex: none">{{s.n}}</span>
+<span style="flex: 1; min-width: 0"><span style="display: block; font-size: 14px; font-weight: 600">{{s.name}}</span><span style="display: block; font-size: 11.5px; color: #475569">{{s.who}}</span></span>
+<span style="font-size: 10.5px; font-weight: 700; padding: 2px 6px; border-radius: 4px; background: #F1F5F9; color: #334155; flex: none">{{s.auto}}</span>
+<span style="font-size: 11px; font-weight: 700; color: #1D4ED8; flex: none">{{s.changed}}</span>
+</button>
+<sc-if value="{{s.open}}" hint-placeholder-val="{{ false }}">
+<div style="padding: 12px; border-top: 1px solid #E2E8F0; display: flex; flex-direction: column; gap: 12px">
+<p style="margin: 0; font-size: 12.5px; color: #334155">{{s.desc}}</p>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; font-size: 11.5px">
+<div style="background: #F8FAFC; border-radius: 8px; padding: 6px 8px"><div style="color: #475569">Agent</div><div style="font-weight: 600">{{s.agent}}</div></div>
+<div style="background: #F8FAFC; border-radius: 8px; padding: 6px 8px"><div style="color: #475569">Model</div><div style="font-weight: 600">{{s.model}}</div></div>
+<div style="background: #F8FAFC; border-radius: 8px; padding: 6px 8px"><div style="color: #475569">Skill</div><div style="font-weight: 600">{{s.skill}}</div></div>
+<div style="background: #F8FAFC; border-radius: 8px; padding: 6px 8px"><div style="color: #475569">Cost cap</div><div class="num" style="font-weight: 600">{{s.cap}}</div></div>
+</div>
+<sc-for list="{{s.settings}}" as="x" hint-placeholder-count="4">
+<div>
+<div style="display: flex; justify-content: space-between; align-items: center; gap: 8px">
+<span style="font-size: 13px; font-weight: 600">{{x.label}}</span>
+<span style="font-size: 10px; font-weight: 700; padding: 1px 5px; border-radius: 4px; background: {{x.applyBg}}; color: {{x.applyFg}}; flex: none">{{x.apply}}</span>
+</div>
+<sc-if value="{{x.isNum}}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; align-items: center; gap: 8px; margin-top: 6px">
+<button aria-label="Decrease {{x.label}}" onClick="{{x.dec}}" disabled="{{x.locked}}" style="width: 40px; height: 36px; border: 1px solid #CBD5E1; border-radius: 8px; background: #FFFFFF; font: 700 16px Inter, sans-serif; color: #0F172A">−</button>
+<span class="num" style="min-width: 90px; text-align: center; font-size: 15px; font-weight: 700">{{x.shown}}</span>
+<button aria-label="Increase {{x.label}}" onClick="{{x.inc}}" disabled="{{x.locked}}" style="width: 40px; height: 36px; border: 1px solid #CBD5E1; border-radius: 8px; background: #FFFFFF; font: 700 16px Inter, sans-serif; color: #0F172A">+</button>
+</div>
+</sc-if>
+<sc-if value="{{x.isSlider}}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; align-items: center; gap: 10px; margin-top: 4px">
+<input type="range" min="0" max="1" step="0.05" value="{{x.value}}" onChange="{{x.set}}" aria-label="{{x.label}}" style="flex: 1">
+<span class="num" style="width: 40px; text-align: right; font-size: 14px; font-weight: 700">{{x.shown}}</span>
+</div>
+</sc-if>
+<sc-if value="{{x.isSelect}}" hint-placeholder-val="{{ false }}">
+<select value="{{x.value}}" onChange="{{x.set}}" disabled="{{x.locked}}" aria-label="{{x.label}}" style="margin-top: 6px; width: 100%; height: 40px; border: 1px solid #CBD5E1; border-radius: 8px; padding: 0 8px; background: #FFFFFF">
+<sc-for list="{{x.options}}" as="o" hint-placeholder-count="3"><option value="{{o}}">{{o}}</option></sc-for>
+</select>
+</sc-if>
+<sc-if value="{{x.isToggle}}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; align-items: center; justify-content: space-between; margin-top: 6px">
+<span style="font-size: 13px; color: #334155">{{x.shown}}</span>
+<button role="switch" aria-checked="{{x.aria}}" aria-label="{{x.label}}" onClick="{{x.flip}}" disabled="{{x.locked}}" style="width: 44px; height: 26px; border-radius: 13px; border: 0; background: {{x.trackBg}}; position: relative; padding: 0"><span style="position: absolute; top: 3px; left: {{x.knobLeft}}; width: 20px; height: 20px; border-radius: 50%; background: #FFFFFF"></span></button>
+</div>
+</sc-if>
+<sc-if value="{{x.note}}" hint-placeholder-val="{{ false }}"><div style="font-size: 11.5px; color: #475569; margin-top: 4px">{{x.note}}</div></sc-if>
+</div>
+</sc-for>
+<sc-if value="{{s.preview}}" hint-placeholder-val="{{ false }}">
+<div style="border-radius: 10px; padding: 10px; background: #EFF6FF; font-size: 12.5px; color: #1E3A8A">
+<div class="num" style="font-weight: 700">{{s.preview}}</div>
+<div class="num" style="margin-top: 3px">{{s.preview2}}</div>
+</div>
+</sc-if>
+<div style="display: flex; gap: 8px">
+<sc-if value="{{s.skillLink}}" hint-placeholder-val="{{ false }}"><a href="Skill.dc.html" style="flex: 1; height: 40px; border: 1px solid #1D4ED8; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 600">Open skill file</a></sc-if>
+<a href="Sources.dc.html" style="flex: 1; height: 40px; border: 1px solid #CBD5E1; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 600; color: #0F172A">Last 20 runs</a>
+</div>
+</div>
+</sc-if>
+</div>
+</sc-for>
+</main>
+
+<sc-if value="{{dirty}}" hint-placeholder-val="{{ true }}">
+<div style="position: absolute; left: 0; right: 0; bottom: 0; padding: 12px 16px 24px; background: #FFFFFF; border-top: 1px solid #E2E8F0; box-shadow: 0 -6px 16px rgba(15,23,42,0.06)">
+<div class="num" style="font-size: 13px; font-weight: 600">{{dirtyText}}</div>
+<div style="font-size: 11.5px; color: #475569; margin-top: 2px">{{dirtyNote}}</div>
+<div style="display: flex; gap: 8px; margin-top: 10px">
+<button onClick="{{discard}}" style="height: 44px; padding: 0 16px; border: 1px solid #CBD5E1; border-radius: 10px; background: #FFFFFF; font: 600 14px Inter, sans-serif; color: #0F172A">Discard</button>
+<button style="flex: 1; height: 44px; border: 0; border-radius: 10px; background: #1D4ED8; color: #FFFFFF; font: 600 14px Inter, sans-serif">{{saveLabel}}</button>
+</div>
+</div>
+</sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":1900}}'>
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { open: 'score', vals: {} }; }
+  renderVals() {
+    const I = 'Instant', R = 'Reviewed', L = 'Set in code';
+    const n = (id, label, value, apply, o) => ({ id, label, type: 'num', value, apply, ...o });
+    const sl = (id, label, value, apply, o) => ({ id, label, type: 'slider', value, apply, ...o });
+    const se = (id, label, value, options, apply, o) => ({ id, label, type: 'select', value, options, apply, ...o });
+    const tg = (id, label, value, on, off, apply, o) => ({ id, label, type: 'toggle', value, on, off, apply, ...o });
+    const steps = [
+      { id: 'map', name: 'Map the market', agent: 'Market mapper', model: 'None (code only)', skill: 'market_map', cap: '£20 a day', auto: 'L2 auto', desc: 'Pulls businesses per category and area from Google Maps listings via treg, inside an approved mapping plan.',
+        settings: [se('cats', 'Categories', 'Dentists, physios', ['Dentists, physios', 'Dentists only', 'All approved categories'], I), se('area', 'Area', 'Greater Manchester', ['Greater Manchester', 'Florida (US)', 'Both'], R, { note: 'A new area needs its market pack reviewed.' }), n('cells', 'Cells per run', 25, I, { step: 5, min: 5, max: 100 })] },
+      { id: 'verify', name: 'Match to Companies House', agent: 'Code', model: 'None', skill: '—', cap: 'Free', auto: 'L2 auto', desc: 'Matches each listing to a registered company and keeps only those that pass the rules below.',
+        settings: [tg('ltd', 'Limited companies only', true, 'Sole traders and partnerships skipped (UK email rules)', 'All business types', R), sl('floor', 'Confidence floor', 0.7, I, { note: 'Facts below this are ignored by every agent.' }), n('hmin', 'Smallest headcount', 5, I, { step: 1, min: 1, max: 50 })] },
+      { id: 'score', name: 'Score leads', agent: 'Code', model: 'None', skill: 'lead_gen_sme_web v1', cap: 'Free', auto: 'L2 auto', desc: 'Weights four signals. Unknown signals score 0.5, so missing data is never a penalty.',
+        settings: [sl('w_age', 'Old or missing website', 0.3, I), sl('w_hire', 'Hiring', 0.25, I), sl('w_file', 'Filing health (inverted)', 0.15, I), sl('w_dir', 'New director in 90 days', 0.3, I), sl('thr', 'Pass threshold', 0.6, I), sl('explore', 'Explore share (below threshold)', 0.1, I)] },
+      { id: 'allocate', name: 'Allocate to campaigns', agent: 'Code', model: 'None', skill: '—', cap: 'Free', auto: 'L2 auto', desc: 'Fills the next 7 days of sends from three lead sources, then learns the best split.',
+        settings: [n('icp', 'ICP share', 40, I, { step: 5, min: 10, max: 80, unit: '%' }), n('bandit', 'Learn split after sends per source', 200, I, { step: 50, min: 50, max: 1000 }), n('cool', 'Cooldown between contacts', 90, R, { step: 10, min: 30, max: 365, unit: ' days', note: 'Shorter needs review; longer is instant.' })] },
+      { id: 'contacts', name: 'Find contacts', agent: 'Enricher', model: 'None', skill: 'lead_enrich', cap: '£10 a day', auto: 'L2 auto', desc: 'Finds who to email and checks the address before anything is sent.',
+        settings: [tg('named', 'Email named directors', false, 'On', 'Off: role addresses only', R, { note: 'Blocked until the LIA and notice page are set.' }), n('dirs', 'Directors per company', 2, I, { step: 1, min: 1, max: 4 }), n('reuse', 'Reuse an email check for', 30, I, { step: 5, min: 7, max: 90, unit: ' days' }), tg('letters', 'Post a letter when there is no email', false, 'On', 'Off: lead held', R)] },
+      { id: 'research', name: 'Research the company', agent: 'Researcher', model: 'Opus 5.5', skill: 'sme_outreach v2 · research', cap: '£0.40 a lead', auto: 'L2 auto', skillLink: true, desc: 'Builds a brief of verified facts. Web pages are read for context but never copied in.',
+        settings: [se('lanes', 'Data allowed', 'Open sources only', ['Open sources only', 'Open and paid own-use'], R), n('pages', 'Fetches per site, max', 5, I, { step: 1, min: 1, max: 10 }), n('stale', 'Website counts as old after', 3, I, { step: 1, min: 1, max: 10, unit: ' years' })] },
+      { id: 'draft', name: 'Write the email', agent: 'Campaign manager', model: 'Haiku 5.5', skill: 'sme_outreach v2 · draft', cap: '£0.40 a lead', auto: 'L1 you approve', skillLink: true, desc: 'Uses only statements from the brief and lists the fact behind each claim.',
+        settings: [se('tone', 'Tone', 'Plain and short', ['Plain and short', 'Friendly', 'Formal'], I), se('offer', 'Offer', 'Web build · £149 + £29/mo (assumed)', ['Web build · £149 + £29/mo (assumed)', 'Website audit · free', 'Claim this site'], I), tg('examples', 'Learn from your past edits', true, 'On', 'Off', I), n('names', 'Company name mentions, max', 2, I, { step: 1, min: 1, max: 4 })] },
+      { id: 'check', name: 'Check every claim', agent: 'Campaign manager', model: 'Haiku 5.5', skill: 'sme_outreach v2 · check', cap: 'In draft cap', auto: 'L2 auto', skillLink: true, desc: 'Every factual claim must match a verified fact. A failed check retries once, then stops.',
+        settings: [n('retries', 'Retries before stopping', 1, I, { step: 1, min: 0, max: 3 }), tg('nums', 'Block unsupported numbers and dates', true, 'On', 'Off', L, { locked: true })] },
+      { id: 'approve', name: 'Approval gate', agent: 'You', model: '—', skill: '—', cap: '—', auto: 'L1 you approve', desc: 'Where you approve, edit or reject. Edits become examples for the writer.',
+        settings: [se('level', 'Autonomy for this campaign', 'L1: you approve each email', ['L0: drafts only', 'L1: you approve each email', 'L2: sends if the check passes'], R, { note: 'L2 is offered once 80% of approvals need no edit (edit rate under 10%).' }), n('wait', 'Approval waits', 7, I, { step: 1, min: 1, max: 14, unit: ' days', note: 'If ignored, nothing is sent.' })] },
+      { id: 'send', name: 'Send', agent: 'Campaign manager', model: '—', skill: 'Smartlead', cap: 'Global £20 a day', auto: 'L1 you approve', desc: 'Sends from warmed inboxes. Sender identity and opt-out are added by code.',
+        settings: [se('window', 'Send window', '09:00–17:00 their time', ['09:00–17:00 their time', '08:00–12:00 their time', 'Any time'], I), n('perbox', 'Sends per inbox per day', 30, R, { step: 5, min: 5, max: 50, note: 'Lower is instant; higher is reviewed.' }), tg('optout', 'Opt-out line', true, 'Always added', 'Off', L, { locked: true })] },
+      { id: 'follow', name: 'Follow up', agent: 'Campaign manager', model: 'Haiku 5.5', skill: 'sme_outreach v2', cap: 'In send cap', auto: 'L1 you approve', skillLink: true, desc: 'Schedules the next email if there is no reply.',
+        settings: [n('delay', 'Follow-up after', 5, I, { step: 1, min: 2, max: 14, unit: ' days' }), n('max', 'Emails without a reply, max', 3, I, { step: 1, min: 1, max: 4 }), tg('appr', 'Each follow-up needs approval', true, 'On', 'Off', R)] },
+      { id: 'replies', name: 'Handle replies', agent: 'Campaign manager', model: 'Opus 5.5', skill: 'post_reply v1', cap: '£15 a month', auto: 'L1 you approve', skillLink: true, desc: 'Sorts each reply and drafts an answer. Positive replies become hot-reply cards.',
+        settings: [n('within', 'Sort within', 5, I, { step: 5, min: 5, max: 60, unit: ' min' }), se('booking', 'Booking link', 'Not set', ['Not set', 'cal.ejtech.co.uk/intro (add)'], I), tg('pricing', 'Price questions go to you', true, 'Always', 'Off', L, { locked: true }), n('xsell', 'Cross-sell window', 60, I, { step: 10, min: 0, max: 180, unit: ' days' })] }
+    ];
+    const vals = this.state.vals;
+    const key = (s, x) => s.id + '.' + x.id;
+    const get = (s, x) => (key(s, x) in vals ? vals[key(s, x)] : x.value);
+    const setV = (k, v) => this.setState({ vals: { ...this.state.vals, [k]: v } });
+    const applyLook = { Instant: ['#DBEAFE', '#1E40AF'], Reviewed: ['#FEF3C7', '#92400E'], 'Set in code': ['#F1F5F9', '#334155'] };
+    let dirtyI = 0, dirtyR = 0;
+    const out = steps.map((s, i) => {
+      const open = this.state.open === s.id;
+      let changed = 0;
+      const settings = s.settings.map((x) => {
+        const v = get(s, x); const k = key(s, x);
+        if (k in vals && vals[k] !== x.value) { changed++; if (x.apply === 'Reviewed') dirtyR++; else dirtyI++; }
+        const [ab, af] = applyLook[x.apply];
+        const base = { label: x.label, apply: x.apply, applyBg: ab, applyFg: af, note: x.note || '', locked: !!x.locked, isNum: x.type === 'num', isSlider: x.type === 'slider', isSelect: x.type === 'select', isToggle: x.type === 'toggle' };
+        if (x.type === 'num') return { ...base, shown: v + (x.unit || ''), dec: () => setV(k, Math.max(x.min, v - x.step)), inc: () => setV(k, Math.min(x.max, v + x.step)) };
+        if (x.type === 'slider') return { ...base, value: v, shown: Number(v).toFixed(2), set: (e) => setV(k, Number(e.target.value)) };
+        if (x.type === 'select') return { ...base, value: v, options: x.options, set: (e) => setV(k, e.target.value) };
+        return { ...base, shown: v ? x.on : x.off, aria: v ? 'true' : 'false', trackBg: v ? '#1D4ED8' : '#CBD5E1', knobLeft: v ? '21px' : '3px', flip: () => setV(k, !v) };
+      });
+      let preview = '', preview2 = '';
+      if (s.id === 'score') {
+        const g = (id) => get(s, s.settings.find((x) => x.id === id));
+        const sum = g('w_age') + g('w_hire') + g('w_file') + g('w_dir');
+        const thr = g('thr');
+        const pass = Math.max(0, Math.round(980 * Math.min(1.8, Math.max(0.05, 1 - (thr - 0.6) * 2.5)) * (0.9 + 0.1 * g('w_age') / 0.3)));
+        preview = 'About ' + pass.toLocaleString('en-GB') + ' of 2,140 mapped leads pass (now 980) · weights add to ' + sum.toFixed(2) + (Math.abs(sum - 1) > 0.001 ? ' (must be 1.00)' : '');
+        preview2 = 'A lead at the threshold is worth about £' + Math.round(0.02 * thr / 0.5 * 1500) + ': 2% × score ÷ 0.5 × £1,500 deal (assumed)';
+      }
+      return {
+        ...s, n: i + 1, who: s.agent + ' · ' + s.model, open, openAria: open ? 'true' : 'false', settings, preview, preview2, skillLink: !!s.skillLink,
+        changed: changed ? changed + ' changed' : '',
+        border: open ? '2px solid #1D4ED8' : '1px solid #E2E8F0', headBg: open ? '#EFF6FF' : '#FFFFFF',
+        dotBg: s.agent === 'You' ? '#0F172A' : '#1D4ED8', dotFg: '#FFFFFF',
+        toggle: () => this.setState({ open: open ? '' : s.id })
+      };
+    });
+    const total = dirtyI + dirtyR;
+    return {
+      steps: out, dirty: total > 0,
+      dirtyText: total + ' change' + (total === 1 ? '' : 's') + ' · ' + dirtyI + ' instant, ' + dirtyR + ' reviewed',
+      dirtyNote: dirtyR ? 'Instant changes go live as a new version now. Reviewed ones open a GitHub change for you to approve.' : 'Goes live as a new version now, pinned campaigns keep their version. One-tap rollback.',
+      saveLabel: dirtyR ? 'Save and open review' : 'Save new version',
+      discard: () => this.setState({ vals: {} })
+    };
+  }
+}
+</script>
+</body>
+</html>

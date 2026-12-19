@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Agent Engine hub</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0;font-family:Inter,system-ui,sans-serif;color:#0F172A;-webkit-font-smoothing:antialiased}
+a{color:#1D4ED8;text-decoration:none}a:hover{color:#1E3A8A}
+.num{font-variant-numeric:tabular-nums}
+</style>
+</helmet>
+<div style="width: 390px; height: 2060px; box-sizing: border-box; background: #FFFFFF; position: relative; overflow: hidden">
+
+<header style="display: flex; align-items: center; justify-content: space-between; padding: 16px 16px 12px; border-bottom: 1px solid #E2E8F0">
+<div style="display: flex; align-items: center; gap: 10px">
+<div style="width: 32px; height: 32px; border-radius: 8px; background: #1D4ED8; color: #FFFFFF; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 13px">AE</div>
+<h1 style="margin: 0; font-size: 17px; font-weight: 700; letter-spacing: -0.01em">Agent Engine</h1>
+</div>
+<div style="display: flex; align-items: center; gap: 4px">
+<a href="Decisions.dc.html" aria-label="Decisions, 5 waiting" style="position: relative; width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; color: #0F172A">
+<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 8 3 8H3s3-1 3-8"></path><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"></path></svg>
+<span class="num" style="position: absolute; top: 6px; right: 4px; min-width: 18px; height: 18px; border-radius: 9px; background: #1D4ED8; color: #FFFFFF; font-size: 11px; font-weight: 700; display: flex; align-items: center; justify-content: center">5</span>
+</a>
+<a href="Control.dc.html" aria-label="Control: every layer" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; color: #0F172A">
+<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"></path><circle cx="16" cy="7" r="2"></circle><circle cx="10" cy="17" r="2"></circle></svg>
+</a>
+</div>
+</header>
+
+<div style="display: flex; align-items: center; gap: 8px; padding: 10px 16px; background: #EFF6FF; font-size: 12px">
+<span style="padding: 3px 8px; border-radius: 999px; border: 1px solid #1D4ED8; color: #1D4ED8; font-weight: 600">Dry run</span>
+<span style="display: flex; align-items: center; gap: 5px; color: #334155"><span style="width: 7px; height: 7px; border-radius: 50%; background: #15803D"></span>Healthy</span>
+<span style="color: #334155">0 incidents</span>
+<span style="margin-left: auto; color: #475569">Sample data</span>
+</div>
+
+<main style="padding: 16px; display: flex; flex-direction: column; gap: 16px">
+
+<section style="border: 1px solid #FCD34D; background: #FFFBEB; border-radius: 14px; padding: 14px">
+<div style="display: flex; justify-content: space-between; align-items: baseline">
+<h2 style="margin: 0; font-size: 14px; font-weight: 700; color: #92400E">Blocked by you · 3 settings</h2>
+<span class="num" style="font-size: 12px; color: #92400E">450 leads held</span>
+</div>
+<ul style="margin: 10px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 8px; font-size: 13px; color: #1F2937">
+<li style="display: flex; justify-content: space-between; gap: 12px"><span>Named-person emails off: LIA not written</span><span class="num" style="font-weight: 600">412</span></li>
+<li style="display: flex; justify-content: space-between; gap: 12px"><span>Letters off: UK leads with no business email</span><span class="num" style="font-weight: 600">38</span></li>
+<li style="display: flex; justify-content: space-between; gap: 12px"><span>No booking link for positive replies</span><span style="font-weight: 600">Set</span></li>
+</ul>
+</section>
+
+<section>
+<div style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 10px">
+<h2 style="margin: 0; font-size: 15px; font-weight: 700">Needs you</h2>
+<a href="Decisions.dc.html" style="font-size: 13px; font-weight: 600">5 waiting · £128 at stake</a>
+</div>
+<div style="display: flex; flex-direction: column; gap: 10px">
+<article style="border: 2px solid #1D4ED8; border-radius: 14px; padding: 14px">
+<div style="display: flex; justify-content: space-between; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em"><span style="color: #1D4ED8">Hot reply</span><span style="color: #B91C1C">Due in 58 min</span></div>
+<p style="margin: 6px 0 2px; font-size: 15px; font-weight: 600">Bolton Dental Care wants a call</p>
+<p style="margin: 0; font-size: 13px; color: #475569">Web build offer · £149 setup · reply drafted with checkout link</p>
+<div style="display: flex; gap: 8px; margin-top: 12px">
+<button style="flex: 1; height: 44px; border: 0; border-radius: 10px; background: #1D4ED8; color: #FFFFFF; font: 600 14px Inter, sans-serif">Approve and send</button>
+<button style="height: 44px; padding: 0 16px; border: 1px solid #CBD5E1; border-radius: 10px; background: #FFFFFF; color: #0F172A; font: 600 14px Inter, sans-serif">Edit</button>
+</div>
+</article>
+<article style="border: 1px solid #E2E8F0; border-radius: 14px; padding: 14px">
+<div style="display: flex; justify-content: space-between; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em"><span style="color: #475569">Campaign launch</span><span style="color: #475569">Due in 2 days</span></div>
+<p style="margin: 6px 0 2px; font-size: 15px; font-weight: 600">Dentists, Greater Manchester</p>
+<p style="margin: 0; font-size: 13px; color: #475569">86 sendable leads · cap £100 · if ignored: stays paused</p>
+<div style="display: flex; gap: 8px; margin-top: 12px">
+<button style="flex: 1; height: 44px; border: 0; border-radius: 10px; background: #1D4ED8; color: #FFFFFF; font: 600 14px Inter, sans-serif">Launch · recommended</button>
+<button style="height: 44px; padding: 0 16px; border: 1px solid #CBD5E1; border-radius: 10px; background: #FFFFFF; color: #0F172A; font: 600 14px Inter, sans-serif">Keep paused</button>
+</div>
+</article>
+<article style="border: 1px solid #E2E8F0; border-radius: 14px; padding: 14px">
+<div style="display: flex; justify-content: space-between; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em"><span style="color: #475569">ICP research</span><span style="color: #475569">Due in 6 days</span></div>
+<p style="margin: 6px 0 2px; font-size: 15px; font-weight: 600">6 ICPs found for a physio clinic URL</p>
+<p style="margin: 0; font-size: 13px; color: #475569">List build per ICP: about £0.03, cap £0.10</p>
+</article>
+</div>
+</section>
+
+<a href="Money.dc.html" style="display: block; border: 1px solid #E2E8F0; border-radius: 14px; padding: 14px; color: #0F172A">
+<div style="display: flex; justify-content: space-between; align-items: baseline">
+<h2 style="margin: 0; font-size: 15px; font-weight: 700">Money today</h2>
+<span style="font-size: 12px; color: #475569">Binding cap: global</span>
+</div>
+<div style="display: flex; align-items: baseline; gap: 6px; margin-top: 8px">
+<span class="num" style="font-size: 30px; font-weight: 700; letter-spacing: -0.02em">£6.40</span>
+<span class="num" style="font-size: 14px; color: #475569">of £20 cap</span>
+</div>
+<div style="height: 8px; border-radius: 4px; background: #E2E8F0; margin-top: 8px; display: flex; overflow: hidden">
+<div style="width: 32%; background: #1D4ED8"></div><div style="width: 9%; background: #93C5FD"></div>
+</div>
+<div style="display: flex; gap: 14px; font-size: 11px; color: #475569; margin-top: 6px"><span>■ spent</span><span style="color: #3B82F6">■ held for running calls</span></div>
+<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 14px">
+<div><div style="font-size: 11px; color: #475569">Runway</div><div class="num" style="font-size: 17px; font-weight: 700">23 days</div></div>
+<div><div style="font-size: 11px; color: #475569">7-day spend</div><div class="num" style="font-size: 17px; font-weight: 700">£38.10</div></div>
+<div><div style="font-size: 11px; color: #475569">30-day revenue</div><div class="num" style="font-size: 17px; font-weight: 700">£0</div></div>
+</div>
+</a>
+
+<section>
+<div style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 10px">
+<h2 style="margin: 0; font-size: 15px; font-weight: 700">Agents</h2>
+<a href="Agent.dc.html" style="font-size: 13px; font-weight: 600">3 acting now</a>
+</div>
+<div style="border: 1px solid #E2E8F0; border-radius: 14px; overflow: hidden">
+<sc-for list="{{agents}}" as="a" hint-placeholder-count="8">
+<div style="display: flex; gap: 12px; padding: 11px 14px; border-top: 1px solid #F1F5F9">
+<span style="width: 8px; height: 8px; border-radius: 50%; margin-top: 6px; flex: none; background: {{a.dot}}; box-shadow: {{a.halo}}"></span>
+<div style="flex: 1; min-width: 0">
+<div style="display: flex; justify-content: space-between; gap: 8px"><span style="font-size: 14px; font-weight: 600">{{a.name}}</span><span style="font-size: 12px; font-weight: 600; color: {{a.stateColor}}">{{a.state}}</span></div>
+<div style="font-size: 12px; color: #475569; margin-top: 2px">{{a.line}}</div>
+</div>
+</div>
+</sc-for>
+</div>
+</section>
+
+<a href="Pipeline.dc.html" style="display: block; border: 1px solid #E2E8F0; border-radius: 14px; padding: 14px; color: #0F172A">
+<div style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 10px">
+<h2 style="margin: 0; font-size: 15px; font-weight: 700">Pipeline</h2>
+<span style="font-size: 12px; color: #475569">7 days</span>
+</div>
+<sc-for list="{{funnel}}" as="f" hint-placeholder-count="7">
+<div style="display: flex; align-items: center; gap: 10px; height: 24px">
+<span style="width: 72px; font-size: 12px; color: #334155">{{f.stage}}</span>
+<div style="flex: 1; height: 10px; background: #F1F5F9; border-radius: 5px; overflow: hidden"><div style="height: 10px; width: {{f.w}}; background: #1D4ED8; border-radius: 5px"></div></div>
+<span class="num" style="width: 44px; text-align: right; font-size: 12px; font-weight: 600">{{f.n}}</span>
+</div>
+</sc-for>
+<p style="margin: 8px 0 0; font-size: 12px; color: #475569">Reply rate hidden until 100 sends: 48 so far.</p>
+</a>
+
+<section style="border: 1px solid #E2E8F0; border-radius: 14px; padding: 14px">
+<h2 style="margin: 0 0 4px; font-size: 15px; font-weight: 700">Lead sources</h2>
+<p style="margin: 0 0 12px; font-size: 12px; color: #475569">Split fixed at 40 / 30 / 30 until each has 200 real sends</p>
+<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px">
+<div style="background: #EFF6FF; border-radius: 10px; padding: 10px"><div style="font-size: 12px; font-weight: 600; color: #1D4ED8">ICP</div><div class="num" style="font-size: 18px; font-weight: 700">40%</div><div class="num" style="font-size: 11px; color: #475569">19 / 200 sends</div></div>
+<div style="background: #EFF6FF; border-radius: 10px; padding: 10px"><div style="font-size: 12px; font-weight: 600; color: #1D4ED8">Signal</div><div class="num" style="font-size: 18px; font-weight: 700">30%</div><div class="num" style="font-size: 11px; color: #475569">15 / 200 sends</div></div>
+<div style="background: #EFF6FF; border-radius: 10px; padding: 10px"><div style="font-size: 12px; font-weight: 600; color: #1D4ED8">Local</div><div class="num" style="font-size: 18px; font-weight: 700">30%</div><div class="num" style="font-size: 11px; color: #475569">14 / 200 sends</div></div>
+</div>
+</section>
+
+</main>
+
+<a href="Dictation.dc.html" aria-label="Dictate a direction" style="position: absolute; right: 16px; bottom: 96px; width: 56px; height: 56px; border-radius: 28px; background: #1D4ED8; color: #FFFFFF; display: flex; align-items: center; justify-content: center; box-shadow: 0 6px 16px rgba(29,78,216,0.35)">
+<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"></rect><path d="M5 11a7 7 0 0 0 14 0M12 18v3"></path></svg>
+</a>
+
+<nav style="position: absolute; left: 0; right: 0; bottom: 0; height: 80px; border-top: 1px solid #E2E8F0; background: #FFFFFF; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); padding-bottom: 14px; box-sizing: border-box">
+<a href="Main.dc.html" style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 11px; font-weight: 600; color: #1D4ED8"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 11l9-7 9 7v9H3z"></path></svg>Hub</a>
+<a href="Agent.dc.html" style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 11px; color: #475569"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="8" r="4"></circle><path d="M4 21c1-4 4-6 8-6s7 2 8 6"></path></svg>Agents</a>
+<a href="Pipeline.dc.html" style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 11px; color: #475569"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 5h18l-7 8v6l-4 2v-8z"></path></svg>CRM</a>
+<a href="Money.dc.html" style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 11px; color: #475569"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="6" width="18" height="13" rx="2"></rect><path d="M3 10h18"></path></svg>Money</a>
+<a href="Sources.dc.html" style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 11px; color: #475569"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><ellipse cx="12" cy="6" rx="8" ry="3"></ellipse><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"></path></svg>Sources</a>
+</nav>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":2060}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const acting = { dot: '#1D4ED8', halo: '0 0 0 4px #DBEAFE', state: 'Acting', stateColor: '#1D4ED8' };
+    const idle = { dot: '#94A3B8', halo: 'none', state: 'Idle', stateColor: '#475569' };
+    const capped = { dot: '#B45309', halo: 'none', state: 'Capped', stateColor: '#B45309' };
+    return {
+      agents: [
+        { name: 'Researcher', line: 'Reading salfordphysio.co.uk · Opus 5.5 · £0.031 per site', ...acting },
+        { name: 'List builder', line: 'Building list for ICP 2 of 6 · Gemini · £0.006 per lead', ...acting },
+        { name: 'Campaign manager', line: 'Drafting 12 dentist emails · Haiku 5.5 · £0.0008 per draft', ...acting },
+        { name: 'Enricher', line: 'Hit its £10 daily cap at 14:20 · resumes 00:00', ...capped },
+        { name: 'Market mapper', line: 'Waiting for an approved mapping plan', ...idle },
+        { name: 'Watcher', line: 'Last check 3 min ago · all clear', ...idle },
+        { name: 'Fixer', line: 'No incidents to fix', ...idle },
+        { name: 'Skill reviewer', line: 'Next review Sunday · 2 proposals pending', ...idle }
+      ],
+      funnel: [
+        { stage: 'Mapped', n: '2,140', w: '100%' },
+        { stage: 'Verified', n: '980', w: '46%' },
+        { stage: 'Allocated', n: '300', w: '14%' },
+        { stage: 'Sent', n: '48', w: '3%' },
+        { stage: 'Replied', n: '3', w: '1%' },
+        { stage: 'Positive', n: '1', w: '1%' },
+        { stage: 'Customer', n: '0', w: '0%' }
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>

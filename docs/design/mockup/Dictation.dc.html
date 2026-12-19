@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Dictate a direction</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0;font-family:Inter,system-ui,sans-serif;color:#0F172A;-webkit-font-smoothing:antialiased}
+a{color:#1D4ED8;text-decoration:none}a:hover{color:#1E3A8A}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; box-sizing: border-box; background: #FFFFFF; position: relative; overflow: hidden">
+
+<div aria-hidden="true" style="position: absolute; inset: 0; padding: 16px; display: flex; flex-direction: column; gap: 14px; background: #FFFFFF">
+<div style="height: 32px; width: 160px; border-radius: 8px; background: #E2E8F0"></div>
+<div style="height: 90px; border-radius: 14px; background: #F1F5F9"></div>
+<div style="height: 140px; border-radius: 14px; background: #F1F5F9"></div>
+<div style="height: 110px; border-radius: 14px; background: #F1F5F9"></div>
+</div>
+<div style="position: absolute; inset: 0; background: rgba(15,23,42,0.45)"></div>
+
+<section aria-label="Direction" style="position: absolute; left: 0; right: 0; bottom: 0; background: #FFFFFF; border-radius: 22px 22px 0 0; padding: 10px 16px 28px; box-sizing: border-box; display: flex; flex-direction: column; gap: 14px">
+<div style="width: 40px; height: 5px; border-radius: 3px; background: #CBD5E1; align-self: center"></div>
+<div style="display: flex; justify-content: space-between; align-items: center">
+<h1 style="margin: 0; font-size: 18px; font-weight: 700">New direction</h1>
+<a href="Main.dc.html" aria-label="Close" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; color: #0F172A"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg></a>
+</div>
+
+<div>
+<div style="font-size: 12px; color: #475569; margin-bottom: 6px">Goes to</div>
+<div role="radiogroup" aria-label="Where this direction goes" style="display: flex; gap: 6px; flex-wrap: wrap">
+<sc-for list="{{targets}}" as="t" hint-placeholder-count="3">
+<button role="radio" aria-checked="{{t.sel}}" onClick="{{t.pick}}" style="height: 36px; padding: 0 12px; border-radius: 18px; border: 1px solid {{t.border}}; background: {{t.bg}}; color: {{t.fg}}; font: 600 12px Inter, sans-serif; cursor: pointer">{{t.label}}</button>
+</sc-for>
+</div>
+</div>
+
+<div style="border: 1px solid #E2E8F0; border-radius: 14px; padding: 14px">
+<div style="display: flex; justify-content: space-between; font-size: 12px; color: #475569"><span>Transcript · edit anything</span><span>0:14</span></div>
+<p style="margin: 8px 0 0; font-size: 15px; line-height: 1.5">Push the dentist campaign harder in Stockport and Bolton, and test a second email that leads with the missing booking button. Keep it under <mark style="background: #DBEAFE; color: #1E3A8A; border-radius: 4px; padding: 0 3px; font-weight: 700">£50</mark> this week.</p>
+<div style="display: flex; align-items: center; gap: 8px; margin-top: 10px; padding: 8px 10px; border-radius: 10px; background: #EFF6FF; font-size: 12px; color: #1E3A8A">
+<span style="flex: 1">Did you say <b>£50</b>? Spend limits come back to you as a decision.</span>
+<button style="height: 32px; padding: 0 10px; border: 0; border-radius: 8px; background: #1D4ED8; color: #FFFFFF; font: 600 12px Inter, sans-serif">Yes</button>
+<button style="height: 32px; padding: 0 10px; border: 1px solid #93C5FD; border-radius: 8px; background: #FFFFFF; color: #1D4ED8; font: 600 12px Inter, sans-serif">Fix</button>
+</div>
+</div>
+
+<div style="display: flex; flex-direction: column; align-items: center; gap: 8px">
+<div aria-hidden="true" style="display: flex; align-items: center; gap: 3px; height: 28px">
+<span style="width: 3px; height: 10px; border-radius: 2px; background: #93C5FD"></span><span style="width: 3px; height: 18px; border-radius: 2px; background: #60A5FA"></span><span style="width: 3px; height: 26px; border-radius: 2px; background: #1D4ED8"></span><span style="width: 3px; height: 14px; border-radius: 2px; background: #60A5FA"></span><span style="width: 3px; height: 22px; border-radius: 2px; background: #1D4ED8"></span><span style="width: 3px; height: 8px; border-radius: 2px; background: #93C5FD"></span><span style="width: 3px; height: 16px; border-radius: 2px; background: #60A5FA"></span>
+</div>
+<button aria-label="Hold to talk" style="width: 72px; height: 72px; border-radius: 36px; border: 0; background: #1D4ED8; color: #FFFFFF; display: flex; align-items: center; justify-content: center; box-shadow: 0 0 0 8px #DBEAFE">
+<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"></rect><path d="M5 11a7 7 0 0 0 14 0M12 18v3"></path></svg>
+</button>
+<span style="font-size: 12px; color: #475569">Hold to add more</span>
+</div>
+
+<button style="height: 48px; border: 0; border-radius: 12px; background: #1D4ED8; color: #FFFFFF; font: 600 15px Inter, sans-serif">{{cta}}</button>
+<p style="margin: 0; font-size: 11px; color: #475569; text-align: center">Transcribed by Gemini · charged to the directions budget (£5 a month, assumed). Voice can't change caps, keys, kill switches or autonomy.</p>
+</section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { target: 'campaign' }; }
+  renderVals() {
+    const opts = [['general', 'General direction'], ['campaign', 'Campaign: Dentists GM'], ['researcher', 'Researcher']];
+    const ctas = { general: 'Send as a new direction ticket', campaign: 'Send to the Dentists GM campaign', researcher: 'Send to the researcher' };
+    const t = this.state.target;
+    return {
+      cta: ctas[t],
+      targets: opts.map(([id, label]) => {
+        const on = id === t;
+        return { label, sel: on ? 'true' : 'false', border: on ? '#1D4ED8' : '#CBD5E1', bg: on ? '#1D4ED8' : '#FFFFFF', fg: on ? '#FFFFFF' : '#0F172A', pick: () => this.setState({ target: id }) };
+      })
+    };
+  }
+}
+</script>
+</body>
+</html>

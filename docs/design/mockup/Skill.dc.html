@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Skill editor</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0;font-family:Inter,system-ui,sans-serif;color:#0F172A;-webkit-font-smoothing:antialiased}
+a{color:#1D4ED8;text-decoration:none}a:hover{color:#1E3A8A}
+.num{font-variant-numeric:tabular-nums}
+.mono{font-family:'JetBrains Mono',ui-monospace,monospace}
+.ev{border-collapse:separate;border-spacing:0;overflow:clip;border:1px solid #E2E8F0;border-radius:12px}
+.ev th,.ev td{padding:9px 10px;border-bottom:1px solid #F1F5F9;text-align:left;font-size:12.5px}
+.ev thead th{background:#F8FAFC;font-size:11px;color:#475569;font-weight:600}
+.ev tbody tr:last-child td,.ev tbody tr:last-child th{border-bottom:0}
+</style>
+</helmet>
+<div style="width: 390px; height: 1180px; box-sizing: border-box; background: #FFFFFF; position: relative; overflow: hidden">
+
+<header style="display: flex; align-items: center; gap: 4px; padding: 12px 8px; border-bottom: 1px solid #E2E8F0">
+<a href="Control.dc.html" aria-label="Back to control" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; color: #0F172A"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"></path></svg></a>
+<div style="flex: 1">
+<h1 class="mono" style="margin: 0; font-size: 16px; font-weight: 500">sme_outreach</h1>
+<div style="font-size: 12px; color: #475569">Skill · live v2 · used by research, draft, check, follow-up</div>
+</div>
+<span style="margin-right: 8px; font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 999px; background: #DBEAFE; color: #1E40AF">v3 proposed</span>
+</header>
+
+<main style="padding: 16px; display: flex; flex-direction: column; gap: 16px">
+
+<div role="tablist" aria-label="Skill views" style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; padding: 4px; background: #F1F5F9; border-radius: 12px">
+<sc-for list="{{tabs}}" as="t" hint-placeholder-count="4">
+<button role="tab" aria-selected="{{t.sel}}" onClick="{{t.pick}}" style="height: 36px; border: 0; border-radius: 9px; background: {{t.bg}}; color: {{t.fg}}; font: 600 13px Inter, sans-serif; box-shadow: {{t.shadow}}">{{t.label}}</button>
+</sc-for>
+</div>
+
+<sc-if value="{{isFile}}" hint-placeholder-val="{{ true }}">
+<section style="display: flex; flex-direction: column; gap: 8px">
+<div style="display: flex; justify-content: space-between; font-size: 12px; color: #475569"><span>Editing a copy of v2 · saves as v3 draft</span><span>Autonomy L1 · £0.40 a lead</span></div>
+<label style="position: absolute; left: -9999px" for="skilltext">Skill file</label>
+<textarea id="skilltext" class="mono" style="height: 420px; border: 1px solid #CBD5E1; border-radius: 12px; padding: 12px; font-size: 12px; line-height: 1.55; color: #0F172A; resize: vertical; white-space: pre-wrap" defaultValue="{{fileText}}"></textarea>
+<p style="margin: 0; font-size: 11.5px; color: #475569">The steps, tools and cost cap in the header are checked on save. A skill can never add tools or raise its own cap; those need a reviewed change.</p>
+</section>
+</sc-if>
+
+<sc-if value="{{isDiff}}" hint-placeholder-val="{{ false }}">
+<section style="display: flex; flex-direction: column; gap: 8px">
+<div style="font-size: 12px; color: #475569">Proposed by the skill reviewer · from your last 14 edits and 3 rejections</div>
+<div class="mono" style="border: 1px solid #E2E8F0; border-radius: 12px; overflow: hidden; font-size: 11.5px; line-height: 1.55">
+<sc-for list="{{diff}}" as="d" hint-placeholder-count="8">
+<div style="padding: 3px 10px; background: {{d.bg}}; color: {{d.fg}}; white-space: pre-wrap">{{d.t}}</div>
+</sc-for>
+</div>
+<p style="margin: 0; font-size: 12px; color: #334155"><b>Why:</b> you added the missing feature to the first line in 9 of your 14 edits. Rejections said the opening read like an advert.</p>
+</section>
+</sc-if>
+
+<sc-if value="{{isEval}}" hint-placeholder-val="{{ false }}">
+<section style="display: flex; flex-direction: column; gap: 10px">
+<div style="font-size: 12px; color: #475569">40 held-out leads the reviewer never saw · run 19 Dec · cost £0.06</div>
+<table class="ev" style="width: 100%">
+<thead><tr><th scope="col" style="width: 46%">Measure</th><th scope="col" style="width: 27%">v2 live</th><th scope="col" style="width: 27%">v3 proposed</th></tr></thead>
+<tbody>
+<tr><th scope="row">Passes the checker</th><td class="num">91%</td><td class="num" style="font-weight: 700; color: #166534">94%</td></tr>
+<tr><th scope="row">Unsupported claims</th><td class="num">0</td><td class="num">0</td></tr>
+<tr><th scope="row">Your edit rate (sample)</th><td class="num">31%</td><td class="num" style="font-weight: 700; color: #166534">18%</td></tr>
+<tr><th scope="row">Average words</th><td class="num">96</td><td class="num">88</td></tr>
+<tr><th scope="row">Cost per passed draft</th><td class="num">£0.0008</td><td class="num">£0.0008</td></tr>
+</tbody>
+</table>
+<button style="height: 44px; border: 1px solid #1D4ED8; border-radius: 10px; background: #FFFFFF; color: #1D4ED8; font: 600 14px Inter, sans-serif">Run eval again · up to £0.40</button>
+<p style="margin: 0; font-size: 11.5px; color: #475569">Reply rate can only be judged live, so a new version starts on a share of drafts and is compared against the old one.</p>
+</section>
+</sc-if>
+
+<sc-if value="{{isHistory}}" hint-placeholder-val="{{ false }}">
+<section style="border-left: 2px solid #BFDBFE; padding-left: 12px; display: flex; flex-direction: column; gap: 14px">
+<div><div style="font-size: 13px; font-weight: 600">v2 · live since 9 Dec · you</div><div class="num" style="font-size: 12px; color: #475569; margin-top: 2px">Checker retries once, then stops · 48 sends · 6% reply · pass 91%</div></div>
+<div><div style="font-size: 13px; font-weight: 600">v1 · 2 Dec to 9 Dec · you</div><div class="num" style="font-size: 12px; color: #475569; margin-top: 2px">Drafts only (L0) · 120 drafts · pass 84%</div><button style="margin-top: 4px; padding: 0; border: 0; background: none; color: #1D4ED8; font: 600 12px Inter, sans-serif">Roll back to v1</button></div>
+</section>
+</sc-if>
+
+<section style="border: 2px solid #1D4ED8; border-radius: 14px; padding: 14px; display: flex; flex-direction: column; gap: 10px">
+<h2 style="margin: 0; font-size: 15px; font-weight: 700">Roll out v3</h2>
+<div role="radiogroup" aria-label="Share of new drafts on v3" style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px">
+<sc-for list="{{shares}}" as="r" hint-placeholder-count="4">
+<button role="radio" aria-checked="{{r.sel}}" onClick="{{r.pick}}" style="height: 40px; border-radius: 10px; border: 1px solid {{r.border}}; background: {{r.bg}}; color: {{r.fg}}; font: 700 13px Inter, sans-serif">{{r.label}}</button>
+</sc-for>
+</div>
+<div style="font-size: 12.5px; color: #334155">{{shareText}}</div>
+<label style="display: flex; align-items: center; gap: 10px; font-size: 13px"><input type="checkbox" checked style="width: 20px; height: 20px; accent-color: #1D4ED8">Keep Dentists GM pinned to v2 until it ends</label>
+<label style="display: flex; align-items: center; gap: 10px; font-size: 13px"><input type="checkbox" checked style="width: 20px; height: 20px; accent-color: #1D4ED8">Roll back by itself if the checker pass rate drops below 85%</label>
+<button style="height: 48px; border: 0; border-radius: 12px; background: #1D4ED8; color: #FFFFFF; font: 600 15px Inter, sans-serif">{{cta}}</button>
+<div style="display: flex; gap: 8px">
+<button style="flex: 1; height: 40px; border: 1px solid #CBD5E1; border-radius: 10px; background: #FFFFFF; font: 600 13px Inter, sans-serif; color: #0F172A">Edit v3 first</button>
+<button style="flex: 1; height: 40px; border: 1px solid #CBD5E1; border-radius: 10px; background: #FFFFFF; font: 600 13px Inter, sans-serif; color: #0F172A">Reject with reason</button>
+</div>
+</section>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":1180}}'>
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { tab: 'diff', share: 10 }; }
+  renderVals() {
+    const tabsDef = [['file', 'File'], ['diff', 'Changes'], ['eval', 'Evals'], ['history', 'History']];
+    const tab = this.state.tab;
+    const tabs = tabsDef.map(([id, label]) => { const on = id === tab; return { label, sel: on ? 'true' : 'false', bg: on ? '#FFFFFF' : 'transparent', fg: on ? '#1D4ED8' : '#334155', shadow: on ? '0 1px 2px rgba(15,23,42,0.12)' : 'none', pick: () => this.setState({ tab: id }) }; });
+    const fileText = '---\nplaybook: sme_outreach\nversion: 2\nautonomy: L1\nbudget_gbp: 0.40\nsteps:\n  - research  (researcher: verified_facts, web_fetch)\n  - draft     (writer)\n  - check     (checker: verified_facts)\n  - approve   (gate: archie)\n  - send      (operator: send_email)\n---\n\n# SME outreach\n\nTurns an approved lead into a short, truthful first\nemail offering a new website.\n\n1. Research: gather the company\'s verified facts\n   (open lane only) into a brief. Web pages are read\n   for context, never copied into the brief.\n2. Draft: write the email using only statements from\n   the brief, listing which fact each claim relies on.\n   Archie\'s past edits are given as examples.\n3. Check: every factual claim matches a verified fact;\n   no unsupported numbers or dates; length. A failed\n   check retries once, then stops for review.\n4. Approve: Archie approves, edits or rejects.\n5. Send: role address on the company\'s own domain\n   only. Identity and opt-out are added by code.';
+    const D = (t, k) => ({ t, bg: k === '+' ? '#DCFCE7' : k === '-' ? '#FEE2E2' : '#FFFFFF', fg: k === '+' ? '#14532D' : k === '-' ? '#7F1D1D' : '#475569' });
+    const diff = [
+      D('@@ version', ' '), D('- version: 2', '-'), D('+ version: 3', '+'),
+      D('@@ 2. Draft', ' '),
+      D('- 2. Draft: write the email using only statements', '-'),
+      D('-    from the brief, listing which fact each claim', '-'),
+      D('-    relies on.', '-'),
+      D('+ 2. Draft: open with the single most concrete gap', '+'),
+      D('+    found in research (e.g. "no online booking"),', '+'),
+      D('+    in one sentence. Mention the offer only after.', '+'),
+      D('+    Use only statements from the brief and list the', '+'),
+      D('+    fact behind each claim. No more than 90 words.', '+'),
+      D('     Archie\'s past edits are given as examples.', ' ')
+    ];
+    const opts = [10, 25, 50, 100];
+    const share = this.state.share;
+    const shares = opts.map((v) => { const on = v === share; return { label: v + '%', sel: on ? 'true' : 'false', border: on ? '#1D4ED8' : '#CBD5E1', bg: on ? '#1D4ED8' : '#FFFFFF', fg: on ? '#FFFFFF' : '#0F172A', pick: () => this.setState({ share: v }) }; });
+    const perWeek = Math.round(100 * share / 100);
+    return {
+      tabs, fileText, diff,
+      isFile: tab === 'file', isDiff: tab === 'diff', isEval: tab === 'eval', isHistory: tab === 'history',
+      shares,
+      shareText: share === 100 ? 'Every new draft uses v3. v2 stays one tap away.' : 'About ' + perWeek + ' of the next 100 drafts use v3; the rest stay on v2. Reply rates are compared once each side has 100 sends.',
+      cta: share === 100 ? 'Make v3 live for all drafts' : 'Accept v3 at ' + share + '% of drafts'
+    };
+  }
+}
+</script>
+</body>
+</html>

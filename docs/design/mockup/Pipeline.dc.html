@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Pipeline and health</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0;font-family:Inter,system-ui,sans-serif;color:#0F172A;-webkit-font-smoothing:antialiased}
+a{color:#1D4ED8;text-decoration:none}a:hover{color:#1E3A8A}
+.num{font-variant-numeric:tabular-nums}
+</style>
+</helmet>
+<div style="width: 390px; height: 1320px; box-sizing: border-box; background: #FFFFFF; position: relative; overflow: hidden">
+
+<header style="padding: 16px 16px 12px; border-bottom: 1px solid #E2E8F0">
+<div style="display: flex; align-items: center; justify-content: space-between">
+<h1 style="margin: 0; font-size: 20px; font-weight: 700">CRM · health</h1>
+<span style="font-size: 12px; color: #475569">UK + US · all sources</span>
+</div>
+<div style="display: flex; gap: 6px; margin-top: 10px">
+<a href="Pipeline.dc.html" style="height: 32px; padding: 0 12px; border-radius: 16px; background: #1D4ED8; display: flex; align-items: center; font-size: 12px; font-weight: 600; color: #FFFFFF">Health</a>
+<a href="CRM.dc.html" style="height: 32px; padding: 0 12px; border-radius: 16px; border: 1px solid #CBD5E1; display: flex; align-items: center; font-size: 12px; font-weight: 600; color: #0F172A">Companies</a>
+<a href="Ideas.dc.html" style="height: 32px; padding: 0 12px; border-radius: 16px; border: 1px solid #CBD5E1; display: flex; align-items: center; font-size: 12px; font-weight: 600; color: #0F172A">Ideas</a>
+</div>
+</header>
+
+<main style="padding: 16px; display: flex; flex-direction: column; gap: 16px">
+
+<section style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px">
+<div style="border: 1px solid #E2E8F0; border-radius: 12px; padding: 12px"><div style="font-size: 11px; color: #475569">Reply rate</div><div class="num" style="font-size: 20px; font-weight: 700">6%</div><div style="font-size: 11px; color: #475569">3 of 48 · too few to judge</div></div>
+<div style="border: 1px solid #E2E8F0; border-radius: 12px; padding: 12px"><div style="font-size: 11px; color: #475569">Cost per reply</div><div class="num" style="font-size: 20px; font-weight: 700">£12.70</div><div style="font-size: 11px; color: #475569">target £25 · assumed</div></div>
+<div style="border: 1px solid #E2E8F0; border-radius: 12px; padding: 12px"><div style="font-size: 11px; color: #475569">Positive this week</div><div class="num" style="font-size: 20px; font-weight: 700">1</div><div style="font-size: 11px; color: #475569">waiting on you</div></div>
+<div style="border: 1px solid #E2E8F0; border-radius: 12px; padding: 12px"><div style="font-size: 11px; color: #475569">Pipeline value</div><div class="num" style="font-size: 20px; font-weight: 700">£149</div><div style="font-size: 11px; color: #475569">estimated · price assumed</div></div>
+</section>
+
+<section>
+<h2 style="margin: 0 0 10px; font-size: 15px; font-weight: 700">Health</h2>
+<div style="border: 1px solid #E2E8F0; border-radius: 14px; overflow: hidden">
+<sc-for list="{{checks}}" as="h" hint-placeholder-count="6">
+<div style="display: flex; gap: 12px; padding: 12px 14px; border-top: 1px solid #F1F5F9">
+<span style="flex: none; width: 72px; height: 22px; border-radius: 11px; font-size: 11px; font-weight: 700; display: flex; align-items: center; justify-content: center; background: {{h.bg}}; color: {{h.fg}}">{{h.state}}</span>
+<div style="flex: 1; min-width: 0"><div style="font-size: 13px; font-weight: 600">{{h.name}}</div><div style="font-size: 12px; color: #475569; margin-top: 2px">{{h.detail}}</div></div>
+</div>
+</sc-for>
+</div>
+</section>
+
+<section>
+<h2 style="margin: 0 0 10px; font-size: 15px; font-weight: 700">Companies by stage</h2>
+<div role="tablist" aria-label="Stage" style="display: flex; gap: 6px; flex-wrap: wrap">
+<sc-for list="{{stages}}" as="s" hint-placeholder-count="6">
+<button role="tab" aria-selected="{{s.sel}}" onClick="{{s.pick}}" style="height: 36px; padding: 0 12px; border-radius: 18px; border: 1px solid {{s.border}}; background: {{s.bg}}; color: {{s.fg}}; font: 600 12px Inter, sans-serif; cursor: pointer">{{s.label}}</button>
+</sc-for>
+</div>
+<div style="display: flex; flex-direction: column; gap: 8px; margin-top: 12px">
+<sc-for list="{{rows}}" as="r" hint-placeholder-count="3">
+<article style="border: 1px solid #E2E8F0; border-radius: 12px; padding: 12px">
+<div style="display: flex; justify-content: space-between; gap: 8px"><span style="font-size: 14px; font-weight: 600">{{r.name}}</span><span style="font-size: 12px; font-weight: 600; color: #1D4ED8">{{r.flag}}</span></div>
+<div style="font-size: 12px; color: #475569; margin-top: 3px">{{r.meta}}</div>
+<div style="display: flex; justify-content: space-between; gap: 8px; margin-top: 8px; font-size: 12px"><span style="color: #334155">Next: {{r.next}}</span><a href="Sources.dc.html" style="font-weight: 600">Why this lead?</a></div>
+</article>
+</sc-for>
+</div>
+</section>
+</main>
+
+<nav style="position: absolute; left: 0; right: 0; bottom: 0; height: 80px; border-top: 1px solid #E2E8F0; background: #FFFFFF; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); padding-bottom: 14px; box-sizing: border-box">
+<a href="Main.dc.html" style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 11px; color: #475569"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 11l9-7 9 7v9H3z"></path></svg>Hub</a>
+<a href="Agent.dc.html" style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 11px; color: #475569"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="8" r="4"></circle><path d="M4 21c1-4 4-6 8-6s7 2 8 6"></path></svg>Agents</a>
+<a href="Pipeline.dc.html" style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 11px; font-weight: 600; color: #1D4ED8"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 5h18l-7 8v6l-4 2v-8z"></path></svg>CRM</a>
+<a href="Money.dc.html" style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 11px; color: #475569"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="6" width="18" height="13" rx="2"></rect><path d="M3 10h18"></path></svg>Money</a>
+<a href="Sources.dc.html" style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 11px; color: #475569"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><ellipse cx="12" cy="6" rx="8" ry="3"></ellipse><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"></path></svg>Sources</a>
+</nav>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":1320}}'>
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { stage: 'replied' }; }
+  renderVals() {
+    const good = { state: 'Healthy', bg: '#DCFCE7', fg: '#166534' };
+    const risk = { state: 'At risk', bg: '#FEF3C7', fg: '#92400E' };
+    const wait = { state: 'Too early', bg: '#F1F5F9', fg: '#334155' };
+    const data = {
+      allocated: [
+        { name: 'Stockport Smiles', flag: 'UK · Signal', meta: 'Dentist · Stockport · allocated 4 days ago', next: 'draft after checker retry' },
+        { name: 'Wigan Family Dental', flag: 'UK · Local', meta: 'Dentist · Wigan · allocated 2 days ago', next: 'email check tomorrow' }
+      ],
+      sent: [
+        { name: 'Sale Dental Studio', flag: 'UK · ICP', meta: 'Dentist · Trafford · sent 3 days ago', next: 'follow-up in 2 days' },
+        { name: 'Orlando Smile Co', flag: 'US · FL · ICP', meta: 'Dentist · Orange County · sent today', next: 'follow-up in 5 days' }
+      ],
+      replied: [
+        { name: 'Bolton Dental Care', flag: 'UK · Signal', meta: 'Positive · "Can we talk next week?" · 58 min left', next: 'your approval' },
+        { name: 'Bury Physio Clinic', flag: 'UK · ICP', meta: 'Question · asked about price', next: 'pricing reply goes to you' },
+        { name: 'Rochdale Dental', flag: 'UK · Local', meta: 'Not now · try again in 90 days', next: 'cooldown until 18 Mar' }
+      ],
+      customer: [],
+      held: [
+        { name: '38 UK companies', flag: 'Letters off', meta: 'No business-controlled email', next: 'switch letters on, or drop' },
+        { name: '412 named contacts', flag: 'LIA missing', meta: 'Role addresses only until the LIA is written', next: 'write the LIA' }
+      ]
+    };
+    const labels = [['allocated', 'Allocated 300'], ['sent', 'Sent 48'], ['replied', 'Replied 3'], ['customer', 'Customer 0'], ['held', 'Held 450']];
+    const stage = this.state.stage;
+    const stages = labels.map(([id, label]) => {
+      const on = id === stage;
+      return { label, sel: on ? 'true' : 'false', border: on ? '#1D4ED8' : '#CBD5E1', bg: on ? '#1D4ED8' : '#FFFFFF', fg: on ? '#FFFFFF' : '#0F172A', pick: () => this.setState({ stage: id }) };
+    });
+    const empty = [{ name: 'No customers yet', flag: '', meta: 'The first approved hot reply becomes one at checkout', next: 'approve Bolton Dental Care' }];
+    return {
+      stages,
+      rows: data[stage].length ? data[stage] : empty,
+      checks: [
+        { name: 'Queue against inbox capacity', detail: '210 leads queued for 7 days · room for 180 sends', ...risk },
+        { name: 'Lead burn', detail: '32% of allocated leads unusable · mostly no business email', ...risk },
+        { name: 'Deliverability', detail: 'Bounce 1.2% · no spam complaints · no breakers tripped', ...good },
+        { name: 'Stage age', detail: 'Allocated → sent: median 3 days', ...good },
+        { name: 'Reply → customer', detail: 'Needs 10 replies before a rate shows · target 1 in 3, assumed', ...wait },
+        { name: 'Lift over holdout', detail: 'Needs 20 closed outcomes', ...wait }
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>

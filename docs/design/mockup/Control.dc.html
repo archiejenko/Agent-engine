@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Control centre</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0;font-family:Inter,system-ui,sans-serif;color:#0F172A;-webkit-font-smoothing:antialiased}
+a{color:#1D4ED8;text-decoration:none}a:hover{color:#1E3A8A}
+.num{font-variant-numeric:tabular-nums}
+</style>
+</helmet>
+<div style="width: 390px; height: 2000px; box-sizing: border-box; background: #FFFFFF; position: relative; overflow: hidden">
+
+<header style="display: flex; align-items: center; gap: 4px; padding: 12px 8px; border-bottom: 1px solid #E2E8F0">
+<a href="Main.dc.html" aria-label="Back to hub" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; color: #0F172A"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"></path></svg></a>
+<div style="flex: 1">
+<h1 style="margin: 0; font-size: 18px; font-weight: 700">Control</h1>
+<div style="font-size: 12px; color: #475569">Every layer the agents run on</div>
+</div>
+</header>
+
+<main style="padding: 16px; display: flex; flex-direction: column; gap: 18px">
+
+<section style="border-radius: 14px; padding: 14px; background: #0F172A; color: #FFFFFF">
+<div style="display: flex; justify-content: space-between; align-items: center">
+<div><div style="font-size: 12px; color: #CBD5E1">Engine</div><div style="font-size: 17px; font-weight: 700">{{engineState}}</div></div>
+<span style="font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 999px; background: #1D4ED8">Dry run on</span>
+</div>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 12px">
+<button onClick="{{toggleFreeze}}" style="height: 44px; border: 1px solid #475569; border-radius: 10px; background: transparent; color: #FFFFFF; font: 600 13px Inter, sans-serif">{{freezeLabel}}</button>
+<button style="height: 44px; border: 0; border-radius: 10px; background: #DC2626; color: #FFFFFF; font: 600 13px Inter, sans-serif">Kill switch</button>
+</div>
+<p style="margin: 10px 0 0; font-size: 11.5px; color: #CBD5E1">Kill switch stops every external action at once and needs a typed confirmation. Going live needs a reviewed change.</p>
+</section>
+
+<section>
+<h2 style="margin: 0 0 4px; font-size: 15px; font-weight: 700">Layers</h2>
+<p style="margin: 0 0 10px; font-size: 12px; color: #475569"><b style="color: #1D4ED8">Instant</b>: saved as a new version, live now, one-tap rollback. <b style="color: #92400E">Reviewed</b>: opens a GitHub change you approve before it deploys. Freeze stops agents proposing changes to that layer.</p>
+<div style="border: 1px solid #E2E8F0; border-radius: 14px; overflow: hidden">
+<sc-for list="{{layers}}" as="l" hint-placeholder-count="10">
+<div style="padding: 12px 14px; border-top: 1px solid #F1F5F9">
+<div style="display: flex; align-items: center; gap: 10px">
+<a href="{{l.href}}" style="flex: 1; min-width: 0; color: #0F172A">
+<div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap"><span style="font-size: 14px; font-weight: 600">{{l.name}}</span><span style="font-size: 10.5px; font-weight: 700; padding: 1px 6px; border-radius: 4px; background: {{l.modeBg}}; color: {{l.modeFg}}">{{l.mode}}</span></div>
+<div style="font-size: 12px; color: #475569; margin-top: 2px">{{l.what}}</div>
+<div style="font-size: 11.5px; color: #334155; margin-top: 3px">{{l.last}}</div>
+</a>
+<label style="display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 10.5px; color: #475569; flex: none">
+<button role="switch" aria-checked="{{l.frozenAria}}" aria-label="Freeze {{l.name}}" onClick="{{l.toggle}}" style="width: 44px; height: 26px; border-radius: 13px; border: 0; background: {{l.trackBg}}; position: relative; padding: 0"><span style="position: absolute; top: 3px; left: {{l.knobLeft}}; width: 20px; height: 20px; border-radius: 50%; background: #FFFFFF"></span></button>{{l.lockWord}}</label>
+</div>
+</div>
+</sc-for>
+</div>
+</section>
+
+<section>
+<h2 style="margin: 0 0 10px; font-size: 15px; font-weight: 700">Waiting for you · 2 proposals</h2>
+<div style="display: flex; flex-direction: column; gap: 8px">
+<a href="Skill.dc.html" style="display: block; border: 1px solid #E2E8F0; border-radius: 12px; padding: 12px; color: #0F172A">
+<div style="font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: #1D4ED8">Skill reviewer · skill</div>
+<div style="font-size: 14px; font-weight: 600; margin-top: 4px">sme_outreach v2 → v3: open with the missing booking button</div>
+<div class="num" style="font-size: 12px; color: #475569; margin-top: 2px">Eval pass 91% → 94% on 40 held-out cases · cost unchanged</div>
+</a>
+<a href="Workflow.dc.html" style="display: block; border: 1px solid #E2E8F0; border-radius: 12px; padding: 12px; color: #0F172A">
+<div style="font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: #1D4ED8">System · scoring</div>
+<div style="font-size: 14px; font-weight: 600; margin-top: 4px">Hiring weight 0.25 → 0.15, website age 0.30 → 0.40</div>
+<div style="font-size: 12px; color: #475569; margin-top: 2px">Too early: needs 30 outcomes, has 3. Shown for reference.</div>
+</a>
+</div>
+</section>
+
+<section>
+<h2 style="margin: 0 0 10px; font-size: 15px; font-weight: 700">Change log</h2>
+<div style="border-left: 2px solid #BFDBFE; padding-left: 12px; display: flex; flex-direction: column; gap: 12px">
+<sc-for list="{{log}}" as="c" hint-placeholder-count="5">
+<div>
+<div style="display: flex; justify-content: space-between; gap: 8px; font-size: 13px"><span style="font-weight: 600">{{c.what}}</span><span class="num" style="color: #475569; flex: none">{{c.when}}</span></div>
+<div style="font-size: 12px; color: #475569; margin-top: 2px">{{c.who}} · {{c.effect}}</div>
+<sc-if value="{{c.canUndo}}" hint-placeholder-val="{{ true }}"><button style="margin-top: 4px; padding: 0; border: 0; background: none; color: #1D4ED8; font: 600 12px Inter, sans-serif">Roll back</button></sc-if>
+</div>
+</sc-for>
+</div>
+</section>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":2000}}'>
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { frozen: { safety: true }, all: false }; }
+  renderVals() {
+    const inst = { mode: 'Instant', modeBg: '#DBEAFE', modeFg: '#1E40AF' };
+    const rev = { mode: 'Reviewed', modeBg: '#FEF3C7', modeFg: '#92400E' };
+    const mixed = { mode: 'Lower instant · raise reviewed', modeBg: '#F1F5F9', modeFg: '#334155' };
+    const defs = [
+      { id: 'workflow', name: 'Workflow steps', what: '12 steps from map to reply: order, gates, timings', last: 'You · follow-up 4 → 5 days · 16 Dec', href: 'Workflow.dc.html', ...inst },
+      { id: 'skills', name: 'Skills', what: '8 skill files, versioned, with evals and rollout', last: 'Skill reviewer proposed sme_outreach v3 · today', href: 'Skill.dc.html', ...inst },
+      { id: 'scoring', name: 'Scoring and brain', what: 'lead_gen_sme_web weights, threshold 0.6, confidence floor 0.7', last: 'Unchanged since 2 Dec', href: 'Workflow.dc.html', ...inst },
+      { id: 'offers', name: 'Offers and messaging', what: 'Prices, sequences, sender identity, booking link', last: 'Web build £149 is a placeholder', href: 'Workflow.dc.html', ...inst },
+      { id: 'models', name: 'Models', what: 'Model per agent, fallbacks, data rules', last: 'You · campaign manager → Haiku 5.5 · 12 Dec', href: 'Matrix.dc.html', ...inst },
+      { id: 'ideas', name: 'Ideas and missions', what: '500 ideas, RAG, which ones agents test', last: 'You · added 1 idea · yesterday', href: 'Ideas.dc.html', ...inst },
+      { id: 'sources', name: 'Sources', what: '15 sources: connect, pause, per-source spend', last: 'Exa connected · 1 Dec', href: 'Sources.dc.html', ...inst },
+      { id: 'money', name: 'Money and caps', what: 'Global £20/day, agent, ticket and system caps', last: 'Enricher hit its cap today', href: 'Money.dc.html', ...mixed },
+      { id: 'autonomy', name: 'Autonomy', what: 'Per step: L0 drafts only, L1 you approve, L2 auto', last: 'All outreach at L1', href: 'Workflow.dc.html', ...rev },
+      { id: 'safety', name: 'Safety layer', what: 'Guardrails, suppression, breakers, keys, compliance', last: 'Protected by code-owner review', href: 'Control.dc.html', ...rev }
+    ];
+    const fr = this.state.frozen;
+    const layers = defs.map((d) => {
+      const on = this.state.all || !!fr[d.id];
+      return { ...d, frozenAria: on ? 'true' : 'false', trackBg: on ? '#1D4ED8' : '#CBD5E1', knobLeft: on ? '21px' : '3px', lockWord: on ? 'Frozen' : 'Open', toggle: () => this.setState({ frozen: { ...fr, [d.id]: !fr[d.id] } }) };
+    });
+    return {
+      layers,
+      engineState: this.state.all ? 'All layers frozen' : 'Agents working · 3 acting',
+      freezeLabel: this.state.all ? 'Unfreeze layers' : 'Freeze all layers',
+      toggleFreeze: () => this.setState({ all: !this.state.all }),
+      log: [
+        { what: 'Campaign manager model', when: '12 Dec', who: 'You', effect: 'Opus 5.5 → Haiku 5.5 · £0.032 → £0.0008 per draft', canUndo: true },
+        { what: 'Follow-up delay', when: '16 Dec', who: 'You', effect: '4 → 5 days · 22 follow-ups moved', canUndo: true },
+        { what: 'Enricher daily cap', when: '14 Dec', who: 'You', effect: '£15 → £10 · applied instantly', canUndo: true },
+        { what: 'Exa connected', when: '1 Dec', who: 'You', effect: 'New source · people searches refused', canUndo: true },
+        { what: 'Code-owner review on', when: '28 Nov', who: 'GitHub · reviewed', effect: 'Safety layer now needs your approval', canUndo: false }
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>
