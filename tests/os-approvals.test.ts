@@ -3,6 +3,7 @@ import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
 import { engineState, pillText } from "../apps/dashboard/src/os/engine.ts";
 import { legacyRoute, MORE, redirectOf, TABS, tabOf } from "../apps/dashboard/src/os/routes.ts";
+import { closedWord } from "../apps/dashboard/src/pages/decision-words.ts";
 import { sourceFiles, writeUrls } from "./cockpit-static.helpers.ts";
 
 /**
@@ -136,6 +137,29 @@ describe("routing (old panel → new home, missions plan §5)", () => {
     expect(tabOf("/more")).toBeNull();
     expect(tabOf("/missions/opp_x")).toBeNull();
     expect(tabOf("/map")).toBeNull();
+  });
+
+  it("UI Phase 2 pages light their tab; Decisions (from the bell) lights none", () => {
+    expect(tabOf("/agents/researcher")).toBe("agents");
+    expect(tabOf("/crm/companies")).toBe("crm");
+    expect(tabOf("/crm/ideas")).toBe("crm");
+    expect(tabOf("/sources/why/gb-ch:01234567")).toBe("sources");
+    expect(tabOf("/decisions")).toBeNull();
+    for (const p of ["/decisions", "/crm/companies", "/crm/ideas", "/agents/researcher"])
+      expect(redirectOf(p), p).toBeNull();
+  });
+
+  it("a defaulted decision says defaulted, never that Archie chose it (rule 19)", () => {
+    const options = [
+      { key: "keep", label: "Keep as it is" },
+      { key: "go", label: "Launch" },
+    ];
+    const d = closedWord({ status: "defaulted", chosen_option: "keep", options, channel: null });
+    expect(d).toMatch(/^Defaulted/);
+    expect(d).not.toMatch(/you chose|approved/i);
+    expect(
+      closedWord({ status: "decided", chosen_option: "go", options, channel: "telegram" }),
+    ).toBe("You chose Launch on Telegram");
   });
 
   it("the bottom bar copies the mockup: five tabs in its order", () => {

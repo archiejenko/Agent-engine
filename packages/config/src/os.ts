@@ -311,6 +311,22 @@ export const MissionsConfig = z.object({
   spend_warn_share: z.number().min(0).max(1),
   /** UI Phase 1: the Hub hides the reply rate until this many sends (assumed, from the mockup). */
   hub: z.object({ reply_rate_min_sends: z.number().int().min(1) }),
+  /**
+   * UI Phase 3: the CRM Health checks' thresholds (all assumed). Healthy / At risk / Too early is worked
+   * out in code from these, never by a model.
+   */
+  health: z.object({
+    assumed: z.boolean(),
+    queue_window_days: z.number().int().min(1),
+    lead_burn_at_risk: z.number().min(0).max(1),
+    bounce_at_risk: z.number().min(0).max(1),
+    complaint_at_risk: z.number().min(0).max(1),
+    stage_age_at_risk_days: z.number().min(0),
+    reply_to_customer_min_replies: z.number().int().min(1),
+    reply_to_customer_target: z.number().min(0).max(1),
+    holdout_min_closed: z.number().int().min(1),
+    cost_per_reply_target_gbp: z.number().nonnegative(),
+  }),
 });
 export type MissionsConfig = z.infer<typeof MissionsConfig>;
 export function loadMissionsConfig(raw: unknown = missionsJson): MissionsConfig {

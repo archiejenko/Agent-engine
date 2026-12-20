@@ -1370,6 +1370,15 @@ export function outboundStorage(db: SqlDriver) {
              ORDER BY t.business_id`,
           )
         ).map((r) => r.business_id),
+      /** UI Phase 3: businesses with a real sale (not test mode, not synthetic, more than £0). */
+      paidBusinesses: async (): Promise<string[]> =>
+        (
+          await db.all<{ business_id: string }>(
+            `SELECT DISTINCT business_id FROM opportunity_sales
+             WHERE test_mode = 0 AND synthetic = 0 AND amount_gbp > 0 AND business_id IS NOT NULL
+             ORDER BY business_id`,
+          )
+        ).map((r) => r.business_id),
       /** Businesses already in a campaign (any state but released): never allocated twice. */
       taken: async (): Promise<Set<string>> =>
         new Set(

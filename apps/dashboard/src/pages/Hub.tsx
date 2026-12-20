@@ -16,7 +16,7 @@ interface Blocker {
   leads: number;
   leads_note: string;
 }
-interface HubAgent {
+export interface HubAgent {
   id: string;
   title: string;
   model: string | null;
@@ -74,7 +74,7 @@ export interface OpenDecision {
 }
 
 /** Decisions to read in full before choosing: the card opens them instead of answering inline. */
-const READ_FIRST = new Set([
+export const READ_FIRST = new Set([
   "draft",
   "opportunity_draft",
   "print_batch",
@@ -95,9 +95,9 @@ const TYPE_LABEL: Record<string, string> = {
 export const typeLabel = (t: string) =>
   TYPE_LABEL[t] ?? t.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
 
-const money = (n: number) =>
+export const money = (n: number) =>
   `£${n.toLocaleString("en-GB", { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 })}`;
-const money2 = (n: number) => `£${n.toFixed(2)}`;
+export const money2 = (n: number) => `£${n.toFixed(2)}`;
 
 /** "Due in 58 min", "Due in 2 days", or "Overdue". */
 export function dueIn(deadline: string, now = Date.now()): string {
@@ -111,7 +111,7 @@ export function dueIn(deadline: string, now = Date.now()): string {
   return `Due in ${Math.round(h / 24)} days`;
 }
 
-function useData<T>(path: string) {
+export function useData<T>(path: string) {
   const [data, setData] = useState<T | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const load = useCallback(async () => {
@@ -130,7 +130,7 @@ function useData<T>(path: string) {
   return { data, err, load };
 }
 
-function Failed({ what, err, retry }: { what: string; err: string; retry: () => void }) {
+export function Failed({ what, err, retry }: { what: string; err: string; retry: () => void }) {
   return (
     <p role="alert" className="hub-failed">
       Couldn't load {what} ({err}).{" "}
@@ -180,7 +180,7 @@ function BlockedCard({ b }: { b: Hub["blocked"] }) {
   );
 }
 
-function DecisionCardHub({
+export function DecisionCardHub({
   d,
   first,
   onDone,
@@ -263,7 +263,7 @@ function NeedsYou({ open, reload }: { open: OpenDecision[]; reload: () => void }
     <section data-testid="needs-you">
       <div className="hub-row">
         <h2 className="hub-h">Needs you</h2>
-        <a className="small strong" href="#/more/home?tab=queue">
+        <a className="small strong" href="#/decisions">
           {open.length} waiting
           {stake > 0 ? ` · ${money(stake)} at stake${assumed ? " (some estimated)" : ""}` : ""}
         </a>
@@ -335,7 +335,7 @@ export function modelName(id: string): string {
     : id;
 }
 
-const STATE_WORD = { acting: "Acting", idle: "Idle", capped: "Capped" } as const;
+export const STATE_WORD = { acting: "Acting", idle: "Idle", capped: "Capped" } as const;
 
 function Agents({ agents }: { agents: HubAgent[] }) {
   const acting = agents.filter((a) => a.state === "acting").length;
@@ -395,7 +395,11 @@ function Pipeline({ p }: { p: Hub["pipeline"] }) {
   );
 }
 
-const ORIGIN_LABEL: Record<string, string> = { icp: "ICP", signal: "Signal", local: "Local" };
+export const ORIGIN_LABEL: Record<string, string> = {
+  icp: "ICP",
+  signal: "Signal",
+  local: "Local",
+};
 
 function LeadSources({ l }: { l: Hub["lead_sources"] }) {
   const split = l.rows.map((r) => Math.round(r.share * 100)).join(" / ");

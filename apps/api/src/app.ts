@@ -93,6 +93,7 @@ import { mountResearch } from "./research-routes.ts";
 import { safeErrorLine } from "./safe-error.ts";
 import { mountSources } from "./sources-routes.ts";
 import { mountTickets } from "./tickets-routes.ts";
+import { mountUiRoutes } from "./ui-routes.ts";
 import { mountV3 } from "./v3-routes.ts";
 import { mountX402, type X402Deps } from "./x402-route.ts";
 
@@ -746,6 +747,7 @@ export function createApp(deps: AppDeps) {
   mountQueue(app, { storage: deps.storage });
   mountCockpit(app, { storage: deps.storage });
   mountHub(app, { storage: deps.storage });
+  mountUiRoutes(app, { storage: deps.storage });
   mountAnalytics(app, { storage: deps.storage, by: accessUser });
   mountClaims(app, {
     storage: deps.storage,

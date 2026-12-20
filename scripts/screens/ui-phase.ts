@@ -13,7 +13,7 @@ import { chromium } from "playwright";
 import { createApp } from "../../apps/api/src/app.ts";
 import { runPhase5Gate } from "../../apps/api/src/gates/phase5.ts";
 import { markTestWorldLeadsSimulated } from "../../apps/api/src/gates/test-world.ts";
-import { seedHubFixtures } from "../../apps/api/src/gates/ui-hub-fixtures.ts";
+import { seedHubFixtures, seedPageFixtures } from "../../apps/api/src/gates/ui-hub-fixtures.ts";
 import { ROOT } from "../lib.ts";
 
 // The gates seed at a fixed clock (tests/fixed-clock.ts): the server and the browser both run at it.
@@ -46,6 +46,19 @@ const PAGES: Record<number, { name: string; route: string }[]> = {
     { name: "control", route: "/control" },
     { name: "old-pages", route: "/more" },
     { name: "dictation", route: "/dictation" },
+  ],
+  // UI Phases 2–3 (built together, one gate note each): the mockup's pages.
+  2: [
+    { name: "agents", route: "/agents" },
+    { name: "agent", route: "/agents/researcher" },
+    { name: "money", route: "/money" },
+    { name: "crm-health", route: "/crm" },
+    { name: "crm-companies", route: "/crm/companies" },
+    { name: "crm-company", route: "/crm/gb-ch%3A90000008" },
+    { name: "crm-ideas", route: "/crm/ideas" },
+    { name: "decisions", route: "/decisions" },
+    { name: "sources", route: "/sources" },
+    { name: "why", route: "/sources/why/gb-ch%3A90000008" },
   ],
 };
 const pages = PAGES[phase];
@@ -88,6 +101,7 @@ const seeded = await openSqliteStorage(":memory:");
 await runPhase5Gate(seeded, ROOT, { count: 400, leads: 3, letters: 3 });
 await markTestWorldLeadsSimulated(seeded);
 await seedHubFixtures(seeded, new Date());
+await seedPageFixtures(seeded, new Date());
 const empty = await openSqliteStorage(":memory:");
 const urls = { seeded: await start(seeded), empty: await start(empty) };
 

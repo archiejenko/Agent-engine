@@ -46,6 +46,7 @@ export const MORE: { path: string; label: string; what: string }[] = [
     label: "Old cockpit",
     what: "Figures, money, playbooks and the full Needs-you queue",
   },
+  { path: "/crm/old", label: "Old CRM", what: "The company table, CSV export and pipeline panel" },
   { path: "/more/ideas", label: "Ideas", what: "Proposed bets to pass or fail" },
   { path: "/more/board", label: "Board", what: "The idea board" },
   { path: "/more/inbox", label: "Inbox", what: "Sent, replies, drafts and letters" },

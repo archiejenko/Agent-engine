@@ -1092,3 +1092,301 @@ h3,
 .hub-failed {
   color: var(--broken);
 }
+
+/* ---- UI Phases 2–3: Agents, Money, CRM, Decisions, Sources (mockup pages) ------------------ */
+.pg-title {
+  font-size: var(--fs-22);
+  margin: 0;
+}
+.pg-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.pg-head-body {
+  flex: 1;
+  min-width: 0;
+}
+.pg-back {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--touch);
+  min-height: var(--touch);
+  font-size: var(--fs-22);
+  color: var(--ink);
+}
+.pg-state {
+  padding: 3px 10px;
+  border-radius: var(--r-chip);
+  white-space: nowrap;
+  background: var(--dry-run-bg);
+  color: var(--ink-soft);
+}
+.pg-state[data-state="acting"] {
+  background: var(--live-bg);
+  color: var(--live);
+}
+.pg-state[data-state="capped"],
+.pg-state[data-health="at_risk"] {
+  background: var(--needs-you-bg);
+  color: var(--needs-you);
+}
+.pg-state[data-health="healthy"] {
+  background: var(--earning-bg);
+  color: var(--earning);
+}
+.pg-state[data-health="ready"] {
+  background: var(--live-bg);
+  color: var(--live);
+}
+.pg-chip {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: var(--r-chip);
+  background: var(--track);
+  color: var(--ink-soft);
+  white-space: nowrap;
+}
+.pg-agent {
+  color: inherit;
+  text-decoration: none;
+  min-height: var(--touch);
+}
+.pg-line,
+.pg-cap,
+.pg-source,
+.pg-check {
+  padding: 11px 14px;
+  border-top: 1px solid var(--track);
+}
+.pg-line:first-child,
+.pg-cap:first-child,
+.pg-source:first-child,
+.pg-check:first-child {
+  border-top: 0;
+}
+.pg-line[data-phase="fail"] > .hub-agent-head > span:first-child {
+  color: var(--broken);
+}
+.pg-check {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+}
+.pg-kv {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 14px;
+  border-top: 1px solid var(--track);
+}
+.hub-card .pg-kv {
+  padding: 6px 0;
+}
+.pg-kv:first-child {
+  border-top: 0;
+}
+.pg-kv [data-on="0"] {
+  color: var(--needs-you);
+}
+.pg-cap {
+  overflow-wrap: anywhere;
+}
+.pg-cap .hub-bar {
+  margin: 8px 0 6px;
+}
+.pg-cap[data-full="1"] .strong {
+  color: var(--needs-you);
+}
+.pg-sw {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  vertical-align: -1px;
+}
+.pg-grid2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.pg-tiles2 {
+  grid-template-columns: 1fr 1fr;
+}
+.pg-seg {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  padding: 3px;
+  border-radius: var(--r-tile);
+  background: var(--track);
+}
+.pg-seg a {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--touch);
+  border-radius: 8px;
+  color: var(--ink-soft);
+  font-weight: 600;
+}
+.pg-seg a[aria-current="page"] {
+  background: var(--bg);
+  color: var(--ink);
+  box-shadow: 0 1px 2px var(--line-strong);
+}
+.pg-pills {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+  margin-bottom: 10px;
+}
+.pg-pills button {
+  flex: none;
+  min-height: var(--touch);
+  padding: 0 14px;
+  border-radius: var(--r-chip);
+  border: 1px solid var(--line-strong);
+  background: var(--bg);
+  color: var(--ink);
+  font: 600 var(--fs-13) / 1 var(--font-ui);
+  cursor: pointer;
+}
+.pg-pills button[aria-selected="true"] {
+  background: var(--action);
+  border-color: var(--action);
+  color: var(--on-action);
+}
+.pg-company {
+  text-decoration: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: inherit;
+}
+.pg-company[aria-current="true"] {
+  border: 2px solid var(--action);
+  background: var(--tint);
+}
+.pg-search input {
+  width: 100%;
+  min-height: var(--touch);
+  padding: 0 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-tile);
+  background: var(--bg);
+  color: var(--ink);
+  font: 400 var(--fs-16) / 1 var(--font-ui);
+  margin-bottom: 10px;
+}
+.pg-h3 {
+  margin: 16px 0 6px;
+  font: 600 var(--fs-14) / 1.3 var(--font-ui);
+}
+.pg-timeline {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.pg-split {
+  display: grid;
+  gap: 16px;
+}
+.pg-split-main,
+.pg-split-side {
+  min-width: 0;
+}
+.os-main:has(.pg-split[data-has-detail="1"]) {
+  max-width: 720px;
+}
+@media (min-width: 1200px) {
+  .os-main:has(.pg-split[data-has-detail="1"]) {
+    max-width: 1180px;
+  }
+  .pg-split[data-has-detail="1"] {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 440px);
+    align-items: start;
+  }
+  .pg-split-side {
+    position: sticky;
+    top: 16px;
+  }
+}
+.pg-rag-tile {
+  text-align: left;
+  border: 1px solid var(--line);
+  cursor: pointer;
+  font: inherit;
+  color: inherit;
+  min-height: var(--touch);
+}
+.pg-rag-tile[aria-pressed="true"] {
+  border: 2px solid var(--action);
+}
+.pg-rag,
+.pg-lane {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: var(--r-chip);
+  font-weight: 600;
+}
+.pg-rag[data-rag="green"] {
+  background: var(--earning-bg);
+  color: var(--earning);
+}
+.pg-rag[data-rag="amber"] {
+  background: var(--needs-you-bg);
+  color: var(--needs-you);
+}
+.pg-rag[data-rag="red"] {
+  background: var(--broken-bg);
+  color: var(--broken);
+}
+.pg-rag-tile[data-rag="green"] .strong {
+  color: var(--earning);
+}
+.pg-rag-tile[data-rag="amber"] .strong {
+  color: var(--needs-you);
+}
+.pg-rag-tile[data-rag="red"] .strong {
+  color: var(--broken);
+}
+.pg-idea-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+}
+.pg-lane {
+  background: var(--live-bg);
+  color: var(--live);
+}
+.pg-lane[data-lane="paid_own_use"] {
+  background: var(--needs-you-bg);
+  color: var(--needs-you);
+}
+.pg-lane[data-lane="licensed"] {
+  background: var(--broken-bg);
+  color: var(--broken);
+}
+.pg-evidence {
+  padding: 8px 0;
+  border-top: 1px solid var(--track);
+}
+.pg-evidence blockquote {
+  margin: 6px 0 0;
+  padding: 8px 10px;
+  border-left: 3px solid var(--line-strong);
+  background: var(--raised);
+  color: var(--ink-soft);
+}
+.pg-ref {
+  margin: 4px 0 0;
+  overflow-wrap: anywhere;
+}
+.pg-cap .hub-agent-head .num {
+  white-space: nowrap;
+}

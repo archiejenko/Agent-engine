@@ -41,6 +41,11 @@ const PAGES = [
   "/control",
   "/dictation",
   "/more/home",
+  // UI Phases 2–3: the mockup's pages.
+  "/agents/researcher",
+  "/crm/companies",
+  "/crm/ideas",
+  "/decisions",
   // Home's tabs (cockpit U2): the full decisions queue and Quality (the old collapsed sections).
   "/?tab=queue",
   "/?tab=quality",
@@ -406,7 +411,8 @@ describe("other pages (cockpit U3)", () => {
   const PAGES_WITH_PANELS: { route: string; query: string; still: string }[] = [
     { route: "/ideas", query: "ideas_board", still: "select[aria-label='Function']" },
     { route: "/board", query: "board_heatmap", still: ".board" },
-    { route: "/crm", query: "crm_pipeline", still: "a[href='/api/crm.csv']" },
+    // UI Phase 2: the old CRM table lives under Control › Old pages for one phase.
+    { route: "/crm/old", query: "crm_pipeline", still: "a[href='/api/crm.csv']" },
     { route: "/inbox", query: "inbox_strip", still: "div.tabs[role='tablist']" },
     {
       route: "/controls",

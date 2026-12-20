@@ -1,0 +1,254 @@
+[
+  {
+    "file": "ui2-agents-390.png",
+    "route": "/agents",
+    "width": 390,
+    "data": "seeded"
+  },
+  {
+    "file": "ui2-agent-390.png",
+    "route": "/agents/researcher",
+    "width": 390,
+    "data": "seeded"
+  },
+  {
+    "file": "ui2-money-390.png",
+    "route": "/money",
+    "width": 390,
+    "data": "seeded"
+  },
+  {
+    "file": "ui2-crm-health-390.png",
+    "route": "/crm",
+    "width": 390,
+    "data": "seeded"
+  },
+  {
+    "file": "ui2-crm-companies-390.png",
+    "route": "/crm/companies",
+    "width": 390,
+    "data": "seeded"
+  },
+  {
+    "file": "ui2-crm-company-390.png",
+    "route": "/crm/gb-ch%3A90000008",
+    "width": 390,
+    "data": "seeded"
+  },
+  {
+    "file": "ui2-crm-ideas-390.png",
+    "route": "/crm/ideas",
+    "width": 390,
+    "data": "seeded"
+  },
+  {
+    "file": "ui2-decisions-390.png",
+    "route": "/decisions",
+    "width": 390,
+    "data": "seeded"
+  },
+  {
+    "file": "ui2-sources-390.png",
+    "route": "/sources",
+    "width": 390,
+    "data": "seeded"
+  },
+  {
+    "file": "ui2-why-390.png",
+    "route": "/sources/why/gb-ch%3A90000008",
+    "width": 390,
+    "data": "seeded"
+  },
+  {
+    "file": "ui2-agents-390-empty.png",
+    "route": "/agents",
+    "width": 390,
+    "data": "empty"
+  },
+  {
+    "file": "ui2-agent-390-empty.png",
+    "route": "/agents/researcher",
+    "width": 390,
+    "data": "empty"
+  },
+  {
+    "file": "ui2-money-390-empty.png",
+    "route": "/money",
+    "width": 390,
+    "data": "empty"
+  },
+  {
+    "file": "ui2-crm-health-390-empty.png",
+    "route": "/crm",
+    "width": 390,
+    "data": "empty"
+  },
+  {
+    "file": "ui2-crm-companies-390-empty.png",
+    "route": "/crm/companies",
+    "width": 390,
+    "data": "empty"
+  },
+  {
+    "file": "ui2-crm-company-390-empty.png",
+    "route": "/crm/gb-ch%3A90000008",
+    "width": 390,
+    "data": "empty"
+  },
+  {
+    "file": "ui2-crm-ideas-390-empty.png",
+    "route": "/crm/ideas",
+    "width": 390,
+    "data": "empty"
+  },
+  {
+    "file": "ui2-decisions-390-empty.png",
+    "route": "/decisions",
+    "width": 390,
+    "data": "empty"
+  },
+  {
+    "file": "ui2-sources-390-empty.png",
+    "route": "/sources",
+    "width": 390,
+    "data": "empty"
+  },
+  {
+    "file": "ui2-why-390-empty.png",
+    "route": "/sources/why/gb-ch%3A90000008",
+    "width": 390,
+    "data": "empty"
+  },
+  {
+    "file": "ui2-agents-390-sample.png",
+    "route": "/agents",
+    "width": 390,
+    "data": "sample"
+  },
+  {
+    "file": "ui2-agents-1440.png",
+    "route": "/agents",
+    "width": 1440,
+    "data": "seeded"
+  },
+  {
+    "file": "ui2-agent-1440.png",
+    "route": "/agents/researcher",
+    "width": 1440,
+    "data": "seeded"
+  },
+  {
+    "file": "ui2-money-1440.png",
+    "route": "/money",
+    "width": 1440,
+    "data": "seeded"
+  },
+  {
+    "file": "ui2-crm-health-1440.png",
+    "route": "/crm",
+    "width": 1440,
+    "data": "seeded"
+  },
+  {
+    "file": "ui2-crm-companies-1440.png",
+    "route": "/crm/companies",
+    "width": 1440,
+    "data": "seeded"
+  },
+  {
+    "file": "ui2-crm-company-1440.png",
+    "route": "/crm/gb-ch%3A90000008",
+    "width": 1440,
+    "data": "seeded"
+  },
+  {
+    "file": "ui2-crm-ideas-1440.png",
+    "route": "/crm/ideas",
+    "width": 1440,
+    "data": "seeded"
+  },
+  {
+    "file": "ui2-decisions-1440.png",
+    "route": "/decisions",
+    "width": 1440,
+    "data": "seeded"
+  },
+  {
+    "file": "ui2-sources-1440.png",
+    "route": "/sources",
+    "width": 1440,
+    "data": "seeded"
+  },
+  {
+    "file": "ui2-why-1440.png",
+    "route": "/sources/why/gb-ch%3A90000008",
+    "width": 1440,
+    "data": "seeded"
+  },
+  {
+    "file": "ui2-agents-1440-empty.png",
+    "route": "/agents",
+    "width": 1440,
+    "data": "empty"
+  },
+  {
+    "file": "ui2-agent-1440-empty.png",
+    "route": "/agents/researcher",
+    "width": 1440,
+    "data": "empty"
+  },
+  {
+    "file": "ui2-money-1440-empty.png",
+    "route": "/money",
+    "width": 1440,
+    "data": "empty"
+  },
+  {
+    "file": "ui2-crm-health-1440-empty.png",
+    "route": "/crm",
+    "width": 1440,
+    "data": "empty"
+  },
+  {
+    "file": "ui2-crm-companies-1440-empty.png",
+    "route": "/crm/companies",
+    "width": 1440,
+    "data": "empty"
+  },
+  {
+    "file": "ui2-crm-company-1440-empty.png",
+    "route": "/crm/gb-ch%3A90000008",
+    "width": 1440,
+    "data": "empty"
+  },
+  {
+    "file": "ui2-crm-ideas-1440-empty.png",
+    "route": "/crm/ideas",
+    "width": 1440,
+    "data": "empty"
+  },
+  {
+    "file": "ui2-decisions-1440-empty.png",
+    "route": "/decisions",
+    "width": 1440,
+    "data": "empty"
+  },
+  {
+    "file": "ui2-sources-1440-empty.png",
+    "route": "/sources",
+    "width": 1440,
+    "data": "empty"
+  },
+  {
+    "file": "ui2-why-1440-empty.png",
+    "route": "/sources/why/gb-ch%3A90000008",
+    "width": 1440,
+    "data": "empty"
+  },
+  {
+    "file": "ui2-agents-1440-sample.png",
+    "route": "/agents",
+    "width": 1440,
+    "data": "sample"
+  }
+]

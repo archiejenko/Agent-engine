@@ -180,6 +180,73 @@ export const HUB_FUNNEL: { step: (typeof FUNNEL_STEPS)[number]; label: string }[
   { step: "paid", label: "Customer" },
 ];
 
+/**
+ * Which agent an action belongs to. An action names a role (Reader, Writer…), so it's matched through
+ * its playbook: the task's playbook, or the graph id (pb-<playbook>). Each playbook belongs to exactly
+ * one agent; failing that, an action that names the agent itself.
+ */
+export async function agentOfAction(
+  storage: Storage,
+  x: { task_id: string | null; graph_id: string | null; agent: string },
+  agentsCfg: AgentsConfig,
+): Promise<string | null> {
+  const ownerOf = new Map<string, string>();
+  for (const a of agentsCfg.agents) for (const p of a.playbooks) ownerOf.set(p, a.id);
+  const task = x.task_id ? await storage.tasks.get(x.task_id) : null;
+  const playbook = task?.playbook ?? x.graph_id?.replace(/^pb-/, "").replace(/-/g, "_") ?? "";
+  return (
+    ownerOf.get(playbook) ??
+    agentsCfg.agents.find(
+      (a) => a.id === x.agent || a.title.toLowerCase() === x.agent.toLowerCase(),
+    )?.id ??
+    null
+  );
+}
+
+/** Every agent: today's real spend against its cap, and what it's doing now (Hub and Agents). */
+export async function agentRows(
+  storage: Storage,
+  o: { now: Date; includeSynthetic: boolean; agents?: AgentsConfig },
+): Promise<HubAgent[]> {
+  const includeSynthetic = o.includeSynthetic;
+  const day = `${o.now.toISOString().slice(0, 10)}T00:00:00.000Z`;
+  const live = loadMissionsConfig();
+  const agentsCfg = o.agents ?? loadAgentsConfig();
+  const today = await storage.outboundAnalytics.spendBy({ by: "agent", since: day });
+  const open = await storage.agentActions.open(
+    new Date(o.now.getTime() - live.live_window_seconds * 1000).toISOString(),
+    { includeSynthetic },
+  );
+  const actingBy = new Map<string, string>();
+  for (const x of open) {
+    const owner = await agentOfAction(storage, x, agentsCfg);
+    if (owner && !actingBy.has(owner)) actingBy.set(owner, x.action);
+  }
+  return agentsCfg.agents.map((a) => {
+    const spent = r2(today.find((g) => g.key === a.id)?.gbp ?? 0);
+    const doing = actingBy.get(a.id);
+    const state = agentState({ acting: doing !== undefined, spent, cap: a.daily_cap_gbp });
+    const line =
+      state === "acting"
+        ? (doing ?? "Working")
+        : state === "capped"
+          ? `Hit its £${a.daily_cap_gbp} daily cap · resumes 00:00 UTC`
+          : spent > 0
+            ? `£${spent.toFixed(2)} of £${a.daily_cap_gbp} spent today`
+            : a.purpose;
+    return {
+      id: a.id,
+      title: a.title,
+      model: a.model,
+      daily_cap_gbp: a.daily_cap_gbp,
+      cap_assumed: agentsCfg.caps_are_assumed,
+      spent_today_gbp: spent,
+      state,
+      line,
+    };
+  });
+}
+
 export async function hubView(
   storage: Storage,
   o: { now: Date; includeSynthetic?: boolean; agents?: AgentsConfig } = { now: new Date() },
@@ -212,50 +279,10 @@ export async function hubView(
   const spend7 = await storage.outboundAnalytics.spendBy({ by: "agent", since: week });
   const revenue = await revenueSince(storage, month);
 
-  // Agents: today's real spend against each cap, and what each is doing now.
-  const agentsCfg = o.agents ?? loadAgentsConfig();
-  const today = await storage.outboundAnalytics.spendBy({ by: "agent", since: day });
-  const open = await storage.agentActions.open(
-    new Date(o.now.getTime() - live.live_window_seconds * 1000).toISOString(),
-    { includeSynthetic },
-  );
-  // An action names a role (Reader, Writer…), so it's matched to an agent through its playbook: the
-  // task's playbook, or the graph id (pb-<playbook>). Each playbook belongs to exactly one agent.
-  const ownerOf = new Map<string, string>();
-  for (const a of agentsCfg.agents) for (const p of a.playbooks) ownerOf.set(p, a.id);
-  const actingBy = new Map<string, string>();
-  for (const x of open) {
-    const task = x.task_id ? await storage.tasks.get(x.task_id) : null;
-    const playbook = task?.playbook ?? x.graph_id?.replace(/^pb-/, "").replace(/-/g, "_") ?? "";
-    const owner =
-      ownerOf.get(playbook) ??
-      agentsCfg.agents.find(
-        (a) => a.id === x.agent || a.title.toLowerCase() === x.agent.toLowerCase(),
-      )?.id;
-    if (owner && !actingBy.has(owner)) actingBy.set(owner, x.action);
-  }
-  const agents: HubAgent[] = agentsCfg.agents.map((a) => {
-    const spent = r2(today.find((g) => g.key === a.id)?.gbp ?? 0);
-    const doing = actingBy.get(a.id);
-    const state = agentState({ acting: doing !== undefined, spent, cap: a.daily_cap_gbp });
-    const line =
-      state === "acting"
-        ? (doing ?? "Working")
-        : state === "capped"
-          ? `Hit its £${a.daily_cap_gbp} daily cap · resumes 00:00 UTC`
-          : spent > 0
-            ? `£${spent.toFixed(2)} of £${a.daily_cap_gbp} spent today`
-            : a.purpose;
-    return {
-      id: a.id,
-      title: a.title,
-      model: a.model,
-      daily_cap_gbp: a.daily_cap_gbp,
-      cap_assumed: agentsCfg.caps_are_assumed,
-      spent_today_gbp: spent,
-      state,
-      line,
-    };
+  const agents = await agentRows(storage, {
+    now: o.now,
+    includeSynthetic,
+    ...(o.agents ? { agents: o.agents } : {}),
   });
 
   // Pipeline: the mission funnel summed over every campaign (holdout never counted).

@@ -166,7 +166,7 @@ async function customer(storage: Storage) {
 describe("customer account and inboxes at 390 px (outbound Phase 6)", () => {
   it("customer: lifetime value, offers bought, and the cross-sell window; no sideways scroll", async () => {
     const url = await start(await customer(await openSqliteStorage(":memory:")));
-    const page = await open(url, `/crm/${encodeURIComponent(BIZ)}`);
+    const page = await open(url, `/crm/${encodeURIComponent(BIZ)}/old`);
     await page.waitForSelector('[data-testid="crm-account"] b');
     const text = (await page.locator('[data-testid="crm-account"]').textContent()) ?? "";
     expect(text).toContain("£149.00");
@@ -179,7 +179,7 @@ describe("customer account and inboxes at 390 px (outbound Phase 6)", () => {
 
   it("not a customer: says so, offers nothing", async () => {
     const url = await start(await openSqliteStorage(":memory:"));
-    const page = await open(url, `/crm/${encodeURIComponent(BIZ)}`);
+    const page = await open(url, `/crm/${encodeURIComponent(BIZ)}/old`);
     await page.waitForSelector('[data-testid="crm-account"] p');
     expect(await page.locator('[data-testid="crm-account"]').textContent()).toContain(
       "Not a customer yet",
@@ -199,7 +199,7 @@ describe("customer account and inboxes at 390 px (outbound Phase 6)", () => {
         body: '{"error":"database busy"}',
       }),
     );
-    await page.goto(`${url}/#/crm/${encodeURIComponent(BIZ)}`);
+    await page.goto(`${url}/#/crm/${encodeURIComponent(BIZ)}/old`);
     await page.waitForSelector('[data-testid="crm-account"] [role="alert"]');
     expect(await page.locator('[data-testid="crm-account"]').textContent()).toContain(
       "database busy",

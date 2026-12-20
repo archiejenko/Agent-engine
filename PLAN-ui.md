@@ -1,7 +1,7 @@
 # PLAN-ui — the dashboard rebuilt to match Archie's mockup
 
-Status: **approved 2026-12-18 with Archie's answers below; Phase 1 built and stopped at its gate**
-(`docs/gates/ui-phase1.md`). Phases 2–3 are unfrozen; Phases 4–7 stay frozen until the first 50 real
+Status: **approved 2026-12-18 with Archie's answers below.** Phase 1 built (`docs/gates/ui-phase1.md`);
+Phases 2–3 built together on Archie's go-ahead (`docs/gates/ui-phase2.md`). Phases 2–3 are unfrozen; Phases 4–7 stay frozen until the first 50 real
 sends are out.
 
 ### Archie's answers (2026-12-18, binding)

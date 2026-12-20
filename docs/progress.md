@@ -146,3 +146,7 @@ phase; commit + push per phase with CI green. Branch then: `claude/nifty-curie-9
   at its gate** (`docs/gates/ui-phase1.md`, screenshots `docs/screens/ui1-*.png`). Plan: `PLAN-ui.md`.
   Engine background work is still paused (cron cleared, `ae-jobs` delivery paused). Branch
   `claude/kind-dijkstra-15hf8g`; nothing deployed.
+- 2026-12-20: **UI Phases 2–3 built** (Agents, Money, CRM Health/Companies/Ideas, Decisions, Sources
+  and "Why?" over read-only `/api/agents`, `/api/money`, `/api/pipeline/health`, `/api/trace`); gate
+  note `docs/gates/ui-phase2.md`, screenshots `docs/screens/ui2-*.png`. Phases 4–7 frozen until the
+  first 50 real sends. Engine still paused; nothing deployed.

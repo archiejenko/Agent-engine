@@ -13,16 +13,14 @@ import { MarketMap } from "./Map.tsx";
 import { CommandHead, MissionPage, MissionsPage } from "./Missions.tsx";
 import { OutboundPlanPage } from "./OutboundPlan.tsx";
 import { engineOpen, legacyRoute, redirectOf, tabOf } from "./os/routes.ts";
-import {
-  ControlPage,
-  DictationPage,
-  EmptyState,
-  MorePage,
-  PlaceholderPage,
-  Shell,
-} from "./os/Shell.tsx";
+import { ControlPage, DictationPage, EmptyState, MorePage, Shell } from "./os/Shell.tsx";
 import { Plan } from "./Plan.tsx";
+import { AgentPage, AgentsPage } from "./pages/Agents.tsx";
+import { CrmPage } from "./pages/Crm.tsx";
+import { DecisionsPage } from "./pages/Decisions.tsx";
 import { HubPage } from "./pages/Hub.tsx";
+import { MoneyPage } from "./pages/Money.tsx";
+import { SourcesPage, WhyPage } from "./pages/Sources.tsx";
 import { QueuePage } from "./Queue.tsx";
 import { ResearchPage } from "./Research.tsx";
 import { Vault } from "./Vault.tsx";
@@ -136,23 +134,28 @@ export function App() {
       ) : page === "/map" || page.startsWith("/map?") ? (
         <MarketMap />
       ) : page === "/agents" ? (
-        <PlaceholderPage
-          title="Agents"
-          coming="One screen per agent: what it did and spent today, its model and its playbooks. Arrives in UI Phase 2; the Hub lists every agent meanwhile."
-          links={[
-            { label: "Back to the Hub", href: "#/" },
-            { label: "Playbooks and autonomy", href: "#/more/controls" },
-          ]}
-        />
-      ) : page === "/crm" || page.startsWith("/crm/") ? (
-        // UI Phase 1: CRM is a tab again; the companies page shows here until Phase 2 rebuilds it.
+        <AgentsPage />
+      ) : page.startsWith("/agents/") ? (
+        <AgentPage id={decodeURIComponent(page.slice("/agents/".length))} />
+      ) : page === "/crm/facts" || page === "/crm/verify" || page.startsWith("/crm/verify/") ? (
+        // The facts browser and the golden-set check stay as they are (CRM tools, not mockup pages).
         <Legacy route={route} />
+      ) : page === "/crm/old" ? (
+        // The old CRM list (CSV export, pipeline panel) under Old pages for one phase.
+        <Legacy route="/crm" />
+      ) : page.startsWith("/crm/") && page.endsWith("/old") ? (
+        // The old company page (notes, never-contact, full history) for one phase.
+        <Legacy route={page.slice(0, -"/old".length)} />
+      ) : page === "/crm" || page.startsWith("/crm/") ? (
+        <CrmPage path={page} />
       ) : page === "/money" ? (
-        // Until Phase 2 rebuilds Money from the mockup, it shows the Analytics page.
-        <AnalyticsPage />
+        <MoneyPage />
       ) : page === "/sources" ? (
-        // Until Phase 2 rebuilds Sources from the mockup, it shows the Vault.
-        <Legacy route="/vault" />
+        <SourcesPage />
+      ) : page.startsWith("/sources/why/") ? (
+        <WhyPage id={decodeURIComponent(page.slice("/sources/why/".length))} />
+      ) : page === "/decisions" ? (
+        <DecisionsPage />
       ) : page === "/control" ? (
         <ControlPage onEngine={() => setSheet(true)} />
       ) : page === "/dictation" ? (

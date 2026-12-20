@@ -23,5 +23,18 @@
   "hub": {
     "_note": "UI Phase 1 (PLAN-ui.md): the Hub shows no reply rate until this many sends, so a handful of sends can't look like a trend. 100 is from Archie's mockup; ASSUMED until Archie confirms it.",
     "reply_rate_min_sends": 100
+  },
+  "health": {
+    "_note": "UI Phase 3 (PLAN-ui.md): CRM Health thresholds. ASSUMED until Archie confirms them. bounce_at_risk and complaint_at_risk match the autonomy ladder's demotion lines (3%, 0.08%); the reply-to-customer target (1 in 3) and the £25 cost-per-reply target are from Archie's mockup.",
+    "assumed": true,
+    "queue_window_days": 7,
+    "lead_burn_at_risk": 0.25,
+    "bounce_at_risk": 0.03,
+    "complaint_at_risk": 0.0008,
+    "stage_age_at_risk_days": 7,
+    "reply_to_customer_min_replies": 10,
+    "reply_to_customer_target": 0.333,
+    "holdout_min_closed": 20,
+    "cost_per_reply_target_gbp": 25
   }
 }

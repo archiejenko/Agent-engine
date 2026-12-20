@@ -486,7 +486,7 @@ export function Shell({
         <div className="os-top-actions">
           <a
             className="os-icon"
-            href="#/more/home?tab=queue"
+            href="#/decisions"
             aria-label={`Decisions, ${n ?? 0} waiting`}
             data-testid="decisions-bell"
           >

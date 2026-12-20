@@ -11,8 +11,9 @@ import type { Storage } from "@ae/storage";
 
 export const business = (id: string, market: "UK" | "US") => ({
   business_id: id,
-  name: id,
-  name_normalised: id,
+  // Plainly test data: "Test business 008".
+  name: `Test business ${id.slice(-3)}`,
+  name_normalised: `TEST BUSINESS ${id.slice(-3)}`,
   market,
   region: (market === "UK" ? "ENG" : "FL") as "ENG" | "FL",
   status: "active",
@@ -95,7 +96,14 @@ export async function sendAndReply(
     } as never);
 }
 
-async function spend(storage: Storage, id: string, agent: string, amount: number, at: string) {
+export async function spend(
+  storage: Storage,
+  id: string,
+  agent: string,
+  amount: number,
+  at: string,
+  o: { dry_run?: boolean } = {},
+) {
   await storage.costEvents.add({
     event_id: id,
     at,
@@ -115,7 +123,7 @@ async function spend(storage: Storage, id: string, agent: string, amount: number
     amount_gbp: amount,
     price_table_version: "fixture",
     synthetic: false,
-    dry_run: false,
+    dry_run: o.dry_run ?? false,
     business_id: null,
     agent,
     provider: "fixture",
@@ -174,4 +182,92 @@ export async function seedHubFixtures(storage: Storage, now: Date): Promise<void
     synthetic: false,
     dry_run: true,
   });
+}
+
+/** The business the page fixtures give a verified fact (it also has the positive reply). */
+export const FACT_BUSINESS = "gb-ch:90000008";
+
+/**
+ * UI Phases 2–3: on top of the Hub's world, what the Agents, Money and Sources pages show: a finished
+ * researcher action with its reasons, money held for a running call, simulated (dry-run) spend, and one
+ * verified fact with its claim and evidence. Nothing here sends, spends or calls anything.
+ */
+export async function seedPageFixtures(storage: Storage, now: Date): Promise<void> {
+  const at = new Date(now.getTime() - 1_800_000).toISOString();
+  await storage.agentActions.append({
+    action_id: "fx_done_researcher",
+    at,
+    run_id: "fx_run_done",
+    graph_id: "pb-icp-research",
+    node_id: "read",
+    task_id: null,
+    mission_id: null,
+    mission_kind: null,
+    entity_id: FACT_BUSINESS,
+    step: "read",
+    agent: "Reader",
+    phase: "end",
+    action: "Read the site of a Salford dental practice",
+    reasons: [
+      { code: "site_old", text: "Site last updated 2019" },
+      { code: "no_booking", text: "No online booking" },
+    ],
+    quote_ref: null,
+    cost_gbp: 0.02,
+    synthetic: false,
+    dry_run: true,
+  });
+  await storage.budgetEvents.put({
+    id: "fx_held_call",
+    task_id: null,
+    playbook: "icp_research",
+    explore: false,
+    reserved_gbp: 0.5,
+    actual_gbp: null,
+    status: "reserved",
+    reason: null,
+  });
+  await spend(storage, "fx_sim_1", "researcher", 0.8, at, { dry_run: true });
+  const run = await storage.runs.start({ kind: "ui-fixtures" });
+  const claimId = "7a2b3c4d-1e2f-4a5b-8c6d-0e1f2a3b4c5d";
+  const entity = FACT_BUSINESS.slice("gb-ch:".length);
+  await storage.claims.insertMany([
+    {
+      claim_id: claimId,
+      entity_id: entity,
+      raw_entity_ref: { source_id: entity, name: "Fixture Dental Ltd" },
+      field: "website_copyright_year",
+      value: 2019,
+      source: "company_website",
+      source_tier: 3,
+      lane: "open",
+      method: "scrape",
+      evidence: {
+        kind: "span",
+        ref: "https://fixture-dental.example/",
+        text: "© 2019 Fixture Dental. All rights reserved.",
+      },
+      observed_at: at,
+      published_at: at,
+      fetched_at: at,
+      run_id: run.run_id,
+    },
+  ] as never);
+  await storage.facts.put(
+    {
+      entity_id: entity,
+      field: "website_copyright_year",
+      value: 2019,
+      confidence: 0.88,
+      supporting_claims: [claimId],
+      conflicting_claims: [],
+      lane: "open",
+      valid_from: at,
+      first_observed_at: at,
+      last_verified_at: at,
+      expires_at: null,
+      status: "verified",
+    } as never,
+    { run_id: run.run_id, recorded_at: at },
+  );
 }

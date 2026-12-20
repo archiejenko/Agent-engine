@@ -221,7 +221,8 @@ describe("Missions, tracks, CRM row and Command at 390 px (outbound Phase 7)", (
   it("CRM row: cell, origin, rating, contacts, offer, campaign, value and spend", async () => {
     const { storage, opp, biz } = await seeded();
     const url = await start(storage);
-    const page = await open(url, `/crm/${encodeURIComponent(biz)}`);
+    // UI Phase 2: the outbound fields stay on the old company page (Control › Old pages) for one phase.
+    const page = await open(url, `/crm/${encodeURIComponent(biz)}/old`);
     await page.waitForSelector('[data-testid="crm-value"]');
     const text = (await page.locator('[data-testid="crm-outbound"]').textContent()) ?? "";
     expect(text).toContain("cell UK:E08000001:plumber");
@@ -239,7 +240,7 @@ describe("Missions, tracks, CRM row and Command at 390 px (outbound Phase 7)", (
     const url = await start(await openSqliteStorage(":memory:"));
     const page = await browser.newPage({ viewport: { width: W, height: 800 } });
     await fail500(page, "**/api/outbound/crm/**");
-    await page.goto(`${url}/#/crm/${encodeURIComponent("gb-ch:30000001")}`);
+    await page.goto(`${url}/#/crm/${encodeURIComponent("gb-ch:30000001")}/old`);
     await page.waitForSelector('[data-testid="crm-outbound"] [role="alert"]');
     expect(await page.locator('[data-testid="crm-outbound"]').textContent()).toContain(
       "database busy",

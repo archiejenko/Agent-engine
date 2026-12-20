@@ -2905,3 +2905,22 @@ Plan: `brain/build-reports/departments-plan.md`.
   so manual revenue is still read only by the analytics code (rule 12 test unchanged).
 - **Why:** Archie's answers to `PLAN-ui.md` (2026-12-18). Phases 4–7 stay frozen until the first 50 real
   sends; Control and Dictation show what they will do with no controls.
+
+## 2026-12-20: UI Phases 2 and 3 (the mockup's pages and their read-only routes)
+
+- **What:** Agents (list and one agent), Money, CRM (Health, Companies, Ideas), Decisions (from the
+  bell) and Sources (registry and "Why?") are rebuilt from the mockup over six read-only routes in
+  `apps/api/src/ui-routes.ts` (`/api/agents`, `/api/agents/:id`, `/api/money`, `/api/pipeline/health`,
+  `/api/trace/:business`). Gate note: `docs/gates/ui-phase2.md`.
+- **Why built together:** Archie approved Phase 1 and asked to continue through the pages without
+  stopping (2026-12-19). Both phases are UI and reads only; no migration, no write route.
+- **What:** CRM Health thresholds live in `missions.json › health`, all **assumed** (the bounce and
+  complaint lines match the autonomy ladder's demotion lines; the 1-in-3 reply-to-customer target and the
+  £25 cost-per-reply target are from the mockup).
+- **What:** Money shows money **held** for running calls (open `budget_events` reservations) beside
+  spend, never added to it. A ticket that names the holdout or a cohort is never shown as a cap
+  (rule 22).
+- **What:** every 6-factor idea shows an estimated RAG from its band (`ideaRag`, Archie's answer 4);
+  the measured RAG waits for Phase 6, since no idea is linked to ledger outcomes yet.
+- **Kept one more phase under Old pages:** the old CRM table (`#/crm/old`) and the old company page
+  (`#/crm/<id>/old`) with notes, never-contact and the outbound fields.

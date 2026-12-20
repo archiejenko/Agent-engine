@@ -516,6 +516,33 @@ describe("engine controls sit behind a confirm", () => {
 });
 
 describe("one decisions path (rule 18)", () => {
+  it("the Decisions page answers only through /api/decisions/:id/decide", async () => {
+    const r = (await (
+      await fetch(`${seededUrl}/api/decisions/request`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ kind: "pool_topup", amount_gbp: 7, note: "UI Phase 2 test" }),
+      })
+    ).json()) as { decision_id: string };
+    const p = await open(seededUrl, "/decisions");
+    const posts: string[] = [];
+    p.on("request", (q) => {
+      if (q.method() === "POST") posts.push(new URL(q.url()).pathname);
+    });
+    const card = p
+      .locator('[data-testid="decisions-open"] .hub-decision[data-type="pool_topup"]')
+      .first();
+    await card.locator(".btn.primary").click();
+    await expect
+      .poll(async () => (await seeded.decisions.get(r.decision_id))?.status, { timeout: 10_000 })
+      .not.toBe("open");
+    expect(posts.every((x) => /^\/api\/decisions\/[^/]+\/decide$/.test(x))).toBe(true);
+    expect(posts.length).toBeGreaterThan(0);
+    const d = await seeded.decisions.get(r.decision_id);
+    expect(d?.approval_id).toBeTruthy();
+    await p.context().close();
+  }, 60_000);
+
   it("a decision resolves only through /api/decisions/:id/decide, with a recorded approval", async () => {
     const r = (await (
       await fetch(`${seededUrl}/api/decisions/request`, {
