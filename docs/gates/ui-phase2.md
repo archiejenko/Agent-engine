@@ -23,8 +23,10 @@ Wide screens (1200 px and up): the CRM company and the Decisions "Answered recen
 right-hand panel; everything else stays one 720 px column.
 
 Kept for one phase under Control › Old pages: the old CRM table (`#/crm/old`), the old company page
-(`#/crm/<id>/old`, with notes, never-contact and the outbound fields), the facts browser and golden-set
-check (`#/crm/facts`, `#/crm/verify`).
+(`#/crm/<id>/old`, with the full history and the outbound fields), the facts browser and golden-set
+check (`#/crm/facts`, `#/crm/verify`). (The first version of this note said the old company page had
+notes and never-contact. It didn't: neither control existed anywhere. The gate review fixes below add
+both to the new company panel.)
 
 ## Read-only routes (Phase 3)
 
@@ -102,11 +104,53 @@ Fixture businesses are named "Test business 0NN". Phase 1 screenshots were re-ta
    (Phases 4–5). Stopping still works from the engine controls.
 3. **CRM "Best-fit ideas" and contacts with their state**: not shown; nothing links a company to
    ideas yet, and contact verification state lives on the old company page.
-4. **"Add note" and "Never contact"** stay on the old company page for this phase.
+4. **"Add note" and "Never contact"**: added by the gate review (below).
 5. **Decisions** use the Hub's cards (recommended answer, other answer, "if ignored"); decisions that
    must be read in full first link to the full queue.
 6. **Sources** shows no per-source spend or freshness target yet (the registry doesn't hold them).
 7. **USD rate line** on Money is not shown: no FX rate is stored.
+
+## Gate review fixes (Archie, 2026-12-20: "approved with fixes")
+
+1. **Needs you is ranked by revenue impact, then money at stake, then deadline.** The server does it
+   (`GET /api/needs-you`, `apps/api/src/needs-you.ts`; rule 4). Tiers come from
+   `missions.json › hub.needs_you` (config, not code): hot replies (reply cards, reply drafts,
+   interested-reply cards) → campaign launches (`provider_campaign_launch`, `campaign_launch`,
+   `outbound_plan`) → everything else → data checks (`quarantine`, `data_conflict`). Two or more
+   low-stakes data checks (nothing at stake) collapse into one card, "N data checks · review", which
+   opens `#/decisions?only=data_checks` and its cards answer one by one through the same decide path
+   (rule 18). Only a hot reply gets the hot-reply style (blue border); the first card no longer does by
+   position. The Decisions page uses the same order. The old `GET /api/decisions` is unchanged.
+2. **No raw ticket or campaign ids.** A campaign is shown by the name on its own campaign ticket
+   (e.g. "Campaign: web_build to icp buyers (UK)"); with none, "Unnamed campaign · 2477ecc1". Any other
+   id in a title or summary is cut to its first 8 characters ("Customer order 6e036acd"). Applied to the
+   Money caps, decision summaries (open and answered), agent action lines, the Hub's agent lines,
+   held reasons in CRM Health and the company timeline's subjects. Decision ids still travel in the payload (the card needs them to answer)
+   but are never shown.
+3. **A cap at or over its limit** (spent plus held ≥ cap) has an amber bar (`--needs-you`) and the word
+   "Capped", on Money and on the Hub's Money today card.
+4. **Company panel: "Add note" and "Never contact".** Add note appends a dated line to the company's
+   Vault note (`brain/companies/<id>.md`) through `PUT /api/vault/note`: a new version each time, so
+   nothing is overwritten (rule 21). Never contact asks first (name, what it does, a reason is
+   required; Cancel sends nothing), then goes through `POST /api/suppressions`, the one suppression
+   path (a queued Smartlead lead is pulled at once). It works by UK company number; for a US or
+   non-registered business the panel points to Control › Suppress (email or domain). Companies list:
+   50 a page, Previous / Next, "1–50 of N · page 1 of M".
+5. **Health: `bounce_at_risk` is 0.02**, so the warning comes before the 3% demotion line. The other
+   thresholds are unchanged and still assumed.
+6. **The dry-run pill shows once**, in the top bar's status strip. The Money page's own "Dry run" chip
+   is gone.
+
+Tests: `apps/api/src/needs-you.test.ts` (order, tiers, money, deadline, grouping, hot style, short ids,
+campaign names, the route with `?group=0`, `?only=`, simulated filter, bad input, read-only);
+`apps/api/src/ui-routes.test.ts` (no UUID in any cap name, "Unnamed campaign" cap, capped exactly when
+used ≥ 1, bounce at 2%); `apps/api/src/explain.test.ts` (`/api/needs-you` uses indexes);
+`tests/os-shell.test.ts` "gate review" (hot style only on hot replies, the data-checks list, one pill
+on every new page, 50 a page with paging, Add note writes only `PUT /api/vault/note`, Never contact
+sends nothing until confirmed and then only `POST /api/suppressions`).
+
+Screenshots: `docs/screens/ui3-*.png` (390 and 1440 px) for the changed pages: Hub, Money, Decisions,
+the data-checks list, Companies and a company.
 
 ## Next
 

@@ -918,7 +918,7 @@ h3,
   border-radius: var(--r-panel);
   padding: 14px;
 }
-.hub-decision[data-first="1"] {
+.hub-decision[data-hot="1"] {
   border: 2px solid var(--action);
 }
 .hub-kicker {
@@ -931,11 +931,21 @@ h3,
   letter-spacing: 0.04em;
   color: var(--muted);
 }
-.hub-decision[data-first="1"] [data-kind="type"] {
+.hub-decision[data-hot="1"] [data-kind="type"] {
   color: var(--action);
 }
-.hub-decision[data-first="1"] [data-kind="due"] {
+.hub-decision[data-hot="1"] [data-kind="due"] {
   color: var(--broken);
+}
+/* Gate review: low-stakes decisions of one kind, collapsed into one card that opens their list. */
+.hub-group {
+  display: block;
+  color: inherit;
+  text-decoration: none;
+  background: var(--raised);
+}
+.hub-group .hub-review {
+  color: var(--action);
 }
 .hub-title {
   margin: 6px 0 2px;
@@ -1199,6 +1209,18 @@ h3,
 .pg-cap[data-full="1"] .strong {
   color: var(--needs-you);
 }
+/* Gate review: a cap at or over its limit: amber bar and the word "Capped" (colour never alone). */
+.pg-capped {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: var(--r-chip);
+  background: var(--needs-you-bg);
+  color: var(--needs-you);
+  font-size: var(--fs-11);
+  font-weight: 700;
+  white-space: nowrap;
+}
 .pg-sw {
   display: inline-block;
   width: 10px;
@@ -1389,4 +1411,52 @@ h3,
 }
 .pg-cap .hub-agent-head .num {
   white-space: nowrap;
+}
+
+/* Gate review of UI Phases 2–3 (2026-12-20): company actions and the companies pager. */
+.pg-company-actions {
+  margin-top: 12px;
+}
+.btn.pg-danger {
+  border-color: var(--broken);
+  color: var(--broken);
+}
+.pg-confirm {
+  border: 1px solid var(--broken);
+  border-radius: var(--r-tile);
+  background: var(--broken-bg);
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.pg-confirm p {
+  margin: 0;
+}
+.pg-confirm input,
+.pg-note-form textarea {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: var(--touch);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-tile);
+  padding: 8px 10px;
+  font: inherit;
+}
+.pg-note-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.pg-never {
+  color: var(--broken);
+}
+.pg-pager {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 12px;
 }

@@ -1,0 +1,182 @@
+[
+  {
+    "file": "ui3-hub-390.png",
+    "route": "/",
+    "width": 390,
+    "data": "seeded"
+  },
+  {
+    "file": "ui3-money-390.png",
+    "route": "/money",
+    "width": 390,
+    "data": "seeded"
+  },
+  {
+    "file": "ui3-decisions-390.png",
+    "route": "/decisions",
+    "width": 390,
+    "data": "seeded"
+  },
+  {
+    "file": "ui3-data-checks-390.png",
+    "route": "/decisions?only=data_checks",
+    "width": 390,
+    "data": "seeded"
+  },
+  {
+    "file": "ui3-crm-companies-390.png",
+    "route": "/crm/companies",
+    "width": 390,
+    "data": "seeded"
+  },
+  {
+    "file": "ui3-crm-company-390.png",
+    "route": "/crm/gb-ch%3A90000008",
+    "width": 390,
+    "data": "seeded"
+  },
+  {
+    "file": "ui3-crm-health-390.png",
+    "route": "/crm",
+    "width": 390,
+    "data": "seeded"
+  },
+  {
+    "file": "ui3-hub-390-empty.png",
+    "route": "/",
+    "width": 390,
+    "data": "empty"
+  },
+  {
+    "file": "ui3-money-390-empty.png",
+    "route": "/money",
+    "width": 390,
+    "data": "empty"
+  },
+  {
+    "file": "ui3-decisions-390-empty.png",
+    "route": "/decisions",
+    "width": 390,
+    "data": "empty"
+  },
+  {
+    "file": "ui3-data-checks-390-empty.png",
+    "route": "/decisions?only=data_checks",
+    "width": 390,
+    "data": "empty"
+  },
+  {
+    "file": "ui3-crm-companies-390-empty.png",
+    "route": "/crm/companies",
+    "width": 390,
+    "data": "empty"
+  },
+  {
+    "file": "ui3-crm-company-390-empty.png",
+    "route": "/crm/gb-ch%3A90000008",
+    "width": 390,
+    "data": "empty"
+  },
+  {
+    "file": "ui3-crm-health-390-empty.png",
+    "route": "/crm",
+    "width": 390,
+    "data": "empty"
+  },
+  {
+    "file": "ui3-hub-390-sample.png",
+    "route": "/",
+    "width": 390,
+    "data": "sample"
+  },
+  {
+    "file": "ui3-hub-1440.png",
+    "route": "/",
+    "width": 1440,
+    "data": "seeded"
+  },
+  {
+    "file": "ui3-money-1440.png",
+    "route": "/money",
+    "width": 1440,
+    "data": "seeded"
+  },
+  {
+    "file": "ui3-decisions-1440.png",
+    "route": "/decisions",
+    "width": 1440,
+    "data": "seeded"
+  },
+  {
+    "file": "ui3-data-checks-1440.png",
+    "route": "/decisions?only=data_checks",
+    "width": 1440,
+    "data": "seeded"
+  },
+  {
+    "file": "ui3-crm-companies-1440.png",
+    "route": "/crm/companies",
+    "width": 1440,
+    "data": "seeded"
+  },
+  {
+    "file": "ui3-crm-company-1440.png",
+    "route": "/crm/gb-ch%3A90000008",
+    "width": 1440,
+    "data": "seeded"
+  },
+  {
+    "file": "ui3-crm-health-1440.png",
+    "route": "/crm",
+    "width": 1440,
+    "data": "seeded"
+  },
+  {
+    "file": "ui3-hub-1440-empty.png",
+    "route": "/",
+    "width": 1440,
+    "data": "empty"
+  },
+  {
+    "file": "ui3-money-1440-empty.png",
+    "route": "/money",
+    "width": 1440,
+    "data": "empty"
+  },
+  {
+    "file": "ui3-decisions-1440-empty.png",
+    "route": "/decisions",
+    "width": 1440,
+    "data": "empty"
+  },
+  {
+    "file": "ui3-data-checks-1440-empty.png",
+    "route": "/decisions?only=data_checks",
+    "width": 1440,
+    "data": "empty"
+  },
+  {
+    "file": "ui3-crm-companies-1440-empty.png",
+    "route": "/crm/companies",
+    "width": 1440,
+    "data": "empty"
+  },
+  {
+    "file": "ui3-crm-company-1440-empty.png",
+    "route": "/crm/gb-ch%3A90000008",
+    "width": 1440,
+    "data": "empty"
+  },
+  {
+    "file": "ui3-crm-health-1440-empty.png",
+    "route": "/crm",
+    "width": 1440,
+    "data": "empty"
+  },
+  {
+    "file": "ui3-hub-1440-sample.png",
+    "route": "/",
+    "width": 1440,
+    "data": "sample"
+  }
+]

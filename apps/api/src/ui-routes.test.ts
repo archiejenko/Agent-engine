@@ -159,6 +159,44 @@ describe("on the seeded world", () => {
     expect(m.caps.filter((c) => HOLDOUT_WORDS.test(c.name))).toEqual([]);
   });
 
+  it("money: a ticket cap shows its campaign's name, never a raw id; at or over its limit it is capped", async () => {
+    const opp = "387af8d0-fa20-409d-82da-343d45645cae";
+    await storage.tickets.insert({
+      ...NewTicket.parse({
+        type: "task",
+        title: `Campaign ${opp}`,
+        summary: "fixture",
+        created_by: "system",
+        subject_ref: `campaign:${opp}`,
+        budget_cap_gbp: 100,
+      }),
+      ticket_id: "tk_17afc63f-7e59-4697-acd6-3417e1928611",
+      requires_approval: false,
+      at: NOW.toISOString(),
+      initial_status: "approved",
+    } as never);
+    const { moneyView } = await import("./ui-routes.ts");
+    const m = await moneyView(storage, { now: NOW, includeSynthetic: true });
+    const uuid = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+    expect(m.caps.filter((c) => uuid.test(c.name))).toEqual([]);
+    expect(m.caps.map((c) => c.name)).toContain("Unnamed campaign · 387af8d0 · lifetime");
+    for (const c of m.caps) expect(c.capped).toBe(c.cap_gbp > 0 && c.used >= 1);
+    // The seeded enricher has spent its whole daily cap.
+    expect(m.caps.find((c) => c.key === "agent:enricher")?.capped).toBe(true);
+  });
+
+  it("a company's timeline names its campaign, never a raw campaign id", async () => {
+    const r = await get<{ contacts: { subject: string }[] }>(
+      `/api/crm/${encodeURIComponent(FACT_BUSINESS)}?synthetic=1`,
+    );
+    expect(r.body.contacts.length).toBeGreaterThan(0);
+    for (const x of r.body.contacts) expect(x.subject).not.toMatch(/opp_|[0-9a-f]{8}-[0-9a-f]{4}-/);
+  });
+
+  it("health: the bounce warning sits at 2%, under the 3% demotion line", () => {
+    expect(loadMissionsConfig().health.bounce_at_risk).toBe(0.02);
+  });
+
   it("pipeline health: holdout never counted; stages come from the records", async () => {
     const { pipelineHealth } = await import("./ui-routes.ts");
     const h = await pipelineHealth(storage, { now: NOW, includeSynthetic: false });

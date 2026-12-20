@@ -155,7 +155,7 @@ export function App() {
       ) : page.startsWith("/sources/why/") ? (
         <WhyPage id={decodeURIComponent(page.slice("/sources/why/".length))} />
       ) : page === "/decisions" ? (
-        <DecisionsPage />
+        <DecisionsPage route={route} />
       ) : page === "/control" ? (
         <ControlPage onEngine={() => setSheet(true)} />
       ) : page === "/dictation" ? (

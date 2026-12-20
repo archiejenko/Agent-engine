@@ -13,6 +13,7 @@ import { type FUNNEL_STEPS, missions, revenueSince, tracks } from "@ae/nodes";
 import type { Storage } from "@ae/storage";
 import type { Hono } from "hono";
 import { z } from "zod";
+import { withNames } from "./needs-you.ts";
 import { runwayFigures } from "./panels.ts";
 
 /**
@@ -220,7 +221,7 @@ export async function agentRows(
   const actingBy = new Map<string, string>();
   for (const x of open) {
     const owner = await agentOfAction(storage, x, agentsCfg);
-    if (owner && !actingBy.has(owner)) actingBy.set(owner, x.action);
+    if (owner && !actingBy.has(owner)) actingBy.set(owner, await withNames(storage, x.action));
   }
   return agentsCfg.agents.map((a) => {
     const spent = r2(today.find((g) => g.key === a.id)?.gbp ?? 0);

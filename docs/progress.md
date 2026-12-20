@@ -150,3 +150,7 @@ phase; commit + push per phase with CI green. Branch then: `claude/nifty-curie-9
   and "Why?" over read-only `/api/agents`, `/api/money`, `/api/pipeline/health`, `/api/trace`); gate
   note `docs/gates/ui-phase2.md`, screenshots `docs/screens/ui2-*.png`. Phases 4–7 frozen until the
   first 50 real sends. Engine still paused; nothing deployed.
+- 2026-12-20: UI Phases 2–3 gate review fixes (Needs-you ranking and grouping, names not ids, Capped
+  caps, Add note and Never contact, 50 a page, bounce warning at 2%, one dry-run pill); gate note
+  `docs/gates/ui-phase2.md` § Gate review fixes, screenshots `docs/screens/ui3-*.png`. PR to main for
+  Archie's review; not merged, not deployed. Engine still paused.

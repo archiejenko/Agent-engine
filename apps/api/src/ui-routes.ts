@@ -12,6 +12,7 @@ import type { Storage, TouchRow } from "@ae/storage";
 import type { Hono } from "hono";
 import { z } from "zod";
 import { agentOfAction, agentRows, type HubAgent } from "./hub.ts";
+import { ticketName, withNames } from "./needs-you.ts";
 import { runwayFigures } from "./panels.ts";
 
 /**
@@ -109,6 +110,7 @@ export async function agentDetail(
   const actions: AgentActionLine[] = [];
   let doneToday = 0;
   const today = dayStart(o.now);
+  const idNames = new Map<string, string>();
   for (const x of recent) {
     if (x.phase === "start") continue;
     if ((await agentOfAction(storage, x, cfg)) !== id) continue;
@@ -116,9 +118,9 @@ export async function agentDetail(
     if (actions.length < 10)
       actions.push({
         at: x.at,
-        action: x.action,
+        action: await withNames(storage, x.action, idNames),
         phase: x.phase,
-        reasons: x.reasons.map((r) => r.text),
+        reasons: await Promise.all(x.reasons.map((r) => withNames(storage, r.text, idNames))),
         cost_gbp: x.cost_gbp,
         business_id: x.entity_id && crmBusinessId(x.entity_id) ? crmBusinessId(x.entity_id) : null,
         dry_run: x.dry_run,
@@ -151,6 +153,8 @@ export interface CapLine {
   used: number;
   assumed: boolean;
   note: string;
+  /** Spent has reached the cap: the bar turns amber and says "Capped". */
+  capped?: boolean;
   /** For an agent's cap: its model id (shown by name on the page). */
   model?: string | null;
 }
@@ -181,6 +185,20 @@ export async function moneyView(storage: Storage, o: { now: Date; includeSynthet
     excludeSteps: infra.caps.exclude_steps,
   });
 
+  const names = new Map<string, string>();
+  const ticketCaps = [];
+  for (const t of a.ticket_budgets) {
+    if (HOLDOUT_WORDS.test(`${t.title} ${t.type}`)) continue;
+    const row = await storage.tickets.get(t.ticket_id);
+    if (row?.subject_ref && HOLDOUT_WORDS.test(row.subject_ref)) continue;
+    const name = await ticketName(
+      storage,
+      { title: t.title, subject_ref: row?.subject_ref ?? null },
+      names,
+    );
+    ticketCaps.push({ ...t, name });
+  }
+
   const caps: CapLine[] = [
     {
       key: "global",
@@ -209,21 +227,24 @@ export async function moneyView(storage: Storage, o: { now: Date; includeSynthet
       model: agentsCfg.agents.find((x) => x.id === b.agent)?.model ?? null,
     })),
     // Rule 22: the holdout stays hidden, so a holdout or cohort ticket never becomes a cap line.
-    ...a.ticket_budgets
-      .filter((t) => !HOLDOUT_WORDS.test(`${t.title} ${t.type}`))
-      .map((t) => ({
-        key: `ticket:${t.ticket_id}`,
-        name: `${t.title} · lifetime`,
-        period: "lifetime" as const,
-        cap_gbp: t.budget_cap_gbp,
-        spent_gbp: r2(t.spent_gbp),
-        held_gbp: 0,
-        used: 0,
-        assumed: false,
-        note: "Ticket cap · raising it needs your approval",
-      })),
+    // Gate review: a ticket is shown by its campaign's name, never its raw id.
+    ...ticketCaps.map((t) => ({
+      key: `ticket:${t.ticket_id}`,
+      name: `${t.name} · lifetime`,
+      period: "lifetime" as const,
+      cap_gbp: t.budget_cap_gbp,
+      spent_gbp: r2(t.spent_gbp),
+      held_gbp: 0,
+      used: 0,
+      assumed: false,
+      note: "Ticket cap · raising it needs your approval",
+    })),
   ]
-    .map((c) => ({ ...c, used: c.cap_gbp > 0 ? r4((c.spent_gbp + c.held_gbp) / c.cap_gbp) : 0 }))
+    .map((c) => {
+      const used = c.cap_gbp > 0 ? r4((c.spent_gbp + c.held_gbp) / c.cap_gbp) : 0;
+      // Gate review: at or over its limit (spent plus held for running calls) means capped.
+      return { ...c, used, capped: c.cap_gbp > 0 && used >= 1 };
+    })
     .sort((x, y) => y.used - x.used || x.name.localeCompare(y.name));
 
   // 14 days of spend, live apart from simulated; every day present.
@@ -495,7 +516,7 @@ export async function pipelineHealth(
     if (!reasons.has(k)) {
       const ev = await storage.campaignAllocations.events(x.opportunity_id, x.business_id);
       const last = [...ev].reverse().find((e) => e.to_state === "held");
-      reasons.set(k, last?.reason ?? "held");
+      reasons.set(k, await withNames(storage, last?.reason ?? "held"));
     }
     return reasons.get(k) as string;
   };

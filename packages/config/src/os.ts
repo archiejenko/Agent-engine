@@ -310,7 +310,28 @@ export const MissionsConfig = z.object({
   runway_warn_days: z.number().int().min(1),
   spend_warn_share: z.number().min(0).max(1),
   /** UI Phase 1: the Hub hides the reply rate until this many sends (assumed, from the mockup). */
-  hub: z.object({ reply_rate_min_sends: z.number().int().min(1) }),
+  hub: z.object({
+    reply_rate_min_sends: z.number().int().min(1),
+    /** Gate review of UI Phases 2–3: the Needs-you order and its grouped cards (worked out in code). */
+    needs_you: z.object({
+      tiers: z
+        .array(z.object({ key: z.string().min(1), types: z.array(z.string().min(1)).min(1) }))
+        .min(1)
+        .refine((t) => t.some((x) => x.types.includes("*")), 'one tier must be "*"'),
+      reply_playbooks: z.array(z.string().min(1)),
+      groups: z.array(
+        z.object({
+          key: z.string().regex(/^[a-z_]+$/),
+          one: z.string().min(1),
+          many: z.string().min(1),
+          types: z.array(z.string().min(1)).min(1),
+          max_stake_gbp: z.number().nonnegative(),
+          min_count: z.number().int().min(2),
+        }),
+      ),
+      shown: z.number().int().min(1),
+    }),
+  }),
   /**
    * UI Phase 3: the CRM Health checks' thresholds (all assumed). Healthy / At risk / Too early is worked
    * out in code from these, never by a model.

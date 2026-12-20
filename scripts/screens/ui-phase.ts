@@ -60,6 +60,16 @@ const PAGES: Record<number, { name: string; route: string }[]> = {
     { name: "sources", route: "/sources" },
     { name: "why", route: "/sources/why/gb-ch%3A90000008" },
   ],
+  // Gate review of UI Phases 2–3 (Archie, 2026-12-20): the pages the fixes changed.
+  3: [
+    { name: "hub", route: "/" },
+    { name: "money", route: "/money" },
+    { name: "decisions", route: "/decisions" },
+    { name: "data-checks", route: "/decisions?only=data_checks" },
+    { name: "crm-companies", route: "/crm/companies" },
+    { name: "crm-company", route: "/crm/gb-ch%3A90000008" },
+    { name: "crm-health", route: "/crm" },
+  ],
 };
 const pages = PAGES[phase];
 if (!pages) throw new Error(`no screenshot list for phase ${phase}`);

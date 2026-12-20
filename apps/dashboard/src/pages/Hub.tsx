@@ -73,6 +73,27 @@ export interface OpenDecision {
   synthetic: boolean;
 }
 
+/** GET /api/needs-you: ranked on the server (revenue impact, money at stake, deadline), data checks grouped. */
+export type NeedsYouItem =
+  | { kind: "decision"; hot: boolean; decision: OpenDecision }
+  | {
+      kind: "group";
+      key: string;
+      label: string;
+      count: number;
+      ids: string[];
+      types: string[];
+      deadline: string;
+    };
+export interface NeedsYouView {
+  waiting: number;
+  stake_gbp: number;
+  some_estimated: boolean;
+  shown: number;
+  group: { key: string; many: string } | null;
+  items: NeedsYouItem[];
+}
+
 /** Decisions to read in full before choosing: the card opens them instead of answering inline. */
 export const READ_FIRST = new Set([
   "draft",
@@ -183,10 +204,13 @@ function BlockedCard({ b }: { b: Hub["blocked"] }) {
 export function DecisionCardHub({
   d,
   first,
+  hot,
   onDone,
 }: {
   d: OpenDecision;
   first: boolean;
+  /** Only a hot reply gets the hot-reply card style (gate review, 2026-12-20). */
+  hot: boolean;
   onDone: () => void;
 }) {
   const [busy, setBusy] = useState(false);
@@ -207,7 +231,12 @@ export function DecisionCardHub({
       ? null
       : `${money(d.money_at_stake_gbp)}${d.money_kind === "real" ? "" : ` ${d.money_kind}`}`;
   return (
-    <article className="hub-decision" data-first={first ? "1" : "0"} data-type={d.type}>
+    <article
+      className="hub-decision"
+      data-first={first ? "1" : "0"}
+      data-hot={hot ? "1" : "0"}
+      data-type={d.type}
+    >
       <div className="hub-kicker">
         <span data-kind="type">{typeLabel(d.type)}</span>
         <span data-kind="due">{dueIn(d.deadline)}</span>
@@ -256,25 +285,56 @@ export function DecisionCardHub({
   );
 }
 
-function NeedsYou({ open, reload }: { open: OpenDecision[]; reload: () => void }) {
-  const stake = open.reduce((s, d) => s + (d.money_kind === "none" ? 0 : d.money_at_stake_gbp), 0);
-  const assumed = open.some((d) => d.money_kind === "assumed" || d.money_kind === "estimated");
+/** Low-stakes decisions of one kind, collapsed: "3 data checks · review". */
+export function GroupCard({ g }: { g: Extract<NeedsYouItem, { kind: "group" }> }) {
+  return (
+    <a
+      className="hub-decision hub-group"
+      data-group={g.key}
+      href={`#/decisions?only=${encodeURIComponent(g.key)}`}
+    >
+      <div className="hub-kicker">
+        <span data-kind="type">Low stakes</span>
+        <span data-kind="due">{dueIn(g.deadline)}</span>
+      </div>
+      <p className="hub-title">
+        {g.label} · <span className="hub-review">review</span>
+      </p>
+      <p className="muted small hub-meta">Nothing at stake · one list, answered one by one</p>
+    </a>
+  );
+}
+
+function NeedsYou({ v, reload }: { v: NeedsYouView; reload: () => void }) {
+  const shown = v.items.slice(0, v.shown);
   return (
     <section data-testid="needs-you">
       <div className="hub-row">
         <h2 className="hub-h">Needs you</h2>
         <a className="small strong" href="#/decisions">
-          {open.length} waiting
-          {stake > 0 ? ` · ${money(stake)} at stake${assumed ? " (some estimated)" : ""}` : ""}
+          {v.waiting} waiting
+          {v.stake_gbp > 0
+            ? ` · ${money(v.stake_gbp)} at stake${v.some_estimated ? " (some estimated)" : ""}`
+            : ""}
         </a>
       </div>
-      {open.length === 0 ? (
+      {v.items.length === 0 ? (
         <p className="muted small hub-empty">Nothing needs you. New decisions land here.</p>
       ) : (
         <div className="hub-stack">
-          {open.slice(0, 3).map((d, i) => (
-            <DecisionCardHub key={d.id} d={d} first={i === 0} onDone={reload} />
-          ))}
+          {shown.map((x, i) =>
+            x.kind === "group" ? (
+              <GroupCard key={`group:${x.key}`} g={x} />
+            ) : (
+              <DecisionCardHub
+                key={x.decision.id}
+                d={x.decision}
+                first={i === 0}
+                hot={x.hot}
+                onDone={reload}
+              />
+            ),
+          )}
         </div>
       )}
     </section>
@@ -283,6 +343,8 @@ function NeedsYou({ open, reload }: { open: OpenDecision[]; reload: () => void }
 
 function MoneyToday({ m }: { m: Hub["money"] }) {
   const pct = (x: number) => `${Math.min(100, Math.max(0, (x / (m.cap_gbp || 1)) * 100))}%`;
+  // Gate review: at or over the cap, the bar turns amber and says "Capped" (colour never alone).
+  const capped = m.cap_gbp > 0 && m.spent_today_gbp + (m.held_gbp ?? 0) >= m.cap_gbp;
   return (
     <a className="hub-card hub-link" href="#/money" data-testid="money-today">
       <div className="hub-row">
@@ -292,9 +354,15 @@ function MoneyToday({ m }: { m: Hub["money"] }) {
       <div className="hub-big">
         <span className="num hub-figure">{money2(m.spent_today_gbp)}</span>
         <span className="num muted">of {money(m.cap_gbp)} cap</span>
+        {capped && <span className="pg-capped">Capped</span>}
       </div>
-      <div className="hub-bar" aria-hidden="true">
-        <div style={{ width: pct(m.spent_today_gbp), background: "var(--action)" }} />
+      <div className="hub-bar" aria-hidden="true" data-capped={capped ? "1" : "0"}>
+        <div
+          style={{
+            width: pct(m.spent_today_gbp),
+            background: capped ? "var(--needs-you)" : "var(--action)",
+          }}
+        />
         {m.held_gbp !== null && (
           <div style={{ width: pct(m.held_gbp), background: "var(--held)" }} />
         )}
@@ -432,18 +500,17 @@ export function HubPage() {
   const simulated = useShowSimulated();
   const q = simulated ? "?synthetic=1" : "";
   const hub = useData<Hub>(`/api/hub${q}`);
-  const dec = useData<{ open: OpenDecision[] }>("/api/decisions");
+  const dec = useData<NeedsYouView>(`/api/needs-you${q}`);
   const reload = () => {
     void hub.load();
     void dec.load();
   };
-  const open = (dec.data?.open ?? []).filter((d) => simulated || !d.synthetic);
   return (
     <div className="hub" data-testid="hub">
       {hub.err && <Failed what="the Hub" err={hub.err} retry={hub.load} />}
       {hub.data && <BlockedCard b={hub.data.blocked} />}
       {dec.err && <Failed what="Needs you" err={dec.err} retry={dec.load} />}
-      {dec.data && <NeedsYou open={open} reload={reload} />}
+      {dec.data && <NeedsYou v={dec.data} reload={reload} />}
       {hub.data && (
         <>
           <MoneyToday m={hub.data.money} />

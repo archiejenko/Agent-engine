@@ -1,4 +1,4 @@
-import { loadInfraConfig, loadOriginsConfig } from "@ae/config";
+import { loadInfraConfig, loadMissionsConfig, loadOriginsConfig } from "@ae/config";
 import {
   backlinksOf,
   buildDigest,
@@ -66,6 +66,7 @@ export const MAILBOX_MCP_TOOLS = [
 import type { Storage } from "@ae/storage";
 import type { Hono } from "hono";
 import { z } from "zod";
+import { isHotReply, needsYouItems, rankDecisions, withNames } from "./needs-you.ts";
 
 /** v3 Milestone C routes (behind Access): Home figures and the CRM. */
 const Range = z.object({
@@ -285,6 +286,73 @@ export function mountV3(
       // Newest first. (It used to take 30 rows sorted open-first and drop the open ones, so with 30+
       // open decisions the recent list came back empty.)
       recent: await d.storage.decisions.recentClosed(15),
+    });
+  });
+
+  /**
+   * Gate review of UI Phases 2–3: the same open decisions, ranked (revenue impact, money at stake,
+   * deadline), low-stakes data checks grouped, and every id in a summary replaced by a name. Read-only:
+   * answers still go through /api/decisions/:id/decide (rule 18). ?group=0 lists every decision
+   * singly (the Decisions page); ?only=<group key> lists one group's decisions; ?synthetic=1 keeps
+   * simulated ones.
+   */
+  app.get("/api/needs-you", async (c) => {
+    const q = z
+      .object({
+        synthetic: z.enum(["0", "1"]).optional(),
+        group: z.enum(["0", "1"]).optional(),
+        only: z
+          .string()
+          .regex(/^[a-z_]+$/)
+          .optional(),
+      })
+      .safeParse(c.req.query());
+    if (!q.success) return c.json({ error: "bad_request" }, 400);
+    const d = decisionDeps(c.env);
+    const cfg = loadMissionsConfig().hub.needs_you;
+    const only = q.data.only ? cfg.groups.find((g) => g.key === q.data.only) : undefined;
+    if (q.data.only && !only) return c.json({ error: "not_found" }, 404);
+    const names = new Map<string, string>();
+    const open = [];
+    for (const x of await needsYou(d)) {
+      if (x.synthetic && q.data.synthetic !== "1") continue;
+      if (only && !only.types.includes(x.type)) continue;
+      open.push({ ...x, summary: await withNames(d.storage, x.summary, names) });
+    }
+    const items = (
+      q.data.group === "0" || only
+        ? rankDecisions(open, cfg).map((x) => ({
+            kind: "decision" as const,
+            hot: isHotReply(x, cfg),
+            decision: x,
+          }))
+        : needsYouItems(open, cfg)
+    ).map((i) => {
+      if (i.kind !== "decision") return i;
+      // The card never needs the decision's context (drafts open on their own page).
+      const { context: _c, ...decision } = i.decision;
+      return { ...i, decision };
+    });
+    const stake = open.reduce(
+      (s, x) => s + (x.money_kind === "none" ? 0 : x.money_at_stake_gbp),
+      0,
+    );
+    return c.json({
+      waiting: open.length,
+      stake_gbp: Math.round(stake * 100) / 100,
+      some_estimated: open.some((x) => x.money_kind === "assumed" || x.money_kind === "estimated"),
+      shown: cfg.shown,
+      group: only ? { key: only.key, many: only.many } : null,
+      items,
+      // Answered recently (newest first), with names in place of ids, for the Decisions page.
+      recent: await Promise.all(
+        (await d.storage.decisions.recentClosed(15))
+          .filter((x) => q.data.synthetic === "1" || !x.synthetic)
+          .map(async ({ context: _c, ...x }) => ({
+            ...x,
+            summary: await withNames(d.storage, x.summary, names),
+          })),
+      ),
     });
   });
 
@@ -567,6 +635,11 @@ export function mountV3(
   app.get("/api/crm/:id", async (c) => {
     const id = crmBusinessId(decodeURIComponent(c.req.param("id")));
     if (!id) return c.json({ error: "bad_business_id" }, 400);
-    return c.json(await crmCompany(storageFor(c.env), id, c.req.query("synthetic") === "1"));
+    const storage = storageFor(c.env);
+    const company = await crmCompany(storage, id, c.req.query("synthetic") === "1");
+    // Gate review (2026-12-20): a contact's subject names its campaign, never a raw id.
+    const names = new Map<string, string>();
+    for (const x of company.contacts) x.subject = await withNames(storage, x.subject, names);
+    return c.json(company);
   });
 }

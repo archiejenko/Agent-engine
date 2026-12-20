@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useShowSimulated } from "../os/useLive.ts";
 import { Failed, money, money2, ORIGIN_LABEL, useData } from "./Hub.tsx";
 
@@ -261,6 +261,212 @@ const when = (iso: string) =>
 const show = (v: unknown) =>
   v === null || v === undefined ? "–" : typeof v === "object" ? JSON.stringify(v) : String(v);
 
+// ---- Company actions: Add note and Never contact (gate review, 2026-12-20) -----------------------
+
+/** The Vault note a company's notes live in: brain/companies/<id>.md (Archie's own, versioned). */
+export const companyNotePath = (businessId: string) =>
+  `brain/companies/${businessId.toLowerCase().replace(/[^a-z0-9]+/g, "-")}.md`;
+
+async function send(method: string, path: string, body: unknown) {
+  const r = await fetch(path, {
+    method,
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const j = (await r.json().catch(() => ({}))) as Record<string, unknown>;
+  if (!r.ok) throw new Error(String(j.error ?? `HTTP ${r.status}`));
+  return j;
+}
+
+/** Notes: one dated line each, added to the company's Vault note through PUT /api/vault/note. */
+function CompanyNotes({ id, name }: { id: string; name: string }) {
+  const path = companyNotePath(id);
+  const [body, setBody] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [text, setText] = useState("");
+  const [msg, setMsg] = useState<string | null>(null);
+  const load = async () => {
+    const r = await fetch(`/api/vault/note?path=${encodeURIComponent(path)}`);
+    if (r.status === 404) return setBody("");
+    if (!r.ok) return setMsg(`Couldn't load the notes (HTTP ${r.status}).`);
+    setBody(((await r.json()) as { body: string }).body);
+  };
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reload only when the company changes.
+  useEffect(() => {
+    setBody(null);
+    setMsg(null);
+    void load();
+  }, [path]);
+  const lines = (body ?? "").split("\n").filter((l) => l.startsWith("- "));
+  const save = async () => {
+    const stamp = new Date().toISOString().slice(0, 16).replace("T", " ");
+    const line = `- ${stamp} UTC: ${text.trim().replace(/\s+/g, " ")}`;
+    const next = body?.trim()
+      ? `${body.trimEnd()}\n${line}\n`
+      : `# Notes · ${name}\n\nCompany: ${id}\n\n${line}\n`;
+    try {
+      await send("PUT", "/api/vault/note", { path, body: next });
+      setText("");
+      setAdding(false);
+      setMsg("Note saved.");
+      await load();
+    } catch (e) {
+      setMsg(`Didn't save: ${(e as Error).message}. Nothing changed.`);
+    }
+  };
+  return (
+    <div data-testid="company-notes">
+      <h3 className="pg-h3">Notes</h3>
+      {body === null && !msg && <p className="muted small">Loading notes…</p>}
+      {body !== null && lines.length === 0 && <p className="muted small">No notes yet.</p>}
+      {lines.length > 0 && (
+        <ul className="pg-timeline">
+          {lines.slice(-5).map((l) => (
+            <li key={l} className="small">
+              {l.slice(2)}
+            </li>
+          ))}
+        </ul>
+      )}
+      {adding && (
+        <form
+          className="pg-note-form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void save();
+          }}
+        >
+          <label className="sr-only" htmlFor="company-note">
+            Note
+          </label>
+          <textarea
+            id="company-note"
+            rows={3}
+            maxLength={1000}
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            placeholder="What happened, or what to remember"
+          />
+          <div className="hub-actions">
+            <button type="submit" className="btn primary" disabled={!text.trim()}>
+              Save note
+            </button>
+            <button type="button" className="btn" onClick={() => setAdding(false)}>
+              Cancel
+            </button>
+          </div>
+        </form>
+      )}
+      {msg && (
+        <p role="status" className="small">
+          {msg}
+        </p>
+      )}
+      {!adding && (
+        <button type="button" className="btn" onClick={() => setAdding(true)}>
+          Add note
+        </button>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Never contact: POST /api/suppressions, the one suppression path (a lead already queued at Smartlead
+ * is pulled at once). It asks first. Works by company number, so UK companies only; for others the
+ * Controls › Suppress form takes an email or domain.
+ */
+function NeverContact({
+  id,
+  name,
+  optedOut,
+  onDone,
+}: {
+  id: string;
+  name: string;
+  optedOut: boolean;
+  onDone: () => void;
+}) {
+  const number = id.match(/^gb-ch:([A-Z0-9]{8})$/i)?.[1] ?? null;
+  const [asking, setAsking] = useState(false);
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+  if (optedOut)
+    return (
+      <p className="small strong pg-never" data-testid="never-contact-on">
+        Never contact: on. Nothing will be sent to this company.
+      </p>
+    );
+  if (!number)
+    return (
+      <p className="muted small" data-testid="never-contact-none">
+        Never contact works by UK company number. For this company, add its email or domain in
+        Control › Suppress.
+      </p>
+    );
+  const go = async () => {
+    setBusy(true);
+    try {
+      await send("POST", "/api/suppressions", {
+        company_number: number,
+        market: "UK",
+        reason: reason.trim(),
+      });
+      setAsking(false);
+      onDone();
+    } catch (e) {
+      setMsg(`Didn't work: ${(e as Error).message}. Nothing changed.`);
+    }
+    setBusy(false);
+  };
+  return (
+    <div data-testid="never-contact">
+      {!asking ? (
+        <button type="button" className="btn pg-danger" onClick={() => setAsking(true)}>
+          Never contact
+        </button>
+      ) : (
+        <div className="pg-confirm" role="alertdialog" aria-label="Confirm never contact">
+          <p className="small strong">Never contact {name}?</p>
+          <p className="muted small">
+            They join the suppression list: nothing is sent to them again, and any queued lead is
+            pulled now. Undoing it needs the suppression list.
+          </p>
+          <label className="sr-only" htmlFor="never-reason">
+            Why
+          </label>
+          <input
+            id="never-reason"
+            value={reason}
+            maxLength={200}
+            onChange={(e) => setReason(e.target.value)}
+            placeholder="Why (e.g. asked by phone)"
+          />
+          <div className="hub-actions">
+            <button
+              type="button"
+              className="btn pg-danger"
+              disabled={busy || !reason.trim()}
+              onClick={() => void go()}
+            >
+              Yes, never contact
+            </button>
+            <button type="button" className="btn" onClick={() => setAsking(false)}>
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+      {msg && (
+        <p role="alert" className="small" style={{ color: "var(--broken)" }}>
+          {msg}
+        </p>
+      )}
+    </div>
+  );
+}
+
 function CompanyDetail({ id }: { id: string }) {
   const sim = useShowSimulated();
   const q = sim ? "?synthetic=1" : "";
@@ -312,16 +518,62 @@ function CompanyDetail({ id }: { id: string }) {
           </span>
         </div>
       ))}
+      <CompanyNotes id={d.business_id} name={d.row?.name ?? d.business_id} />
+
+      <div className="pg-company-actions">
+        <NeverContact
+          id={d.business_id}
+          name={d.row?.name ?? d.business_id}
+          optedOut={d.opted_out}
+          onDone={() => void c.load()}
+        />
+      </div>
       <p style={{ margin: "10px 0 0" }}>
         <a className="small strong" href={`#/sources/why/${encodeURIComponent(d.business_id)}`}>
           Why this lead?
         </a>
         {" · "}
         <a className="small" href={`#/crm/${encodeURIComponent(d.business_id)}/old`}>
-          Notes and never-contact (old page)
+          Full history (old page)
         </a>
       </p>
     </section>
+  );
+}
+
+/** Companies per page (gate review, 2026-12-20). */
+export const PAGE_SIZE = 50;
+
+function Pager({
+  page,
+  total,
+  onPage,
+}: {
+  page: number;
+  total: number;
+  onPage: (n: number) => void;
+}) {
+  const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  if (total <= PAGE_SIZE) return null;
+  const from = page * PAGE_SIZE + 1;
+  const to = Math.min(total, (page + 1) * PAGE_SIZE);
+  return (
+    <nav className="pg-pager" aria-label="Pages" data-testid="company-pager">
+      <button type="button" className="btn" disabled={page === 0} onClick={() => onPage(page - 1)}>
+        Previous
+      </button>
+      <span className="small num">
+        {from}–{to} of {total.toLocaleString("en-GB")} · page {page + 1} of {pages}
+      </span>
+      <button
+        type="button"
+        className="btn"
+        disabled={page >= pages - 1}
+        onClick={() => onPage(page + 1)}
+      >
+        Next
+      </button>
+    </nav>
   );
 }
 
@@ -329,7 +581,14 @@ function CompaniesView({ selected }: { selected: string | null }) {
   const sim = useShowSimulated();
   const [search, setSearch] = useState("");
   const [stage, setStage] = useState("");
-  const params = new URLSearchParams({ limit: "100" });
+  const [page, setPage] = useState(0);
+  // A new search or stage starts again at page 1.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reset on these inputs only.
+  useEffect(() => setPage(0), [search, stage, sim]);
+  const params = new URLSearchParams({
+    limit: String(PAGE_SIZE),
+    offset: String(page * PAGE_SIZE),
+  });
   if (search.trim()) params.set("search", search.trim());
   if (stage) params.set("stage", stage);
   if (sim) params.set("synthetic", "1");
@@ -407,6 +666,16 @@ function CompaniesView({ selected }: { selected: string | null }) {
             </a>
           ))}
         </div>
+        {v.data && (
+          <Pager
+            page={page}
+            total={v.data.total}
+            onPage={(n) => {
+              setPage(n);
+              window.scrollTo({ top: 0 });
+            }}
+          />
+        )}
       </div>
       {selected && (
         <aside className="pg-split-side">

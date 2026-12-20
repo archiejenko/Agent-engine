@@ -570,3 +570,105 @@ describe("one decisions path (rule 18)", () => {
     await p.context().close();
   }, 60_000);
 });
+
+describe("gate review of UI Phases 2–3 (Archie, 2026-12-20)", () => {
+  it("Needs you: ranked on the server; only hot replies get the hot style; data checks open as one list", async () => {
+    const p = await open(seededUrl, "/");
+    await p.waitForSelector('[data-testid="needs-you"] .hub-decision');
+    const types = await p
+      .locator('[data-testid="needs-you"] .hub-decision[data-hot="1"]')
+      .evaluateAll((els) => els.map((e) => e.getAttribute("data-type")));
+    for (const t of types)
+      expect(["reply", "hot_reply", "reply_review", "draft", "opportunity_draft"]).toContain(t);
+    // The seeded world's quarantined records are one grouped list on the Decisions page.
+    await p.goto(`${seededUrl}/#/decisions?only=data_checks`);
+    await p.waitForSelector('[data-testid="decisions-open"] .hub-decision');
+    const listed = await p
+      .locator('[data-testid="decisions-open"] .hub-decision')
+      .evaluateAll((els) => els.map((e) => e.getAttribute("data-type")));
+    expect(listed.length).toBeGreaterThan(1);
+    expect(listed.every((t) => t === "quarantine" || t === "data_conflict")).toBe(true);
+    expect(await p.textContent("h1.pg-title")).toContain("data checks");
+    await p.context().close();
+  }, 60_000);
+
+  it("the dry-run pill shows once, in the top bar, on every new page", async () => {
+    for (const route of ["/", "/agents", "/crm", "/money", "/sources", "/decisions"]) {
+      const p = await open(seededUrl, route);
+      expect(await p.locator(".pill").count(), route).toBe(1);
+      expect(await p.locator("main .pg-chip:text-is('Dry run')").count(), route).toBe(0);
+      await p.context().close();
+    }
+  }, 90_000);
+
+  it("Companies: 50 a page, with paging", async () => {
+    const p = await open(seededUrl, "/crm/companies");
+    await p.waitForSelector('[data-testid="company-list"] .pg-company');
+    const total = (await (await fetch(`${seededUrl}/api/crm?limit=1`)).json()) as { total: number };
+    const cards = () => p.locator('[data-testid="company-list"] .pg-company').count();
+    expect(await cards()).toBe(Math.min(50, total.total));
+    if (total.total > 50) {
+      const first = await p
+        .locator('[data-testid="company-list"] .pg-company')
+        .first()
+        .textContent();
+      await p.click('[data-testid="company-pager"] button:has-text("Next")');
+      await expect
+        .poll(() => p.locator('[data-testid="company-list"] .pg-company').first().textContent())
+        .not.toBe(first);
+      expect(await p.textContent('[data-testid="company-pager"]')).toContain("page 2");
+    }
+    await p.context().close();
+  }, 60_000);
+
+  it("Add note saves through the Vault; Never contact asks first and uses the one suppression path", async () => {
+    const list = (await (await fetch(`${seededUrl}/api/crm?limit=200`)).json()) as {
+      rows: { business_id: string }[];
+    };
+    // A UK company that isn't already on the suppression list (earlier tests change the shared world).
+    let id = "";
+    for (const r of list.rows.filter((x) => x.business_id.startsWith("gb-ch:"))) {
+      const c = (await (
+        await fetch(`${seededUrl}/api/crm/${encodeURIComponent(r.business_id)}?synthetic=1`)
+      ).json()) as { opted_out: boolean };
+      if (!c.opted_out) {
+        id = r.business_id;
+        break;
+      }
+    }
+    expect(id).not.toBe("");
+    const number = id.slice("gb-ch:".length);
+    const p = await open(seededUrl, `/crm/${encodeURIComponent(id)}`);
+    const writes: string[] = [];
+    p.on("request", (q) => {
+      if (q.method() !== "GET") writes.push(`${q.method()} ${new URL(q.url()).pathname}`);
+    });
+    await p.waitForSelector('[data-testid="company-notes"] button:has-text("Add note")');
+
+    await p.click('[data-testid="company-notes"] button:has-text("Add note")');
+    await p.fill("#company-note", "Rang them: call back in January");
+    await p.click('[data-testid="company-notes"] button:has-text("Save note")');
+    await p.waitForSelector('[data-testid="company-notes"] li:has-text("call back in January")');
+    expect(writes).toEqual(["PUT /api/vault/note"]);
+
+    // Never contact: nothing is sent until it's confirmed; Cancel changes nothing.
+    await p.click('[data-testid="never-contact"] button:has-text("Never contact")');
+    await p.waitForSelector('[role="alertdialog"]');
+    await p.click('[role="alertdialog"] button:has-text("Cancel")');
+    expect(writes).toEqual(["PUT /api/vault/note"]);
+    expect(await seeded.suppressions.isSuppressed(`entity:${number}`)).toBe(false);
+
+    await p.click('[data-testid="never-contact"] button:has-text("Never contact")');
+    expect(await p.isDisabled('[role="alertdialog"] button:has-text("Yes, never contact")')).toBe(
+      true,
+    );
+    await p.fill("#never-reason", "Asked by phone");
+    await p.click('[role="alertdialog"] button:has-text("Yes, never contact")');
+    await expect
+      .poll(() => seeded.suppressions.isSuppressed(`entity:${number}`), { timeout: 10_000 })
+      .toBe(true);
+    expect(writes).toEqual(["PUT /api/vault/note", "POST /api/suppressions"]);
+    await p.waitForSelector('[data-testid="never-contact-on"]');
+    await p.context().close();
+  }, 60_000);
+});

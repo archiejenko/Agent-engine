@@ -16,6 +16,8 @@ interface Cap {
   spent_gbp: number;
   held_gbp: number;
   used: number;
+  /** At or over its limit (spent plus held): amber bar and "Capped". */
+  capped: boolean;
   assumed: boolean;
   note: string;
   model?: string | null;
@@ -95,10 +97,7 @@ export function MoneyPage() {
   const CAPS_SHOWN = 7;
   return (
     <div className="hub" data-testid="money-page">
-      <div className="hub-row">
-        <h1 className="hub-h pg-title">Money</h1>
-        {m?.dry_run && <span className="pg-chip small strong">Dry run</span>}
-      </div>
+      <h1 className="hub-h pg-title">Money</h1>
       {v.err && <Failed what="money" err={v.err} retry={v.load} />}
       {!m && !v.err && <p className="muted">Loading money…</p>}
       {m && (
@@ -131,9 +130,12 @@ export function MoneyPage() {
             </p>
             <div className="hub-list">
               {(allCaps ? m.caps : m.caps.slice(0, CAPS_SHOWN)).map((c) => (
-                <div key={c.key} className="pg-cap" data-full={c.used >= 1 ? "1" : "0"}>
+                <div key={c.key} className="pg-cap" data-full={c.capped ? "1" : "0"}>
                   <div className="hub-agent-head">
-                    <span className="strong">{c.name}</span>
+                    <span>
+                      <span className="strong">{c.name}</span>
+                      {c.capped && <span className="pg-capped">Capped</span>}
+                    </span>
                     <span className="num small">
                       {money2(c.spent_gbp)} of {money(c.cap_gbp)}
                       {c.assumed ? " (assumed)" : ""}
@@ -143,13 +145,13 @@ export function MoneyPage() {
                     <div
                       style={{
                         width: pc(c.cap_gbp ? c.spent_gbp / c.cap_gbp : 0),
-                        background: "var(--action)",
+                        background: c.capped ? "var(--needs-you)" : "var(--action)",
                       }}
                     />
                     <div
                       style={{
                         width: pc(c.cap_gbp ? c.held_gbp / c.cap_gbp : 0),
-                        background: "var(--held)",
+                        background: c.capped ? "var(--needs-you-bg)" : "var(--held)",
                       }}
                     />
                   </div>

@@ -2924,3 +2924,19 @@ Plan: `brain/build-reports/departments-plan.md`.
   the measured RAG waits for Phase 6, since no idea is linked to ledger outcomes yet.
 - **Kept one more phase under Old pages:** the old CRM table (`#/crm/old`) and the old company page
   (`#/crm/<id>/old`) with notes, never-contact and the outbound fields.
+
+## 2026-12-20: UI Phases 2–3 gate review fixes (Archie: "approved with fixes")
+
+- **What:** Needs you ranks by revenue impact (hot replies → campaign launches → the rest → data checks),
+  then money at stake, then deadline, on the server (`GET /api/needs-you`); two or more low-stakes data
+  checks collapse into one "N data checks · review" card; only hot replies get the hot-reply style.
+  No raw ticket or campaign id on screen: campaign names from the campaign ticket, else "Unnamed
+  campaign · <short id>". A cap at or over its limit shows an amber bar and "Capped". The company panel
+  gets "Add note" (Vault note `brain/companies/<id>.md`, new version each time) and "Never contact"
+  (asks first; `POST /api/suppressions`). Companies list pages at 50. `health.bounce_at_risk` 0.03 →
+  0.02. The dry-run pill shows once, in the top bar.
+- **Why:** Archie's gate review of Phases 2–3. The tier order and the groups live in
+  `missions.json › hub.needs_you` so they change without code. The bounce warning now fires before the
+  3% demotion line instead of at it.
+- **Correction:** the Phase 2–3 gate note said notes and never-contact were on the old company page.
+  They weren't anywhere; they are now on the new panel, through routes that already existed.

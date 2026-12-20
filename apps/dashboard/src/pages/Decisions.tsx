@@ -1,10 +1,12 @@
 import { useShowSimulated } from "../os/useLive.ts";
 import { closedWord } from "./decision-words.ts";
-import { DecisionCardHub, Failed, type OpenDecision, typeLabel, useData } from "./Hub.tsx";
+import { DecisionCardHub, Failed, type NeedsYouView, typeLabel, useData } from "./Hub.tsx";
 
 /**
  * Decisions (docs/design/mockup/Decisions.dc.html; PLAN-ui.md Phase 2), opened from the bell. Every
- * open decision, soonest deadline first, then what was answered recently. Every answer goes through
+ * open decision in the Hub's order (revenue impact, money at stake, deadline: ranked on the server by
+ * GET /api/needs-you), one card each, then what was answered recently. `?only=<group>` lists one
+ * grouped kind (the Hub's "3 data checks · review"). Ids never show: summaries come with names. Every answer goes through
  * POST /api/decisions/:id/decide, the one recorded path (rule 18). A defaulted decision says
  * "defaulted", never that Archie approved it (rule 19). On a wide screen the answered list is a
  * right-hand panel.
@@ -34,17 +36,20 @@ const when = (iso: string | null) =>
       })
     : "";
 
-export function DecisionsPage() {
+export function DecisionsPage({ route = "/decisions" }: { route?: string }) {
   const sim = useShowSimulated();
-  const v = useData<{ open: OpenDecision[]; recent: Closed[] }>("/api/decisions");
-  const open = (v.data?.open ?? [])
-    .filter((d) => sim || !d.synthetic)
-    .sort((a, b) => a.deadline.localeCompare(b.deadline));
-  const recent = (v.data?.recent ?? []).filter((d) => sim || !d.synthetic);
+  const only = new URLSearchParams(route.split("?")[1] ?? "").get("only");
+  const params = new URLSearchParams(only ? { only } : { group: "0" });
+  if (sim) params.set("synthetic", "1");
+  const v = useData<NeedsYouView & { recent: Closed[] }>(`/api/needs-you?${params.toString()}`);
+  const open = (v.data?.items ?? []).flatMap((x) => (x.kind === "decision" ? [x] : []));
+  const recent = v.data?.recent ?? [];
   return (
     <div className="hub" data-testid="decisions-page">
       <div className="hub-row">
-        <h1 className="hub-h pg-title">Decisions</h1>
+        <h1 className="hub-h pg-title">
+          {v.data?.group ? `Decisions · ${v.data.group.many}` : "Decisions"}
+        </h1>
         {v.data && <span className="small strong num">{open.length} waiting</span>}
       </div>
       {v.err && <Failed what="the decisions" err={v.err} retry={v.load} />}
@@ -55,9 +60,20 @@ export function DecisionsPage() {
             {open.length === 0 ? (
               <p className="muted small hub-empty">Nothing needs you. New decisions land here.</p>
             ) : (
-              open.map((d, i) => (
-                <DecisionCardHub key={d.id} d={d} first={i === 0} onDone={() => void v.load()} />
+              open.map((x, i) => (
+                <DecisionCardHub
+                  key={x.decision.id}
+                  d={x.decision}
+                  first={i === 0}
+                  hot={x.hot}
+                  onDone={() => void v.load()}
+                />
               ))
+            )}
+            {only && (
+              <a className="small strong" href="#/decisions">
+                All decisions
+              </a>
             )}
           </div>
           <aside className="pg-split-side" data-testid="decisions-answered">
