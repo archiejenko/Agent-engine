@@ -143,6 +143,12 @@ export interface AppDeps {
     dashboardUrl: string | null;
     /** Starts answering an Ask at once (the queue on Cloudflare). Absent: the next cron tick does. */
     enqueueAsk?: (env: unknown) => (promptMessageId: number) => Promise<void>;
+    /**
+     * The clock the webhook checks codes, deadlines and pauses against. Absent (production, the Worker
+     * and the Node server never set it) = the real clock, `() => new Date()`, exactly as before. Only a
+     * gate running on a fake clock sets it, so the codes and deadlines it issued aren't judged by today.
+     */
+    now?: () => Date;
   };
   /** brain/ for the Vault. Node reads it from disk; the Worker uses the deploy-time bundle (default). */
   vault?: () => Promise<{ path: string; body: string }[]>;
@@ -861,6 +867,8 @@ export function createApp(deps: AppDeps) {
     } catch {
       return c.json({ ok: true });
     }
+    // One clock for the whole update: the real one unless a gate passed its own (see AppDeps.telegram).
+    const now = t.now ?? (() => new Date());
     await handleTelegramUpdate(
       {
         storage: deps.storage(c.env),
@@ -868,7 +876,8 @@ export function createApp(deps: AppDeps) {
         chatId: t.chatId,
         userId: t.userId,
         dashboardUrl: t.dashboardUrl,
-        decisions: decisionDeps(c.env),
+        decisions: { ...decisionDeps(c.env), now },
+        now,
         ...(t.enqueueAsk ? { enqueueAsk: t.enqueueAsk(c.env) } : {}),
       },
       update,
@@ -878,7 +887,7 @@ export function createApp(deps: AppDeps) {
       {
         storage: deps.storage(c.env),
         api: deps.smartlead?.api ?? null,
-        now: () => new Date(),
+        now,
         synthetic: false,
       },
       "archie (telegram)",

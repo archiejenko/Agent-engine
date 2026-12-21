@@ -63,6 +63,9 @@ export async function runCorePhase3Gate(storage: Storage, _root: string) {
       chatId: CHAT,
       userId: CHAT,
       dashboardUrl: "https://engine.example",
+      // The gate's fake clock: codes and deadlines it issues are checked by the same clock, not today's
+      // date (they expired for real on 2026-12-21, 7 days after the gate clock's 2026-12-14).
+      now: () => clock,
     },
   });
   let uid = 1;
@@ -162,8 +165,9 @@ export async function runCorePhase3Gate(storage: Storage, _root: string) {
   const replayStatus = await post(e2eUpdate);
   const reused = press(approveCode);
   await post(reused);
-  // An old card's code: issued 8 days ago, so past its 7-day life.
-  const old = new Date(Date.now() - 8 * 86_400_000);
+  // An old card's code: issued 8 days before the gate clock, so past its 7-day life. (From the gate
+  // clock, not Date.now(): the webhook now judges codes by the gate clock too.)
+  const old = new Date(clock.getTime() - 8 * 86_400_000);
   await storage.telegram.codes.add([
     {
       code: "d:gate-expired-code-0000000",
