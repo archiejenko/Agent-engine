@@ -19,5 +19,46 @@
   "radar_max_dots": 4000,
   "best_sector_min_spend_gbp": 50,
   "runway_warn_days": 14,
-  "spend_warn_share": 0.9
+  "spend_warn_share": 0.9,
+  "hub": {
+    "_note": "UI Phase 1 (PLAN-ui.md): the Hub shows no reply rate until this many sends, so a handful of sends can't look like a trend. 100 is from Archie's mockup; ASSUMED until Archie confirms it.",
+    "reply_rate_min_sends": 100,
+    "needs_you": {
+      "_note": "Gate review of UI Phases 2-3 (Archie, 2026-12-20): the Hub's Needs-you order. Decisions rank by revenue impact (the first tier a decision matches; \"*\" is everything else), then money at stake (largest first), then deadline (soonest first). Hot replies are the reply types, plus draft cards for a reply (playbook post_reply, or an interested-reply card). Low-stakes decisions of the grouped types (money at stake at most max_stake_gbp) collapse into one card when there are at least min_count of them.",
+      "tiers": [
+        { "key": "hot_reply", "types": ["reply", "hot_reply", "reply_review"] },
+        {
+          "key": "campaign_launch",
+          "types": ["provider_campaign_launch", "campaign_launch", "outbound_plan"]
+        },
+        { "key": "other", "types": ["*"] },
+        { "key": "data_check", "types": ["quarantine", "data_conflict"] }
+      ],
+      "reply_playbooks": ["post_reply"],
+      "groups": [
+        {
+          "key": "data_checks",
+          "one": "data check",
+          "many": "data checks",
+          "types": ["quarantine", "data_conflict"],
+          "max_stake_gbp": 0,
+          "min_count": 2
+        }
+      ],
+      "shown": 3
+    }
+  },
+  "health": {
+    "_note": "UI Phase 3 (PLAN-ui.md): CRM Health thresholds. ASSUMED until Archie confirms them. bounce_at_risk is 2% (Archie, 2026-12-20) so the warning comes before the autonomy ladder's 3% demotion line; complaint_at_risk matches its 0.08% line; the reply-to-customer target (1 in 3) and the £25 cost-per-reply target are from Archie's mockup.",
+    "assumed": true,
+    "queue_window_days": 7,
+    "lead_burn_at_risk": 0.25,
+    "bounce_at_risk": 0.02,
+    "complaint_at_risk": 0.0008,
+    "stage_age_at_risk_days": 7,
+    "reply_to_customer_min_replies": 10,
+    "reply_to_customer_target": 0.333,
+    "holdout_min_closed": 20,
+    "cost_per_reply_target_gbp": 25
+  }
 }

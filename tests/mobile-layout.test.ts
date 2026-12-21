@@ -35,6 +35,17 @@ const PAGES = [
   "/map",
   "/agents",
   "/more",
+  // UI Phase 1 (mockup): the five tabs, Control and Dictation, and the old cockpit under Old pages.
+  "/money",
+  "/sources",
+  "/control",
+  "/dictation",
+  "/more/home",
+  // UI Phases 2–3: the mockup's pages.
+  "/agents/researcher",
+  "/crm/companies",
+  "/crm/ideas",
+  "/decisions",
   // Home's tabs (cockpit U2): the full decisions queue and Quality (the old collapsed sections).
   "/?tab=queue",
   "/?tab=quality",
@@ -188,12 +199,16 @@ async function sidewaysScroll(base: string, hash: string, width: number) {
       "/map": "map",
       "/agents": "agents",
       "/more": "more",
+      "/money": "money",
+      "/sources": "sources",
+      "/control": "control",
+      "/dictation": "dictation",
     }[hash];
     if (process.env.AE_SCREENS && shot) {
       const tag = process.env.AE_SCREENS_TAG ? `-${process.env.AE_SCREENS_TAG}` : "";
       const kind = `${shot}${tag}${base === emptyUrl ? "-empty" : ""}`;
       await page.screenshot({
-        path: join(ROOT, process.env.AE_SCREENS, `dashboard-${kind}-${width}-dark.png`),
+        path: join(ROOT, process.env.AE_SCREENS, `dashboard-${kind}-${width}-light.png`),
         fullPage: true,
       });
     }
@@ -320,7 +335,7 @@ describe("Home cockpit (cockpit U2)", () => {
         : route.continue(),
     );
     try {
-      await page.goto(`${seededUrl}/#/`);
+      await page.goto(`${seededUrl}/#/more/home`);
       const seen = await homePanels(page);
       // Every panel in home.json is on the page.
       expect(seen.map((p) => p.title).sort()).toEqual(panels.map((p) => p.title).sort());
@@ -345,7 +360,7 @@ describe("Home cockpit (cockpit U2)", () => {
       if (r.method() !== "GET") posts.push(new URL(r.url()).pathname);
     });
     try {
-      await page.goto(`${seededUrl}/#/`);
+      await page.goto(`${seededUrl}/#/more/home`);
       await homePanels(page);
       const panel = 'section[aria-label="Needs you"]';
       const cards = await page.locator(`${panel} .decision-card`).count();
@@ -396,7 +411,8 @@ describe("other pages (cockpit U3)", () => {
   const PAGES_WITH_PANELS: { route: string; query: string; still: string }[] = [
     { route: "/ideas", query: "ideas_board", still: "select[aria-label='Function']" },
     { route: "/board", query: "board_heatmap", still: ".board" },
-    { route: "/crm", query: "crm_pipeline", still: "a[href='/api/crm.csv']" },
+    // UI Phase 2: the old CRM table lives under Control › Old pages for one phase.
+    { route: "/crm/old", query: "crm_pipeline", still: "a[href='/api/crm.csv']" },
     { route: "/inbox", query: "inbox_strip", still: "div.tabs[role='tablist']" },
     {
       route: "/controls",
@@ -436,7 +452,7 @@ describe("other pages (cockpit U3)", () => {
     ] as const) {
       const page = await browser.newPage({ viewport: { width, height: 900 } });
       try {
-        await page.goto(`${seededUrl}/#/`);
+        await page.goto(`${seededUrl}/#/more/home`);
         const sel = 'section[aria-label="Playbook leaderboard"]';
         await page.waitForSelector(`${sel}[data-panel-state="ok"]`, { timeout: 20_000 });
         expect(await page.isVisible(`${sel} .lb-cards`), `${width} cards`).toBe(cards);
@@ -453,7 +469,7 @@ describe("other pages (cockpit U3)", () => {
   it("Runway links straight to the top-up form in Controls", async () => {
     const page = await browser.newPage({ viewport: { width: 390, height: 900 } });
     try {
-      await page.goto(`${seededUrl}/#/`);
+      await page.goto(`${seededUrl}/#/more/home`);
       const link = page.locator('section[aria-label="Runway"] .panel-drill');
       expect(await link.getAttribute("href")).toBe("#/controls?section=pool");
       await link.click();
@@ -469,7 +485,7 @@ describe("unknown sends on Needs you (main e9b5fa1, cockpit merge)", () => {
   it("the cockpit row and the full queue show the company link and what failed", async () => {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     try {
-      await page.goto(`${seededUrl}/#/`);
+      await page.goto(`${seededUrl}/#/more/home`);
       const row = page
         .locator('section[aria-label="Needs you"] .decision-card')
         .filter({ hasText: "Did the email to owner@example.test" });

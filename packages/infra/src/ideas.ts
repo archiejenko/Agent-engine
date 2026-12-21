@@ -504,6 +504,17 @@ export async function setIdeaStage(storage: Storage, id: string, stage: string, 
   await storage.hypotheses.put({ ...cur, stage, stage_changed_by: by });
 }
 
+export type IdeaRag = "green" | "amber" | "red";
+
+/**
+ * UI Phase 2 (Archie, 2026-12-18): every 6-factor idea shows a RAG from its band, labelled
+ * "estimated · assumed" (rule 23): Do first = green, Big bet or Quick win = amber, Park = red.
+ * A tested idea's RAG comes from its results in the outcome ledger instead ("measured", UI Phase 6).
+ */
+export function ideaRag(m: IdeaMatrix): IdeaRag {
+  return m === "Do first" ? "green" : m === "Park" ? "red" : "amber";
+}
+
 /** The Vault's view of the sheet: every row with recomputed values, labelled estimate, linked to its card. */
 export function ideasSheetView(text: string, cats = loadIdeaCategoriesConfig()) {
   const r = validateIdeasSheet(text, cats);
@@ -531,6 +542,8 @@ export function ideasSheetView(text: string, cats = loadIdeaCategoriesConfig()) 
       scores: x.scores,
       score: x.score,
       matrix: x.matrix,
+      rag: ideaRag(x.matrix),
+      rag_basis: "estimated · assumed" as const,
       score_source: x.score_source,
       card: `#/ideas/${x.id}`,
     })),

@@ -112,6 +112,26 @@ export function outboundAnalyticsStorage(db: SqlDriver) {
         }));
       },
 
+      /**
+       * UI Phase 3 (Money): spend per UTC day since `since`, live money (mode "live", not dry run)
+       * apart from simulated spend (dry runs and non-live modes). Synthetic rows are left out unless
+       * asked for. Days with no spend are absent (the caller fills them in).
+       */
+      dailySpend: async (o: {
+        since: string;
+        includeSynthetic?: boolean;
+      }): Promise<{ day: string; live_gbp: number; simulated_gbp: number }[]> =>
+        (
+          await db.all<{ d: string; live: number; sim: number }>(
+            `SELECT substr(at, 1, 10) AS d,
+                    COALESCE(SUM(CASE WHEN mode = 'live' AND dry_run = 0 THEN amount_gbp END), 0) AS live,
+                    COALESCE(SUM(CASE WHEN mode = 'live' AND dry_run = 0 THEN 0 ELSE amount_gbp END), 0) AS sim
+               FROM cost_events WHERE at >= ? ${o.includeSynthetic ? "" : "AND synthetic = 0"}
+              GROUP BY substr(at, 1, 10) ORDER BY d`,
+            [o.since],
+          )
+        ).map((r) => ({ day: r.d, live_gbp: Number(r.live), simulated_gbp: Number(r.sim) })),
+
       /** The cost events behind one group (the trace a test re-adds). */
       spendRows: async (o: {
         by: SpendDimension;

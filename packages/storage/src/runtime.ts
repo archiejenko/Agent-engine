@@ -207,6 +207,20 @@ export function runtimeStorage(db: SqlDriver) {
           reserved_gbp: Number(r.reserved_gbp),
           actual_gbp: r.actual_gbp === null ? null : Number(r.actual_gbp),
         })),
+      /**
+       * UI Phase 3: money held for calls still running (reserved, not yet settled or released), by
+       * playbook (null = a system or ticket budget). Shown next to spend; never added to it.
+       */
+      heldByPlaybook: async (since: string) =>
+        (
+          await db.all<Row>(
+            "SELECT playbook, COALESCE(SUM(reserved_gbp), 0) AS gbp FROM budget_events WHERE status = 'reserved' AND created_at >= ? GROUP BY playbook",
+            [since],
+          )
+        ).map((r) => ({
+          playbook: (r.playbook as string | null) ?? null,
+          gbp: Number(r.gbp),
+        })),
       refusedSince: async (since: string) =>
         Number(
           (

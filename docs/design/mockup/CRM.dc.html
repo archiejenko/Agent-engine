@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>CRM companies</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0;font-family:Inter,system-ui,sans-serif;color:#0F172A;-webkit-font-smoothing:antialiased}
+a{color:#1D4ED8;text-decoration:none}a:hover{color:#1E3A8A}
+.num{font-variant-numeric:tabular-nums}
+input{font:500 14px Inter,sans-serif;color:#0F172A}
+</style>
+</helmet>
+<div style="width: 390px; height: 1640px; box-sizing: border-box; background: #FFFFFF; position: relative; overflow: hidden">
+
+<header style="padding: 12px 16px; border-bottom: 1px solid #E2E8F0">
+<div style="display: flex; align-items: center; justify-content: space-between">
+<h1 style="margin: 0; font-size: 20px; font-weight: 700">CRM</h1>
+<a href="CRM.dc.html" style="font-size: 13px; font-weight: 600">Export CSV</a>
+</div>
+<div class="num" style="font-size: 12px; color: #475569; margin-top: 2px">2,140 companies · UK 1,960 · US 180 · holdout hidden</div>
+<div style="display: flex; gap: 6px; margin-top: 10px">
+<a href="Pipeline.dc.html" style="height: 32px; padding: 0 12px; border-radius: 16px; border: 1px solid #CBD5E1; display: flex; align-items: center; font-size: 12px; font-weight: 600; color: #0F172A">Health</a>
+<a href="CRM.dc.html" style="height: 32px; padding: 0 12px; border-radius: 16px; background: #1D4ED8; display: flex; align-items: center; font-size: 12px; font-weight: 600; color: #FFFFFF">Companies</a>
+<a href="Ideas.dc.html" style="height: 32px; padding: 0 12px; border-radius: 16px; border: 1px solid #CBD5E1; display: flex; align-items: center; font-size: 12px; font-weight: 600; color: #0F172A">Ideas</a>
+</div>
+</header>
+
+<main style="padding: 16px; display: flex; flex-direction: column; gap: 14px">
+
+<label style="display: flex; align-items: center; gap: 8px; height: 44px; border: 1px solid #CBD5E1; border-radius: 10px; padding: 0 12px">
+<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#475569" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-4-4"></path></svg>
+<span style="position: absolute; left: -9999px">Search companies</span>
+<input placeholder="Search name, postcode, contact" style="border: 0; outline: none; flex: 1; height: 40px; background: transparent">
+</label>
+
+<div role="tablist" aria-label="Stage" style="display: flex; gap: 6px; flex-wrap: wrap">
+<sc-for list="{{stages}}" as="s" hint-placeholder-count="6">
+<button role="tab" aria-selected="{{s.sel}}" onClick="{{s.pick}}" style="height: 34px; padding: 0 11px; border-radius: 17px; border: 1px solid {{s.border}}; background: {{s.bg}}; color: {{s.fg}}; font: 600 12px Inter, sans-serif">{{s.label}}</button>
+</sc-for>
+</div>
+
+<div style="display: flex; flex-direction: column; gap: 8px">
+<sc-for list="{{rows}}" as="c" hint-placeholder-count="6">
+<button onClick="{{c.pick}}" aria-pressed="{{c.sel}}" style="text-align: left; width: 100%; border: {{c.border}}; background: {{c.bg}}; border-radius: 12px; padding: 12px; font-family: Inter, sans-serif; color: #0F172A">
+<div style="display: flex; justify-content: space-between; gap: 8px"><span style="font-size: 14px; font-weight: 600">{{c.name}}</span><span style="font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 4px; background: #EFF6FF; color: #1E40AF">{{c.stage}}</span></div>
+<div style="font-size: 12px; color: #475569; margin-top: 3px">{{c.meta}}</div>
+<div style="display: flex; justify-content: space-between; margin-top: 6px; font-size: 12px"><span style="color: #334155">{{c.last}}</span><span class="num" style="font-weight: 600">{{c.value}}</span></div>
+</button>
+</sc-for>
+<sc-if value="{{empty}}" hint-placeholder-val="{{ false }}"><p style="margin: 0; font-size: 13px; color: #475569">No customers yet. The first approved hot reply becomes one at checkout.</p></sc-if>
+</div>
+
+<section style="border: 2px solid #1D4ED8; border-radius: 14px; padding: 14px; display: flex; flex-direction: column; gap: 14px">
+<div>
+<div style="font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: #1D4ED8">Company</div>
+<h2 style="margin: 4px 0 0; font-size: 17px; font-weight: 700">{{sel.name}}</h2>
+<div style="font-size: 12px; color: #475569; margin-top: 2px">{{sel.ids}}</div>
+</div>
+
+<div>
+<h3 style="margin: 0 0 6px; font-size: 13px; font-weight: 700">Best-fit ideas</h3>
+<sc-for list="{{sel.ideas}}" as="i" hint-placeholder-count="3">
+<div style="display: flex; align-items: center; gap: 8px; padding: 6px 0; font-size: 13px"><span style="width: 10px; height: 10px; border-radius: 50%; flex: none; background: {{i.dot}}"></span><span style="flex: 1">{{i.name}}</span><span style="font-size: 11px; color: #475569">{{i.rag}}</span></div>
+</sc-for>
+<a href="Ideas.dc.html" style="font-size: 12px; font-weight: 600">Open the ideas matrix</a>
+</div>
+
+<div>
+<h3 style="margin: 0 0 6px; font-size: 13px; font-weight: 700">Contacts</h3>
+<sc-for list="{{sel.contacts}}" as="p" hint-placeholder-count="2">
+<div style="display: flex; justify-content: space-between; gap: 8px; padding: 5px 0; font-size: 13px"><span>{{p.who}}</span><span style="font-size: 12px; color: {{p.color}}; font-weight: 600">{{p.state}}</span></div>
+</sc-for>
+</div>
+
+<div>
+<h3 style="margin: 0 0 6px; font-size: 13px; font-weight: 700">Timeline</h3>
+<div style="border-left: 2px solid #BFDBFE; padding-left: 12px; display: flex; flex-direction: column; gap: 8px">
+<sc-for list="{{sel.timeline}}" as="t" hint-placeholder-count="4">
+<div style="font-size: 12px"><span class="num" style="color: #475569">{{t.when}}</span> · {{t.what}}</div>
+</sc-for>
+</div>
+</div>
+
+<div>
+<h3 style="margin: 0 0 6px; font-size: 13px; font-weight: 700">Verified facts</h3>
+<sc-for list="{{sel.facts}}" as="x" hint-placeholder-count="4">
+<div style="display: flex; justify-content: space-between; gap: 8px; padding: 4px 0; font-size: 13px"><span>{{x.k}}</span><span class="num" style="color: #334155">{{x.v}}</span></div>
+</sc-for>
+</div>
+
+<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px">
+<a href="Sources.dc.html" style="height: 40px; border: 1px solid #CBD5E1; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 600; color: #0F172A">Why this lead?</a>
+<button style="height: 40px; border: 1px solid #CBD5E1; border-radius: 10px; background: #FFFFFF; font: 600 12px Inter, sans-serif; color: #0F172A">Add note</button>
+<button style="height: 40px; border: 1px solid #B91C1C; border-radius: 10px; background: #FFFFFF; font: 600 12px Inter, sans-serif; color: #B91C1C">Never contact</button>
+</div>
+</section>
+</main>
+
+<nav style="position: absolute; left: 0; right: 0; bottom: 0; height: 80px; border-top: 1px solid #E2E8F0; background: #FFFFFF; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); padding-bottom: 14px; box-sizing: border-box">
+<a href="Main.dc.html" style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 11px; color: #475569"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 11l9-7 9 7v9H3z"></path></svg>Hub</a>
+<a href="Agent.dc.html" style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 11px; color: #475569"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="8" r="4"></circle><path d="M4 21c1-4 4-6 8-6s7 2 8 6"></path></svg>Agents</a>
+<a href="Pipeline.dc.html" style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 11px; font-weight: 600; color: #1D4ED8"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 5h18l-7 8v6l-4 2v-8z"></path></svg>CRM</a>
+<a href="Money.dc.html" style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 11px; color: #475569"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="6" width="18" height="13" rx="2"></rect><path d="M3 10h18"></path></svg>Money</a>
+<a href="Sources.dc.html" style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 11px; color: #475569"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><ellipse cx="12" cy="6" rx="8" ry="3"></ellipse><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"></path></svg>Sources</a>
+</nav>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":1640}}'>
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { stage: 'all', pick: 'bolton' }; }
+  renderVals() {
+    const G = '#16A34A', A = '#D97706', R = '#DC2626';
+    const ok = '#166534', warn = '#92400E';
+    const all = [
+      { id: 'bolton', stage: 'Replied', name: 'Bolton Dental Care', meta: 'Dentist · Bolton, UK · 6 staff · Signal', last: 'Positive reply · today', value: '£149 + £29/mo',
+        ids: 'gb-ch:08123456 · found by signal, also seen by local',
+        ideas: [{ name: 'Claim-this-site websites', rag: 'Amber · measured', dot: A }, { name: 'Trades: missed-call text-back', rag: 'Green · estimated', dot: G }, { name: 'Website chat assistant on own pages', rag: 'Green · estimated', dot: G }],
+        contacts: [{ who: 'info@ (role address)', state: 'Verified', color: ok }, { who: 'Director (named)', state: 'Held: LIA missing', color: warn }],
+        timeline: [{ when: '18 Dec 13:58', what: 'Reply: "Can we talk next week?" · positive' }, { when: '15 Dec 09:12', what: 'Email 1 sent · web build offer' }, { when: '14 Dec', what: 'Report: site from 2019, no booking' }, { when: '11 Dec', what: 'Allocated to Dentists GM' }],
+        facts: [{ k: 'Staff', v: '6 · 0.95' }, { k: 'Website copyright', v: '2019 · 0.88' }, { k: 'Online booking', v: 'None · 0.74' }, { k: 'Google rating', v: '4.6 (88) · 0.90' }] },
+      { id: 'sale', stage: 'Sent', name: 'Sale Dental Studio', meta: 'Dentist · Trafford, UK · 9 staff · ICP', last: 'Follow-up in 2 days', value: '£149 + £29/mo',
+        ids: 'gb-ch:09876543 · found by ICP research',
+        ideas: [{ name: 'Claim-this-site websites', rag: 'Amber · measured', dot: A }, { name: 'Quote follow-up automation', rag: 'Green · estimated', dot: G }],
+        contacts: [{ who: 'hello@ (role address)', state: 'Verified', color: ok }],
+        timeline: [{ when: '15 Dec 09:20', what: 'Email 1 sent' }, { when: '12 Dec', what: 'Allocated to Dentists GM' }],
+        facts: [{ k: 'Staff', v: '9 · 0.93' }, { k: 'Website copyright', v: '2020 · 0.81' }] },
+      { id: 'orlando', stage: 'Sent', name: 'Orlando Smile Co', meta: 'Dentist · Orange County, FL, US · ICP', last: 'Sent today', value: '$199 + $39/mo',
+        ids: 'us-fl:P21000012345 · found by ICP research',
+        ideas: [{ name: 'Claim-this-site websites', rag: 'Amber · measured', dot: A }],
+        contacts: [{ who: 'office@ (business domain)', state: 'Verified', color: ok }],
+        timeline: [{ when: '18 Dec 10:02', what: 'Email 1 sent · CAN-SPAM footer' }],
+        facts: [{ k: 'State filing', v: 'Active · 0.97' }] },
+      { id: 'stockport', stage: 'Allocated', name: 'Stockport Smiles', meta: 'Dentist · Stockport, UK · Signal', last: 'Draft failed checker, retrying', value: '£149 + £29/mo',
+        ids: 'gb-ch:07766554 · found by signal',
+        ideas: [{ name: 'Claim-this-site websites', rag: 'Amber · measured', dot: A }],
+        contacts: [{ who: 'reception@ (role address)', state: 'Checking', color: warn }],
+        timeline: [{ when: '18 Dec 14:29', what: 'Checker: "5 dentists" not a verified fact' }, { when: '14 Dec', what: 'Allocated to Dentists GM' }],
+        facts: [{ k: 'Staff', v: 'Unknown' }] },
+      { id: 'bury', stage: 'Replied', name: 'Bury Physio Clinic', meta: 'Physio · Bury, UK · ICP', last: 'Asked about price · with you', value: '£149 + £29/mo',
+        ids: 'gb-ch:10112233 · found by ICP research',
+        ideas: [{ name: 'Claim-this-site websites', rag: 'Amber · measured', dot: A }, { name: 'Quote follow-up automation', rag: 'Green · estimated', dot: G }],
+        contacts: [{ who: 'admin@ (role address)', state: 'Verified', color: ok }],
+        timeline: [{ when: '17 Dec 16:40', what: 'Reply: price question · sent to you' }, { when: '15 Dec', what: 'Email 1 sent' }],
+        facts: [{ k: 'Staff', v: '4 · 0.90' }] }
+    ];
+    const stageList = [['all', 'All 2,140'], ['Allocated', 'Allocated 300'], ['Sent', 'Sent 48'], ['Replied', 'Replied 3'], ['Customer', 'Customers 0']];
+    const st = this.state.stage;
+    const stages = stageList.map(([id, label]) => { const on = id === st; return { label, sel: on ? 'true' : 'false', border: on ? '#1D4ED8' : '#CBD5E1', bg: on ? '#1D4ED8' : '#FFFFFF', fg: on ? '#FFFFFF' : '#0F172A', pick: () => this.setState({ stage: id }) }; });
+    let list = st === 'all' ? all : all.filter((c) => c.stage === st);
+    if (!list.length) list = [];
+    const rows = list.map((c) => { const on = c.id === this.state.pick; return { ...c, sel: on ? 'true' : 'false', border: on ? '2px solid #1D4ED8' : '1px solid #E2E8F0', bg: on ? '#EFF6FF' : '#FFFFFF', pick: () => this.setState({ pick: c.id }) }; });
+    const sel = all.find((c) => c.id === this.state.pick) || all[0];
+    return { stages, rows, sel, empty: rows.length === 0 };
+  }
+}
+</script>
+</body>
+</html>

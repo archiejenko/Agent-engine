@@ -1,0 +1,206 @@
+[
+  {
+    "file": "ui1-hub-390.png",
+    "route": "/",
+    "width": 390,
+    "data": "seeded"
+  },
+  {
+    "file": "ui1-agents-390.png",
+    "route": "/agents",
+    "width": 390,
+    "data": "seeded"
+  },
+  {
+    "file": "ui1-crm-390.png",
+    "route": "/crm",
+    "width": 390,
+    "data": "seeded"
+  },
+  {
+    "file": "ui1-money-390.png",
+    "route": "/money",
+    "width": 390,
+    "data": "seeded"
+  },
+  {
+    "file": "ui1-sources-390.png",
+    "route": "/sources",
+    "width": 390,
+    "data": "seeded"
+  },
+  {
+    "file": "ui1-control-390.png",
+    "route": "/control",
+    "width": 390,
+    "data": "seeded"
+  },
+  {
+    "file": "ui1-old-pages-390.png",
+    "route": "/more",
+    "width": 390,
+    "data": "seeded"
+  },
+  {
+    "file": "ui1-dictation-390.png",
+    "route": "/dictation",
+    "width": 390,
+    "data": "seeded"
+  },
+  {
+    "file": "ui1-hub-390-empty.png",
+    "route": "/",
+    "width": 390,
+    "data": "empty"
+  },
+  {
+    "file": "ui1-agents-390-empty.png",
+    "route": "/agents",
+    "width": 390,
+    "data": "empty"
+  },
+  {
+    "file": "ui1-crm-390-empty.png",
+    "route": "/crm",
+    "width": 390,
+    "data": "empty"
+  },
+  {
+    "file": "ui1-money-390-empty.png",
+    "route": "/money",
+    "width": 390,
+    "data": "empty"
+  },
+  {
+    "file": "ui1-sources-390-empty.png",
+    "route": "/sources",
+    "width": 390,
+    "data": "empty"
+  },
+  {
+    "file": "ui1-control-390-empty.png",
+    "route": "/control",
+    "width": 390,
+    "data": "empty"
+  },
+  {
+    "file": "ui1-old-pages-390-empty.png",
+    "route": "/more",
+    "width": 390,
+    "data": "empty"
+  },
+  {
+    "file": "ui1-dictation-390-empty.png",
+    "route": "/dictation",
+    "width": 390,
+    "data": "empty"
+  },
+  {
+    "file": "ui1-hub-390-sample.png",
+    "route": "/",
+    "width": 390,
+    "data": "sample"
+  },
+  {
+    "file": "ui1-hub-1440.png",
+    "route": "/",
+    "width": 1440,
+    "data": "seeded"
+  },
+  {
+    "file": "ui1-agents-1440.png",
+    "route": "/agents",
+    "width": 1440,
+    "data": "seeded"
+  },
+  {
+    "file": "ui1-crm-1440.png",
+    "route": "/crm",
+    "width": 1440,
+    "data": "seeded"
+  },
+  {
+    "file": "ui1-money-1440.png",
+    "route": "/money",
+    "width": 1440,
+    "data": "seeded"
+  },
+  {
+    "file": "ui1-sources-1440.png",
+    "route": "/sources",
+    "width": 1440,
+    "data": "seeded"
+  },
+  {
+    "file": "ui1-control-1440.png",
+    "route": "/control",
+    "width": 1440,
+    "data": "seeded"
+  },
+  {
+    "file": "ui1-old-pages-1440.png",
+    "route": "/more",
+    "width": 1440,
+    "data": "seeded"
+  },
+  {
+    "file": "ui1-dictation-1440.png",
+    "route": "/dictation",
+    "width": 1440,
+    "data": "seeded"
+  },
+  {
+    "file": "ui1-hub-1440-empty.png",
+    "route": "/",
+    "width": 1440,
+    "data": "empty"
+  },
+  {
+    "file": "ui1-agents-1440-empty.png",
+    "route": "/agents",
+    "width": 1440,
+    "data": "empty"
+  },
+  {
+    "file": "ui1-crm-1440-empty.png",
+    "route": "/crm",
+    "width": 1440,
+    "data": "empty"
+  },
+  {
+    "file": "ui1-money-1440-empty.png",
+    "route": "/money",
+    "width": 1440,
+    "data": "empty"
+  },
+  {
+    "file": "ui1-sources-1440-empty.png",
+    "route": "/sources",
+    "width": 1440,
+    "data": "empty"
+  },
+  {
+    "file": "ui1-control-1440-empty.png",
+    "route": "/control",
+    "width": 1440,
+    "data": "empty"
+  },
+  {
+    "file": "ui1-old-pages-1440-empty.png",
+    "route": "/more",
+    "width": 1440,
+    "data": "empty"
+  },
+  {
+    "file": "ui1-dictation-1440-empty.png",
+    "route": "/dictation",
+    "width": 1440,
+    "data": "empty"
+  },
+  {
+    "file": "ui1-hub-1440-sample.png",
+    "route": "/",
+    "width": 1440,
+    "data": "sample"
+  }
+]

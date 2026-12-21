@@ -250,9 +250,24 @@ describe("missions and steps config", () => {
   });
 });
 
-describe("design tokens", () => {
+describe("design tokens (light theme, PLAN-ui.md Phase 1)", () => {
   const t = loadTokens();
-  const bgs = [t.base.ink, t.base.panel, t.base.raised];
+  const bgs = [t.base.bg, t.base.surface, t.base.raised, t.base.tint];
+
+  it("uses the mockup's colours exactly", () => {
+    expect(t.base).toMatchObject({
+      bg: "#FFFFFF",
+      ink: "#0F172A",
+      muted: "#475569",
+      line: "#E2E8F0",
+      action: "#1D4ED8",
+      tint: "#EFF6FF",
+    });
+    expect([t.status.earning, t.status_bg.earning]).toEqual(["#166534", "#DCFCE7"]);
+    expect([t.status.needs_you, t.status_bg.needs_you]).toEqual(["#92400E", "#FEF3C7"]);
+    expect([t.status.broken, t.status_bg.broken]).toEqual(["#991B1B", "#FEE2E2"]);
+    expect(t.font).toEqual({ display: "Inter", ui: "Inter" });
+  });
 
   it("every mission sector has an ink, plus 'other'", () => {
     for (const s of loadMissionSectors().sectors) expect(t.sector[s.key], s.key).toBeDefined();
@@ -266,7 +281,7 @@ describe("design tokens", () => {
     for (const c of loud) expect(Object.values(t.sector)).not.toContain(c);
   });
 
-  it("every status that shares a hue family with a sector carries a non-colour cue", () => {
+  it("every status carries a non-colour cue", () => {
     expect(t.status_cue).toEqual({
       live: "halo",
       earning: "ring",
@@ -276,30 +291,45 @@ describe("design tokens", () => {
     });
   });
 
-  it("text and muted pass 4.5:1 on every background", () => {
+  it("ink and muted pass 4.5:1 on every background", () => {
     for (const bg of bgs) {
-      expect(contrastRatio(t.base.text, bg)).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(t.base.ink, bg)).toBeGreaterThanOrEqual(4.5);
       expect(contrastRatio(t.base.muted, bg)).toBeGreaterThanOrEqual(4.5);
     }
   });
 
-  it("status and sector inks pass 4.5:1 on ink and panel", () => {
-    for (const c of [...Object.values(t.status), ...Object.values(t.sector)])
-      for (const bg of [t.base.ink, t.base.panel])
+  it("the action blue passes 4.5:1 as text on every background, and white passes on it", () => {
+    for (const bg of bgs) expect(contrastRatio(t.base.action, bg)).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(t.base.on_action, t.base.action)).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it("each status ink passes 4.5:1 on its own background and on the page", () => {
+    for (const k of Object.keys(t.status) as (keyof typeof t.status)[]) {
+      expect(contrastRatio(t.status[k], t.status_bg[k]), k).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(t.status[k], t.base.bg), k).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it("sector inks pass 4.5:1 on the page and raised surfaces", () => {
+    for (const c of Object.values(t.sector))
+      for (const bg of [t.base.bg, t.base.raised])
         expect(contrastRatio(c, bg), `${c} on ${bg}`).toBeGreaterThanOrEqual(4.5);
   });
 
-  it("faint is for axes only: 3:1 (graphics) everywhere, but under 4.5:1 on raised", () => {
-    for (const bg of bgs) expect(contrastRatio(t.base.faint, bg)).toBeGreaterThanOrEqual(3);
-    expect(contrastRatio(t.base.faint, t.base.raised)).toBeLessThan(4.5);
+  it("the mockup's secondary shades: held text, soft ink and the blocked card pass 4.5:1", () => {
+    expect(contrastRatio(t.base.held_ink, t.base.bg)).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(t.base.ink_soft, t.base.bg)).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(t.status.needs_you, t.base.warn_surface)).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(t.base.ink, t.base.warn_surface)).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it("faint is for axes only: 3:1 (graphics) on the page, but under 4.5:1", () => {
+    for (const bg of [t.base.bg, t.base.raised])
+      expect(contrastRatio(t.base.faint, bg)).toBeGreaterThanOrEqual(3);
+    expect(contrastRatio(t.base.faint, t.base.bg)).toBeLessThan(4.5);
   });
 
   it("the type scale never goes under 11 px", () => {
     expect(Math.min(...t.type_scale)).toBe(11);
-  });
-
-  it("matches the contrast figures in the plan", () => {
-    expect(contrastRatio(t.base.muted, t.base.ink)).toBeCloseTo(6.53, 2);
-    expect(contrastRatio(t.base.faint, t.base.raised)).toBeCloseTo(4.19, 2);
   });
 });

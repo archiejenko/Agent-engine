@@ -2882,3 +2882,61 @@ Plan: `brain/build-reports/departments-plan.md`.
   after real activity (Archie, 2026-12-18).
 - **Tests:** `v4-phase1.test.ts`: an `opportunity_config` problem with evidence and status `evidenced`
   passes; a seed problem with evidence still fails.
+
+## 2026-12-19: UI Phase 1 (mockup shell and Hub)
+
+- **What:** the dashboard takes the mockup's light theme (white, slate ink, blue `#1D4ED8` action) and
+  Inter (`@fontsource/inter` 5.3.2, self-hosted, no font CDN). Colours live in
+  `packages/config/src/tokens.json` (version 2) and are generated into CSS; tests hold every text colour
+  at WCAG AA. The bottom bar is the mockup's five tabs: Hub, Agents, CRM, Money, Sources. Control (bell
+  row's gear icon) holds Settings, the frozen Phase 4 card and "Old pages" (Missions, Map, Analytics and
+  the v3 pages, kept for one phase). Old links redirect once.
+- **What:** a read-only `GET /api/hub` (`apps/api/src/hub.ts`) feeds the Hub. It is pulled forward from
+  Phase 3 because Archie asked for the "Blocked by you" card to list the LIA, notice URL, booking link,
+  letters and the £149 placeholder price with the leads each holds. Lead counts come from real,
+  non-synthetic held allocations (`comply:…named_person…` for the LIA and notice URL, `route:held` on UK
+  businesses for letters) and from positive replies with no sale (booking link, price). The price title
+  reads from the fulfilment-ready assumed offer in `offers.json`, so it changes with config.
+- **What:** the Hub pipeline uses the data model's order (Mapped, Allocated, Verified, Sent, Replied,
+  Positive, Customer), not the mockup's Mapped, Verified, Allocated: an email is only verified after the
+  lead is allocated. The reply rate is hidden below `missions.json` `hub.reply_rate_min_sends`
+  (100, **assumed**). "Held for running calls" shows from Phase 3 (no reservation total exists yet).
+- **What:** the Hub's 30-day revenue reads `revenueSince` in `packages/nodes/src/outbound-analytics.ts`,
+  so manual revenue is still read only by the analytics code (rule 12 test unchanged).
+- **Why:** Archie's answers to `PLAN-ui.md` (2026-12-18). Phases 4–7 stay frozen until the first 50 real
+  sends; Control and Dictation show what they will do with no controls.
+
+## 2026-12-20: UI Phases 2 and 3 (the mockup's pages and their read-only routes)
+
+- **What:** Agents (list and one agent), Money, CRM (Health, Companies, Ideas), Decisions (from the
+  bell) and Sources (registry and "Why?") are rebuilt from the mockup over six read-only routes in
+  `apps/api/src/ui-routes.ts` (`/api/agents`, `/api/agents/:id`, `/api/money`, `/api/pipeline/health`,
+  `/api/trace/:business`). Gate note: `docs/gates/ui-phase2.md`.
+- **Why built together:** Archie approved Phase 1 and asked to continue through the pages without
+  stopping (2026-12-19). Both phases are UI and reads only; no migration, no write route.
+- **What:** CRM Health thresholds live in `missions.json › health`, all **assumed** (the bounce and
+  complaint lines match the autonomy ladder's demotion lines; the 1-in-3 reply-to-customer target and the
+  £25 cost-per-reply target are from the mockup).
+- **What:** Money shows money **held** for running calls (open `budget_events` reservations) beside
+  spend, never added to it. A ticket that names the holdout or a cohort is never shown as a cap
+  (rule 22).
+- **What:** every 6-factor idea shows an estimated RAG from its band (`ideaRag`, Archie's answer 4);
+  the measured RAG waits for Phase 6, since no idea is linked to ledger outcomes yet.
+- **Kept one more phase under Old pages:** the old CRM table (`#/crm/old`) and the old company page
+  (`#/crm/<id>/old`) with notes, never-contact and the outbound fields.
+
+## 2026-12-20: UI Phases 2–3 gate review fixes (Archie: "approved with fixes")
+
+- **What:** Needs you ranks by revenue impact (hot replies → campaign launches → the rest → data checks),
+  then money at stake, then deadline, on the server (`GET /api/needs-you`); two or more low-stakes data
+  checks collapse into one "N data checks · review" card; only hot replies get the hot-reply style.
+  No raw ticket or campaign id on screen: campaign names from the campaign ticket, else "Unnamed
+  campaign · <short id>". A cap at or over its limit shows an amber bar and "Capped". The company panel
+  gets "Add note" (Vault note `brain/companies/<id>.md`, new version each time) and "Never contact"
+  (asks first; `POST /api/suppressions`). Companies list pages at 50. `health.bounce_at_risk` 0.03 →
+  0.02. The dry-run pill shows once, in the top bar.
+- **Why:** Archie's gate review of Phases 2–3. The tier order and the groups live in
+  `missions.json › hub.needs_you` so they change without code. The bounce warning now fires before the
+  3% demotion line instead of at it.
+- **Correction:** the Phase 2–3 gate note said notes and never-contact were on the old company page.
+  They weren't anywhere; they are now on the new panel, through routes that already existed.

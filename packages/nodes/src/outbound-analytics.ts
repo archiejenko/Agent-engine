@@ -128,6 +128,23 @@ export interface OutboundAnalytics {
   notes: string[];
 }
 
+/**
+ * UI Phase 1: money in since `since` (real ledger revenue plus Archie's manual entries, kept apart).
+ * The Hub's "30-day revenue" reads this, so manual revenue is still read only by analytics (rule 12).
+ */
+export async function revenueSince(
+  storage: Storage,
+  since: string,
+): Promise<{ real_gbp: number; manual_gbp: number; manual_entries: number }> {
+  const real = await storage.outboundAnalytics.realRevenueSince(since);
+  const manual = await storage.manualRevenue.list({ since: since.slice(0, 10) });
+  return {
+    real_gbp: r2(real.reduce((s, r) => s + r.amount_gbp, 0)),
+    manual_gbp: r2(manual.reduce((s, r) => s + r.amount_gbp, 0)),
+    manual_entries: manual.length,
+  };
+}
+
 /** Midnight UTC of the day `now` is in. */
 const dayStart = (now: Date) => `${now.toISOString().slice(0, 10)}T00:00:00.000Z`;
 

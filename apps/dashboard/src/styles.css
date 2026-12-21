@@ -1,32 +1,32 @@
-/* Shared dashboard styles. Navy theme (Agent Engine OS, M0): every colour is a token from theme/tokens.css. Mobile: under 600px tables become stacked
+/* Shared dashboard styles. Light theme (UI Phase 1, Archie's mockup): every colour is a token from theme/tokens.css. Mobile: under 600px tables become stacked
    cards (labels come from each table's header row, see useTableLabels) and nothing scrolls sideways. */
 /* The cockpit kit's colour variables, now mapped onto the OS tokens (theme/tokens.css). Old chart
    series that aren't sectors use a neutral grey ramp, so no sector ink or status colour is borrowed. */
 :root {
-  --c-bg: var(--ink);
-  --c-surface: var(--panel);
-  --c-text: var(--text);
+  --c-bg: var(--bg);
+  --c-surface: var(--surface);
+  --c-text: var(--ink);
   --c-muted: var(--muted);
   --c-border: var(--line);
   --c-grid: var(--line);
-  --c-accent: var(--text);
+  --c-accent: var(--action);
   --c-revenue: var(--earning);
-  --c-spend: #c9d3de;
+  --c-spend: #64748b;
   --c-success: var(--earning);
   --c-warning: var(--needs-you);
   --c-danger: var(--broken);
   --c-info: var(--muted);
   --c-kind-real: var(--earning);
-  --c-kind-estimated: var(--text);
+  --c-kind-estimated: var(--ink);
   --c-kind-assumed: var(--muted);
   --c-kind-dry-run: var(--dry-run);
   --c-kind-synthetic: var(--muted);
-  --c-seg-0: #e6ecf2;
-  --c-seg-1: #8fa1b5;
-  --c-seg-2: #5b6f87;
-  --c-seg-3: #c9d3de;
-  --c-seg-4: #a8b6c6;
-  --c-seg-5: #6e8097;
+  --c-seg-0: #334155;
+  --c-seg-1: #64748b;
+  --c-seg-2: #94a3b8;
+  --c-seg-3: #475569;
+  --c-seg-4: #7c8ba0;
+  --c-seg-5: #cbd5e1;
 }
 * {
   box-sizing: border-box;
@@ -34,11 +34,11 @@
 html,
 body {
   margin: 0;
-  background: var(--ink);
-  color: var(--text);
+  background: var(--bg);
+  color: var(--ink);
 }
 a {
-  color: var(--text);
+  color: var(--ink);
 }
 body {
   font: var(--fs-16) / 1.5 var(--font-ui);
@@ -119,9 +119,9 @@ button {
   min-height: 34px;
 }
 button.primary {
-  background: var(--text);
-  border-color: var(--text);
-  color: var(--ink);
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--bg);
 }
 button:disabled {
   opacity: 0.5;
@@ -154,9 +154,9 @@ ul.facts-list {
   margin: 0.5rem 0 1rem;
 }
 .tabs button[aria-selected="true"] {
-  background: var(--text);
-  border-color: var(--text);
-  color: var(--ink);
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--bg);
 }
 /* Home's tabs are links (so each tab has an address). */
 nav.tabs a {
@@ -168,7 +168,7 @@ nav.tabs a {
 nav.tabs a[aria-current="page"] {
   background: var(--c-accent);
   border-color: var(--c-accent);
-  color: var(--ink);
+  color: var(--bg);
 }
 .pager {
   display: flex;
@@ -228,7 +228,7 @@ nav.tabs a[aria-current="page"] {
 }
 details > summary {
   cursor: pointer;
-  color: var(--text);
+  color: var(--ink);
 }
 
 @media (max-width: 600px) {
@@ -311,7 +311,7 @@ details > summary {
   background: var(--raised);
 }
 .tile:hover {
-  border-color: var(--text);
+  border-color: var(--ink);
 }
 .tile.attention {
   border-color: var(--needs-you);
@@ -371,9 +371,9 @@ div.tabs a {
   text-decoration: none;
 }
 div.tabs a.active {
-  background: var(--text);
-  border-color: var(--text);
-  color: var(--ink);
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--bg);
 }
 details > summary {
   cursor: pointer;
@@ -402,7 +402,7 @@ button.link {
   background: none;
   border: none;
   padding: 0;
-  color: var(--text);
+  color: var(--ink);
   text-align: left;
   cursor: pointer;
   font: inherit;

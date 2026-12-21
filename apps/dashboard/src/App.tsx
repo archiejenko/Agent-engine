@@ -13,8 +13,14 @@ import { MarketMap } from "./Map.tsx";
 import { CommandHead, MissionPage, MissionsPage } from "./Missions.tsx";
 import { OutboundPlanPage } from "./OutboundPlan.tsx";
 import { engineOpen, legacyRoute, redirectOf, tabOf } from "./os/routes.ts";
-import { EmptyState, MorePage, PlaceholderPage, Shell } from "./os/Shell.tsx";
+import { ControlPage, DictationPage, EmptyState, MorePage, Shell } from "./os/Shell.tsx";
 import { Plan } from "./Plan.tsx";
+import { AgentPage, AgentsPage } from "./pages/Agents.tsx";
+import { CrmPage } from "./pages/Crm.tsx";
+import { DecisionsPage } from "./pages/Decisions.tsx";
+import { HubPage } from "./pages/Hub.tsx";
+import { MoneyPage } from "./pages/Money.tsx";
+import { SourcesPage, WhyPage } from "./pages/Sources.tsx";
 import { QueuePage } from "./Queue.tsx";
 import { ResearchPage } from "./Research.tsx";
 import { Vault } from "./Vault.tsx";
@@ -102,6 +108,13 @@ export function App() {
         </Suspense>
       ) : page.startsWith("/plans/") ? (
         <Plan id={page.slice(7)} />
+      ) : legacy === "/" ? (
+        // Control › Old pages › Old cockpit: the old Command head over the old cockpit, kept for one
+        // phase (Archie, 2026-12-18), then removed.
+        <>
+          <CommandHead />
+          <Legacy route="/" />
+        </>
       ) : legacy ? (
         <Legacy route={legacy} />
       ) : page === "/more" ? (
@@ -121,23 +134,39 @@ export function App() {
       ) : page === "/map" || page.startsWith("/map?") ? (
         <MarketMap />
       ) : page === "/agents" ? (
-        <PlaceholderPage
-          title="Agents"
-          coming="One row per agent: what it produced and spent today, what it's doing now, and its spend against its cap. A later phase."
-          links={[{ label: "Playbooks and autonomy (Controls)", href: "#/more/controls" }]}
-        />
+        <AgentsPage />
+      ) : page.startsWith("/agents/") ? (
+        <AgentPage id={decodeURIComponent(page.slice("/agents/".length))} />
+      ) : page === "/crm/facts" || page === "/crm/verify" || page.startsWith("/crm/verify/") ? (
+        // The facts browser and the golden-set check stay as they are (CRM tools, not mockup pages).
+        <Legacy route={route} />
+      ) : page === "/crm/old" ? (
+        // The old CRM list (CSV export, pipeline panel) under Old pages for one phase.
+        <Legacy route="/crm" />
+      ) : page.startsWith("/crm/") && page.endsWith("/old") ? (
+        // The old company page (notes, never-contact, full history) for one phase.
+        <Legacy route={page.slice(0, -"/old".length)} />
+      ) : page === "/crm" || page.startsWith("/crm/") ? (
+        <CrmPage path={page} />
+      ) : page === "/money" ? (
+        <MoneyPage />
+      ) : page === "/sources" ? (
+        <SourcesPage />
+      ) : page.startsWith("/sources/why/") ? (
+        <WhyPage id={decodeURIComponent(page.slice("/sources/why/".length))} />
+      ) : page === "/decisions" ? (
+        <DecisionsPage route={route} />
+      ) : page === "/control" ? (
+        <ControlPage onEngine={() => setSheet(true)} />
+      ) : page === "/dictation" ? (
+        <DictationPage />
       ) : page === "/" ? (
-        // Command (outbound Phase 7): the headline, KPIs and the top of Needs you, then the old
-        // cockpit below until the rest of M1 replaces it.
-        <>
-          <CommandHead />
-          <Legacy route="/" />
-        </>
+        <HubPage />
       ) : (
         <EmptyState
           title="Nothing here"
           text={`There's no page at ${page}.`}
-          action={{ label: "Back to Command", href: "#/", cost: "£0 (opens a page)" }}
+          action={{ label: "Back to the Hub", href: "#/", cost: "£0 (opens a page)" }}
         />
       )}
     </Shell>

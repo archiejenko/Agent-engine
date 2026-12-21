@@ -142,3 +142,15 @@ phase; commit + push per phase with CI green. Branch then: `claude/nifty-curie-9
     per department. Smartlead replies now also record an inbox event.
   - PR 3: core 0055 (`timers`), schedules from the spec, and `set_followup` in the tool registry.
   - Nothing changes in how replies are handled yet; that's step 4. Fakes only, no spend.
+- 2026-12-19: **UI Phase 1 built (mockup theme, Inter, five-tab shell, Hub over `GET /api/hub`); STOPPED
+  at its gate** (`docs/gates/ui-phase1.md`, screenshots `docs/screens/ui1-*.png`). Plan: `PLAN-ui.md`.
+  Engine background work is still paused (cron cleared, `ae-jobs` delivery paused). Branch
+  `claude/kind-dijkstra-15hf8g`; nothing deployed.
+- 2026-12-20: **UI Phases 2–3 built** (Agents, Money, CRM Health/Companies/Ideas, Decisions, Sources
+  and "Why?" over read-only `/api/agents`, `/api/money`, `/api/pipeline/health`, `/api/trace`); gate
+  note `docs/gates/ui-phase2.md`, screenshots `docs/screens/ui2-*.png`. Phases 4–7 frozen until the
+  first 50 real sends. Engine still paused; nothing deployed.
+- 2026-12-20: UI Phases 2–3 gate review fixes (Needs-you ranking and grouping, names not ids, Capped
+  caps, Add note and Never contact, 50 a page, bounce warning at 2%, one dry-run pill); gate note
+  `docs/gates/ui-phase2.md` § Gate review fixes, screenshots `docs/screens/ui3-*.png`. PR to main for
+  Archie's review; not merged, not deployed. Engine still paused.

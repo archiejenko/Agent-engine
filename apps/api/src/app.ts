@@ -72,6 +72,7 @@ import { BRAIN_NOTES } from "./brain.generated.ts";
 import { CACHED_ROUTES, type CacheStore, cacheMiddleware } from "./cache.ts";
 import { claimWebhook, mountClaims } from "./claim-route.ts";
 import { mountCockpit } from "./cockpit-routes.ts";
+import { mountHub } from "./hub.ts";
 import { type AskQuestion, mountIdeas } from "./ideas-routes.ts";
 import { mountInboxes } from "./inboxes-route.ts";
 import { mountLetters } from "./letters-route.ts";
@@ -92,6 +93,7 @@ import { mountResearch } from "./research-routes.ts";
 import { safeErrorLine } from "./safe-error.ts";
 import { mountSources } from "./sources-routes.ts";
 import { mountTickets } from "./tickets-routes.ts";
+import { mountUiRoutes } from "./ui-routes.ts";
 import { mountV3 } from "./v3-routes.ts";
 import { mountX402, type X402Deps } from "./x402-route.ts";
 
@@ -744,6 +746,8 @@ export function createApp(deps: AppDeps) {
   mountResearch(app, { storage: deps.storage });
   mountQueue(app, { storage: deps.storage });
   mountCockpit(app, { storage: deps.storage });
+  mountHub(app, { storage: deps.storage });
+  mountUiRoutes(app, { storage: deps.storage });
   mountAnalytics(app, { storage: deps.storage, by: accessUser });
   mountClaims(app, {
     storage: deps.storage,

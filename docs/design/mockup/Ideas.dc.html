@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Ideas matrix</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0;font-family:Inter,system-ui,sans-serif;color:#0F172A;-webkit-font-smoothing:antialiased}
+a{color:#1D4ED8;text-decoration:none}a:hover{color:#1E3A8A}
+.num{font-variant-numeric:tabular-nums}
+select,input{font:500 14px Inter,sans-serif;color:#0F172A}
+</style>
+</helmet>
+<div style="width: 390px; height: 2700px; box-sizing: border-box; background: #FFFFFF; position: relative; overflow: hidden">
+
+<header style="padding: 12px 16px; border-bottom: 1px solid #E2E8F0">
+<div style="display: flex; align-items: center; justify-content: space-between">
+<h1 style="margin: 0; font-size: 20px; font-weight: 700">Ideas</h1>
+<button onClick="{{toggleForm}}" style="height: 40px; padding: 0 14px; border: 0; border-radius: 10px; background: #1D4ED8; color: #FFFFFF; font: 600 14px Inter, sans-serif">{{formLabel}}</button>
+</div>
+<div class="num" style="font-size: 12px; color: #475569; margin-top: 2px">{{total}} ideas · 4 built · 1 being tested</div>
+<div style="display: flex; gap: 6px; margin-top: 10px">
+<a href="Pipeline.dc.html" style="height: 32px; padding: 0 12px; border-radius: 16px; border: 1px solid #CBD5E1; display: flex; align-items: center; font-size: 12px; font-weight: 600; color: #0F172A">Health</a>
+<a href="CRM.dc.html" style="height: 32px; padding: 0 12px; border-radius: 16px; border: 1px solid #CBD5E1; display: flex; align-items: center; font-size: 12px; font-weight: 600; color: #0F172A">Companies</a>
+<a href="Ideas.dc.html" style="height: 32px; padding: 0 12px; border-radius: 16px; background: #1D4ED8; display: flex; align-items: center; font-size: 12px; font-weight: 600; color: #FFFFFF">Ideas</a>
+</div>
+</header>
+
+<main style="padding: 16px; display: flex; flex-direction: column; gap: 16px">
+
+<sc-if value="{{showForm}}" hint-placeholder-val="{{ true }}">
+<section style="border: 2px solid #1D4ED8; border-radius: 14px; padding: 14px; display: flex; flex-direction: column; gap: 10px">
+<h2 style="margin: 0; font-size: 15px; font-weight: 700">Add an idea</h2>
+<label style="display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 600; color: #475569">Idea
+<input value="{{draftName}}" onChange="{{setName}}" placeholder="e.g. Dentists: recall reminder texts" style="height: 44px; border: 1px solid #CBD5E1; border-radius: 10px; padding: 0 10px"></label>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px">
+<label style="display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 600; color: #475569">Category
+<select value="{{draftCat}}" onChange="{{setCat}}" style="height: 44px; border: 1px solid #CBD5E1; border-radius: 10px; padding: 0 6px; background: #FFFFFF">
+<option>Traditional industries</option><option>Back-office automation</option><option>Compliance and deadlines</option><option>SME websites</option><option>Sales operations and bids</option><option>Local consumer businesses</option><option>Leads sold to other firms</option><option>x402 data APIs</option>
+</select></label>
+<label style="display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 600; color: #475569">How it earns
+<select value="{{draftRev}}" onChange="{{setRev}}" style="height: 44px; border: 1px solid #CBD5E1; border-radius: 10px; padding: 0 6px; background: #FFFFFF">
+<option>Setup fee plus monthly</option><option>Monthly subscription</option><option>One-off card payment</option><option>Pay per lead or introducer fee</option><option>Per call (x402)</option>
+</select></label>
+</div>
+<sc-for list="{{factors}}" as="f" hint-placeholder-count="6">
+<div>
+<div style="display: flex; justify-content: space-between; font-size: 12px"><span style="font-weight: 600">{{f.label}}</span><span style="color: #475569">weight {{f.weight}}%</span></div>
+<div role="radiogroup" aria-label="{{f.label}}" style="display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; margin-top: 4px">
+<sc-for list="{{f.opts}}" as="o" hint-placeholder-count="5">
+<button role="radio" aria-checked="{{o.sel}}" onClick="{{o.pick}}" style="height: 36px; border-radius: 8px; border: 1px solid {{o.border}}; background: {{o.bg}}; color: {{o.fg}}; font: 600 13px Inter, sans-serif">{{o.n}}</button>
+</sc-for>
+</div>
+</div>
+</sc-for>
+<div style="display: flex; align-items: center; gap: 10px; padding: 10px; border-radius: 10px; background: #F8FAFC">
+<span style="width: 14px; height: 14px; border-radius: 50%; background: {{draftDot}}"></span>
+<span class="num" style="font-size: 14px; font-weight: 700">{{draftScore}} / 100 · {{draftRag}}</span>
+<span style="font-size: 12px; color: #475569">{{draftBand}} · estimated</span>
+</div>
+<button onClick="{{addIdea}}" style="height: 44px; border: 0; border-radius: 10px; background: #1D4ED8; color: #FFFFFF; font: 600 14px Inter, sans-serif">Add to matrix</button>
+</section>
+</sc-if>
+
+<section>
+<div style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px">
+<h2 style="margin: 0; font-size: 15px; font-weight: 700">RAG rating</h2>
+<span style="font-size: 12px; color: #475569">Estimated until tested</span>
+</div>
+<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px">
+<sc-for list="{{ragTiles}}" as="t" hint-placeholder-count="3">
+<button onClick="{{t.pick}}" aria-pressed="{{t.sel}}" style="text-align: left; border-radius: 12px; padding: 10px; border: {{t.border}}; background: {{t.bg}}; font-family: Inter, sans-serif; color: #0F172A">
+<div style="display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700"><span style="width: 10px; height: 10px; border-radius: 50%; background: {{t.dot}}"></span>{{t.label}}</div>
+<div class="num" style="font-size: 22px; font-weight: 700; margin-top: 2px">{{t.count}}</div>
+<div style="font-size: 11px; color: #475569">{{t.rule}}</div>
+</button>
+</sc-for>
+</div>
+</section>
+
+<section>
+<h2 style="margin: 0 0 8px; font-size: 15px; font-weight: 700">Value × how easy for agents</h2>
+<div style="display: grid; grid-template-columns: 22px minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto auto auto; gap: 6px">
+<div style="grid-row: 1 / 3; writing-mode: vertical-rl; transform: rotate(180deg); font-size: 11px; color: #475569; text-align: center">Value: demand + margin →</div>
+<div style="border-radius: 10px; padding: 10px; background: #FEF3C7"><div style="font-size: 12px; font-weight: 700; color: #92400E">Big bet</div><div class="num" style="font-size: 18px; font-weight: 700">149</div><div style="font-size: 11px; color: #92400E">Amber</div></div>
+<div style="border-radius: 10px; padding: 10px; background: #DCFCE7"><div style="font-size: 12px; font-weight: 700; color: #166534">Do first</div><div class="num" style="font-size: 18px; font-weight: 700">99</div><div style="font-size: 11px; color: #166534">Green</div></div>
+<div style="border-radius: 10px; padding: 10px; background: #FEE2E2"><div style="font-size: 12px; font-weight: 700; color: #991B1B">Park</div><div class="num" style="font-size: 18px; font-weight: 700">109</div><div style="font-size: 11px; color: #991B1B">Red</div></div>
+<div style="border-radius: 10px; padding: 10px; background: #FEF3C7"><div style="font-size: 12px; font-weight: 700; color: #92400E">Quick win</div><div class="num" style="font-size: 18px; font-weight: 700">143</div><div style="font-size: 11px; color: #92400E">Amber</div></div>
+<div></div>
+<div style="grid-column: 2 / 4; font-size: 11px; color: #475569; text-align: center">How easy for agents: autonomy, speed to £, build, low risk →</div>
+</div>
+</section>
+
+<section>
+<div style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px">
+<h2 style="margin: 0; font-size: 15px; font-weight: 700">{{listTitle}}</h2>
+<span class="num" style="font-size: 12px; color: #475569">{{shown}}</span>
+</div>
+<div style="display: flex; flex-direction: column; gap: 8px">
+<sc-for list="{{rows}}" as="r" hint-placeholder-count="8">
+<article style="border: 1px solid #E2E8F0; border-left: 4px solid {{r.dot}}; border-radius: 12px; padding: 12px">
+<div style="display: flex; justify-content: space-between; gap: 10px; align-items: flex-start">
+<span style="font-size: 14px; font-weight: 600; line-height: 1.35">{{r.name}}</span>
+<span class="num" style="flex: none; font-size: 14px; font-weight: 700">{{r.score}}</span>
+</div>
+<div style="font-size: 12px; color: #475569; margin-top: 3px">{{r.cat}} · {{r.rev}}</div>
+<div style="display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; align-items: center">
+<span style="font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 4px; background: {{r.ragBg}}; color: {{r.ragFg}}">{{r.rag}} · {{r.basis}}</span>
+<span style="font-size: 11px; font-weight: 600; padding: 2px 7px; border-radius: 4px; background: #F1F5F9; color: #334155">{{r.band}}</span>
+<span style="font-size: 11px; font-weight: 600; padding: 2px 7px; border-radius: 4px; background: #EFF6FF; color: #1E40AF">{{r.status}}</span>
+</div>
+<sc-if value="{{r.note}}" hint-placeholder-val="{{ false }}"><div style="font-size: 12px; color: #334155; margin-top: 6px">{{r.note}}</div></sc-if>
+<sc-if value="{{r.canTest}}" hint-placeholder-val="{{ false }}"><button style="margin-top: 8px; height: 36px; padding: 0 12px; border: 1px solid #1D4ED8; border-radius: 8px; background: #FFFFFF; color: #1D4ED8; font: 600 12px Inter, sans-serif">Send to agents to test · £4 cap</button></sc-if>
+</article>
+</sc-for>
+</div>
+<p style="margin: 10px 0 0; font-size: 11.5px; color: #475569; line-height: 1.5">Score = autonomy 25% + speed to £ 20% + demand 20% + margin 15% + ease 10% + low risk 10%. A tested idea's RAG comes from its results against its kill rule, not its score.</p>
+</section>
+</main>
+
+<nav style="position: absolute; left: 0; right: 0; bottom: 0; height: 80px; border-top: 1px solid #E2E8F0; background: #FFFFFF; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); padding-bottom: 14px; box-sizing: border-box">
+<a href="Main.dc.html" style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 11px; color: #475569"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 11l9-7 9 7v9H3z"></path></svg>Hub</a>
+<a href="Agent.dc.html" style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 11px; color: #475569"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="8" r="4"></circle><path d="M4 21c1-4 4-6 8-6s7 2 8 6"></path></svg>Agents</a>
+<a href="Pipeline.dc.html" style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 11px; font-weight: 600; color: #1D4ED8"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 5h18l-7 8v6l-4 2v-8z"></path></svg>CRM</a>
+<a href="Money.dc.html" style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 11px; color: #475569"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="6" width="18" height="13" rx="2"></rect><path d="M3 10h18"></path></svg>Money</a>
+<a href="Sources.dc.html" style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 11px; color: #475569"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><ellipse cx="12" cy="6" rx="8" ry="3"></ellipse><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"></path></svg>Sources</a>
+</nav>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":2700}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { showForm: true, rag: 'all', added: [], draft: { name: '', cat: 'Traditional industries', rev: 'Setup fee plus monthly', s: { autonomy: 4, speed_to_cash: 4, demand: 4, margin: 4, ease_of_build: 4, low_risk: 3 } } };
+  }
+  renderVals() {
+    const W = { autonomy: 25, speed_to_cash: 20, demand: 20, margin: 15, ease_of_build: 10, low_risk: 10 };
+    const labels = { autonomy: 'Agents can run it alone', speed_to_cash: 'Speed to first £', demand: 'Demand', margin: 'Margin', ease_of_build: 'Easy to build', low_risk: 'Low risk' };
+    const score = (s) => Object.keys(W).reduce((a, k) => a + W[k] * s[k], 0) / 5;
+    const band = (s) => { const v = (s.demand + s.margin) / 2 >= 4; const f = (s.autonomy + s.speed_to_cash + s.ease_of_build + s.low_risk) / 4 >= 4; return v ? (f ? 'Do first' : 'Big bet') : f ? 'Quick win' : 'Park'; };
+    const ragOf = (b) => b === 'Do first' ? 'Green' : b === 'Park' ? 'Red' : 'Amber';
+    const look = { Green: { dot: '#16A34A', ragBg: '#DCFCE7', ragFg: '#166534' }, Amber: { dot: '#D97706', ragBg: '#FEF3C7', ragFg: '#92400E' }, Red: { dot: '#DC2626', ragBg: '#FEE2E2', ragFg: '#991B1B' } };
+    const S = (a) => ({ autonomy: a[0], speed_to_cash: a[1], demand: a[2], margin: a[3], ease_of_build: a[4], low_risk: a[5] });
+    const seed = [
+      ['Claim-this-site websites for firms with no site', 'SME websites', 'Setup fee plus monthly', [4, 4, 3, 4, 5, 4], 'Testing', 'Amber', 'measured', '48 sends · 6% reply · 0 customers · kill rule not hit'],
+      ['Quote follow-up automation', 'Back-office automation', 'Monthly subscription', [5, 4, 5, 4, 4, 5], 'New'],
+      ['Strike-off warning rescue alerts from Gazette notices', 'Compliance and deadlines', 'One-off fee or subscription', [5, 5, 4, 4, 4, 4], 'New'],
+      ['Trades: missed-call text-back and follow-up', 'Traditional industries', 'Setup fee plus monthly', [5, 4, 5, 4, 4, 4], 'New'],
+      ['Customer and supplier company watch', 'Monitoring and alerts', 'Monthly subscription', [5, 4, 3, 5, 5, 5], 'Built'],
+      ['FAQ and policy pages written for agents to read', 'Agent-readiness for SMEs', 'Fixed fee plus monthly', [5, 4, 3, 4, 5, 5], 'New'],
+      ['Distress signals for insolvency practitioners', 'Leads sold to other firms', 'Pay per lead or introducer fee', [5, 3, 4, 5, 4, 3], 'New'],
+      ['UK company verification check', 'x402 data APIs', 'Per call (x402)', [5, 4, 2, 2, 5, 4], 'Built'],
+      ['Restaurants: allergen matrix generator', 'Local consumer businesses', 'Setup fee plus monthly', [5, 4, 4, 3, 4, 2], 'New'],
+      ['Agent-run dropship niche stores', 'E-commerce and marketplaces', 'Monthly subscription', [4, 2, 2, 2, 2, 2], 'New']
+    ];
+    const build = (name, cat, rev, s, status, mRag, basis, note) => {
+      const b = band(s); const rag = mRag || ragOf(b);
+      return { name, cat, rev, score: score(s), band: b, rag, basis: basis || 'estimated', status, note: note || '', canTest: status === 'New' && rag !== 'Red', ...look[rag] };
+    };
+    const d = this.state.draft;
+    const added = this.state.added.map((a) => build(a.name, a.cat, a.rev, a.s, 'New · added by you'));
+    let rows = added.concat(seed.map((x) => build(x[0], x[1], x[2], S(x[3]), x[4], x[5], x[6], x[7])));
+    const f = this.state.rag;
+    if (f !== 'all') rows = rows.filter((r) => r.rag === f);
+    const counts = { Green: 99, Amber: 292, Red: 109 };
+    this.state.added.forEach((a) => { counts[ragOf(band(a.s))] += 1; });
+    const tiles = [['Green', 'Do first'], ['Amber', 'Big bet or quick win'], ['Red', 'Park']].map(([k, rule]) => {
+      const on = f === k;
+      return { label: k, rule, count: counts[k], dot: look[k].dot, sel: on ? 'true' : 'false', bg: on ? look[k].ragBg : '#FFFFFF', border: on ? '2px solid ' + look[k].dot : '1px solid #E2E8F0', pick: () => this.setState({ rag: on ? 'all' : k }) };
+    });
+    const setDraft = (patch) => this.setState({ draft: { ...this.state.draft, ...patch } });
+    const factors = Object.keys(W).map((k) => ({
+      label: labels[k], weight: W[k],
+      opts: [1, 2, 3, 4, 5].map((n) => { const on = d.s[k] === n; return { n, sel: on ? 'true' : 'false', bg: on ? '#1D4ED8' : '#FFFFFF', fg: on ? '#FFFFFF' : '#0F172A', border: on ? '#1D4ED8' : '#CBD5E1', pick: () => setDraft({ s: { ...d.s, [k]: n } }) }; })
+    }));
+    const dBand = band(d.s); const dRag = ragOf(dBand);
+    return {
+      total: 500 + this.state.added.length,
+      showForm: this.state.showForm, formLabel: this.state.showForm ? 'Close' : 'Add idea',
+      toggleForm: () => this.setState({ showForm: !this.state.showForm }),
+      draftName: d.name, draftCat: d.cat, draftRev: d.rev,
+      setName: (e) => setDraft({ name: e.target.value }), setCat: (e) => setDraft({ cat: e.target.value }), setRev: (e) => setDraft({ rev: e.target.value }),
+      factors, draftScore: score(d.s), draftBand: dBand, draftRag: dRag, draftDot: look[dRag].dot,
+      addIdea: () => { this.setState({ added: [{ name: d.name || 'Untitled idea', cat: d.cat, rev: d.rev, s: d.s }].concat(this.state.added), draft: { ...d, name: '' }, rag: 'all' }); },
+      ragTiles: tiles,
+      listTitle: f === 'all' ? 'Top ideas' : f + ' ideas', shown: 'Showing ' + rows.length + ' of ' + (f === 'all' ? 500 + this.state.added.length : counts[f]),
+      rows
+    };
+  }
+}
+</script>
+</body>
+</html>

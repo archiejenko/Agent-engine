@@ -16,6 +16,7 @@ import { createApp } from "./app.ts";
 const PAGES: Record<string, string> = {
   Home: "/api/home",
   "Needs you": "/api/decisions",
+  "Needs you (Hub, ranked)": "/api/needs-you",
   "Budgets / costs": "/api/budgets",
   "Ideas feed": "/api/ideas",
   Board: "/api/board",

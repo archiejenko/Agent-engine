@@ -235,6 +235,20 @@ export function v4Storage(db: SqlDriver, bodies: Bodies) {
           const [r] = await db.all("SELECT * FROM businesses WHERE business_id = ?", [id]);
           return r ? businessRow(r) : null;
         },
+        /** The market of each business id given (ids not found are left out). 90 ids per query. */
+        marketsOf: async (ids: string[]): Promise<Map<string, Market>> => {
+          const out = new Map<string, Market>();
+          const unique = [...new Set(ids)];
+          for (let i = 0; i < unique.length; i += 90) {
+            const chunk = unique.slice(i, i + 90);
+            const rows = await db.all<{ business_id: string; market: Market }>(
+              `SELECT business_id, market FROM businesses WHERE business_id IN (${chunk.map(() => "?").join(", ")})`,
+              chunk,
+            );
+            for (const r of rows) out.set(r.business_id, r.market);
+          }
+          return out;
+        },
         count: (market?: Market) =>
           market
             ? count(db, "SELECT COUNT(*) AS n FROM businesses WHERE market = ?", [market])

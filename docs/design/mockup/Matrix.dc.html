@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Model cost matrix</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0;font-family:Inter,system-ui,sans-serif;color:#0F172A;-webkit-font-smoothing:antialiased}
+a{color:#1D4ED8;text-decoration:none}a:hover{color:#1E3A8A}
+.num{font-variant-numeric:tabular-nums}
+.mx{border-collapse:separate;border-spacing:0;overflow:clip;border:1px solid #E2E8F0;border-radius:12px}
+.mx th,.mx td{border-bottom:1px solid #F1F5F9;padding:9px 10px;text-align:left;vertical-align:top}
+.mx thead th{background:#F8FAFC;font-size:11px;font-weight:600;color:#475569;border-bottom:1px solid #E2E8F0}
+.mx tbody tr:last-child td,.mx tbody tr:last-child th{border-bottom:0}
+select{font:500 14px Inter,sans-serif;color:#0F172A}
+</style>
+</helmet>
+<div style="width: 390px; height: 1900px; box-sizing: border-box; background: #FFFFFF; position: relative; overflow: hidden">
+
+<header style="display: flex; align-items: center; gap: 4px; padding: 12px 8px; border-bottom: 1px solid #E2E8F0">
+<a href="Agent.dc.html" aria-label="Back to agent" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; color: #0F172A"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"></path></svg></a>
+<div style="flex: 1">
+<h1 style="margin: 0; font-size: 17px; font-weight: 700">Model cost matrix</h1>
+<div style="font-size: 12px; color: #475569">22 models · 10 providers · prices checked 18 Dec 2026</div>
+</div>
+</header>
+
+<main style="padding: 16px; display: flex; flex-direction: column; gap: 14px">
+
+<div style="display: flex; flex-direction: column; gap: 10px">
+<label style="display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 600; color: #475569">Task
+<select value="{{task}}" onChange="{{setTask}}" style="height: 44px; border: 1px solid #CBD5E1; border-radius: 10px; padding: 0 10px; background: #FFFFFF">
+<option value="draft">Campaign manager · write and check an email</option>
+<option value="site">Researcher · read a company website</option>
+<option value="icp">Researcher · find ICPs from a URL</option>
+<option value="list">List builder · one list per ICP and city</option>
+<option value="reply">Replies · sort one reply</option>
+</select>
+</label>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px">
+<label style="display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 600; color: #475569">Sort by
+<select value="{{sort}}" onChange="{{setSort}}" style="height: 44px; border: 1px solid #CBD5E1; border-radius: 10px; padding: 0 8px; background: #FFFFFF">
+<option value="cost">Cost per result</option>
+<option value="provider">Provider</option>
+<option value="output">Output price</option>
+</select>
+</label>
+<label style="display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 600; color: #475569">Show
+<select value="{{show}}" onChange="{{setShow}}" style="height: 44px; border: 1px solid #CBD5E1; border-radius: 10px; padding: 0 8px; background: #FFFFFF">
+<option value="all">All models</option>
+<option value="safe">Personal data OK</option>
+</select>
+</label>
+</div>
+</div>
+
+<div style="background: #EFF6FF; border-radius: 12px; padding: 12px; font-size: 13px; color: #1E3A8A">
+<div class="num">{{profile}}</div>
+<div style="margin-top: 4px; font-weight: 600">{{best}}</div>
+</div>
+
+<div style="overflow-x: auto; margin: 0 -16px; padding: 0 16px">
+<table class="mx" style="width: 600px; font-size: 13px">
+<thead><tr>
+<th scope="col" style="width: 34%">Model</th>
+<th scope="col" style="width: 18%">$ in / out per 1M</th>
+<th scope="col" style="width: 16%">Per result</th>
+<th scope="col" style="width: 16%">Per month</th>
+<th scope="col" style="width: 16%">Personal data</th>
+</tr></thead>
+<tbody>
+<sc-for list="{{rows}}" as="r" hint-placeholder-count="12">
+<tr style="background: {{r.bg}}">
+<th scope="row" style="font-weight: 600">{{r.name}}<div style="font-size: 11px; font-weight: 400; color: #475569; margin-top: 2px">{{r.provider}} · {{r.where}}</div><sc-if value="{{r.isCurrent}}" hint-placeholder-val="{{ false }}"><div style="display: inline-block; margin-top: 4px; font-size: 10.5px; font-weight: 700; color: #FFFFFF; background: #1D4ED8; border-radius: 4px; padding: 1px 6px">Current</div></sc-if></th>
+<td class="num">{{r.price}}<div style="font-size: 11px; color: #475569">{{r.priceNote}}</div></td>
+<td class="num" style="font-weight: 600">{{r.per}}</td>
+<td class="num">{{r.month}}</td>
+<td style="font-weight: 600; color: {{r.pdColor}}">{{r.pd}}</td>
+</tr>
+</sc-for>
+</tbody>
+</table>
+</div>
+
+<div style="font-size: 11.5px; color: #475569; line-height: 1.5">
+<p style="margin: 0 0 6px">Per result = tokens per task × list price × 0.79 GBP. Token counts are estimates until the first 50 live runs replace them with measured numbers.</p>
+<p style="margin: 0 0 6px">DeepSeek prices are off-peak; they double on weekdays 06:00–10:00 UK time. Gemini 3.8 Flash doubles on 1 Jan 2027. Haiku 5.5 rises to $0.50 / $2.50 above 100k-token prompts.</p>
+<p style="margin: 0 0 6px">Qwen, GLM and MiniMax prices are converted from yuan and approximate. "No" means the API stores data in China, so no step with named contacts may use it.</p>
+<p style="margin: 0">Eval scores appear here once a model has been tested on this task.</p>
+</div>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":1900}}'>
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { task: 'draft', sort: 'cost', show: 'all' }; }
+  renderVals() {
+    const tasks = {
+      draft: { inT: 6000, outT: 800, perMonth: 1200, unit: 'passed draft', current: 'Claude Haiku 5.5' },
+      site: { inT: 8500, outT: 400, perMonth: 3000, unit: 'website read', current: 'Claude Opus 5.5' },
+      icp: { inT: 25000, outT: 8000, perMonth: 20, unit: 'URL researched', current: 'Gemini 4 Carbon' },
+      list: { inT: 8000, outT: 2000, perMonth: 200, unit: 'list built', current: 'Gemini 3.8 Flash' },
+      reply: { inT: 1500, outT: 50, perMonth: 600, unit: 'reply sorted', current: 'Claude Opus 5.5' }
+    };
+    const US = 'US', EU = 'EU', CN = 'China';
+    const models = [
+      ['Claude Opus 5.5', 'Anthropic', US, 4, 20, ''],
+      ['Claude Sonnet 5.5', 'Anthropic', US, 2, 10, ''],
+      ['Claude Haiku 5.5', 'Anthropic', US, 0.10, 0.50, 'up to 100k prompt'],
+      ['GPT-6.3 Astra', 'OpenAI', US, 8, 40, ''],
+      ['GPT-6.2 Sol', 'OpenAI', US, 2, 10, ''],
+      ['GPT-6.1 Terra', 'OpenAI', US, 1, 5, ''],
+      ['GPT-6 Luna', 'OpenAI', US, 0.10, 0.50, ''],
+      ['Gemini 4 Carbon', 'Google', US, 4, 20, ''],
+      ['Gemini 4 Hydrogen', 'Google', US, 1.5, 7.5, ''],
+      ['Gemini 3.8 Flash', 'Google', US, 0.75, 3.75, 'doubles 1 Jan'],
+      ['Gemini 3.1 Flash-Lite', 'Google', US, 0.25, 1.5, ''],
+      ['Grok 4.7', 'xAI', US, 2, 6, ''],
+      ['Grok 4.3', 'xAI', US, 1.25, 2.5, ''],
+      ['Mistral Medium 3.5', 'Mistral', EU, 1.5, 7.5, ''],
+      ['Mistral Large 3', 'Mistral', EU, 0.5, 1.5, ''],
+      ['Mistral Small 4', 'Mistral', EU, 0.15, 0.6, ''],
+      ['DeepSeek V4 Pro', 'DeepSeek', CN, 0.66, 1.98, 'off-peak'],
+      ['DeepSeek V4.1 Flash', 'DeepSeek', CN, 0.15, 0.6, 'off-peak'],
+      ['Kimi K3.1 Pro', 'Moonshot', CN, 2, 10, ''],
+      ['MiniMax M3.1 Flash', 'MiniMax', CN, 0.15, 0.6, ''],
+      ['Qwen3.8 Flash', 'Alibaba', CN, 0.11, 0.39, 'approx'],
+      ['GLM-5.3 Flash', 'Zhipu', CN, 0.11, 0.4, 'approx']
+    ];
+    const t = tasks[this.state.task];
+    const gbp = (n) => n >= 1 ? '£' + n.toFixed(2) : n >= 0.01 ? '£' + n.toFixed(3) : '£' + n.toFixed(4);
+    let rows = models.map(([name, provider, where, pin, pout, note]) => {
+      const per = (t.inT * pin + t.outT * pout) / 1e6 * 0.79;
+      const safe = where !== CN;
+      const isCurrent = name === t.current;
+      return {
+        name, provider, where, pin, pout, perN: per,
+        price: '$' + pin + ' / $' + pout, priceNote: note,
+        per: gbp(per), month: gbp(per * t.perMonth),
+        pd: safe ? 'Yes, with DPA' : 'No', pdColor: safe ? '#166534' : '#B91C1C', safe,
+        isCurrent, bg: isCurrent ? '#EFF6FF' : '#FFFFFF'
+      };
+    });
+    if (this.state.show === 'safe') rows = rows.filter((r) => r.safe);
+    if (this.state.sort === 'cost') rows.sort((a, b) => a.perN - b.perN);
+    if (this.state.sort === 'output') rows.sort((a, b) => a.pout - b.pout);
+    if (this.state.sort === 'provider') rows.sort((a, b) => a.provider.localeCompare(b.provider) || a.perN - b.perN);
+    const safeRows = rows.filter((r) => r.safe).slice().sort((a, b) => a.perN - b.perN);
+    const cur = rows.find((r) => r.isCurrent) || null;
+    const cheapest = safeRows[0];
+    let best = 'Cheapest allowed: ' + cheapest.name + ' at ' + cheapest.per + ' per ' + t.unit;
+    if (cur && cheapest.name !== cur.name) best += ' · now ' + cur.name + ' at ' + cur.per + ' (' + gbp((cur.perN - cheapest.perN) * t.perMonth) + ' a month more)';
+    if (cur && cheapest.name === cur.name) best += ' · already in use';
+    return {
+      task: this.state.task, sort: this.state.sort, show: this.state.show,
+      setTask: (e) => this.setState({ task: e.target.value }),
+      setSort: (e) => this.setState({ sort: e.target.value }),
+      setShow: (e) => this.setState({ show: e.target.value }),
+      profile: 'About ' + t.inT.toLocaleString('en-GB') + ' tokens in, ' + t.outT.toLocaleString('en-GB') + ' out per ' + t.unit + ' · ' + t.perMonth.toLocaleString('en-GB') + ' a month',
+      best, rows
+    };
+  }
+}
+</script>
+</body>
+</html>
