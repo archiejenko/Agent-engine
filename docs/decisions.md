@@ -2970,3 +2970,5 @@ Plan: `brain/build-reports/departments-plan.md`.
 - **Doc changes:** `live-cutover.md` gains the Article 14 notice page (Stage 0), the booking link and
   the campaign launch card (Stage 6), and names `offers.json` beside `products.json` for prices (6b), so
   the existing "Blocked by you" settings and the launch approval are steps the drift test covers.
+- **Review change (Archie, PR #16):** opportunity #1 counts as done for the first send once signed; while
+  unpriced it shows "Price not set · blocks first sale" and stays in the first-sale total.

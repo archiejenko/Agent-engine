@@ -50,8 +50,9 @@ the restore points or the engine pause.
 
 ## Judgement calls to check
 
-- **Opportunity #1** shows done only when it's signed *and* priced. It's tagged first-send because the
-  graph path needs the signature; the detail line says prices block distribute only.
+- **Opportunity #1** (changed in review, Archie 2026-12-21): done for the first send once it's signed. If
+  it's signed but not priced it shows Done with a second line, "Price not set · blocks first sale", and
+  counts in the first-sale total until P1, P2 and the setup fee are set. Still one step, as in the doc.
 - **Smartlead key step** covers both `SMARTLEAD_API_KEY` and `SMARTLEAD_WEBHOOK_SECRET`, because it's
   one tick box in the doc. Only the API key is enforced by the sender itself.
 - **Real sender details** needs a from address not on `.invalid` and a UK postcode in the postal
@@ -60,7 +61,7 @@ the restore points or the engine pause.
 
 ## Tests
 
-- `apps/api/src/golive.test.ts` (15 tests):
+- `apps/api/src/golive.test.ts` (16 tests):
   - drift: every tick box in an unfolded stage maps to exactly one step and back;
   - stage order;
   - folded stages' tick-box counts;
@@ -69,6 +70,7 @@ the restore points or the engine pause.
   - nothing unrecorded counts as done;
   - first-send ordering;
   - a confirmed step shows its date;
+  - opportunity #1: unsigned, signed without prices (Done plus the first-sale line), signed and priced;
   - each check flips on its record;
   - "paused by you";
   - the five settings keep their leads and the holdout never counts;

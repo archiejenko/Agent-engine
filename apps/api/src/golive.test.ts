@@ -4,8 +4,10 @@ import {
   loadGoLiveConfig,
   loadGoLiveConfirmed,
   loadInfraConfig,
+  loadOpportunity1,
   loadSendRulesConfig,
 } from "@ae/config";
+import type { OpportunityConfig } from "@ae/contracts";
 import { allocateForTest, K, type KeyView } from "@ae/infra";
 import { envKeyStore } from "@ae/ports";
 import type { Storage } from "@ae/storage";
@@ -292,6 +294,49 @@ describe("goLiveView", () => {
     for (const id of ids) expect(step(after, id).status, id).toBe("done");
     // Unpaused heartbeats aren't faked: still not done, and the detail says which.
     expect(step(after, "s1.runtime_health").status).toBe("not_done");
+  });
+
+  it("opportunity #1: done for the first send once signed; until priced it still blocks the first sale", async () => {
+    const opp = loadOpportunity1();
+    const priced: OpportunityConfig = {
+      ...opp,
+      route: { ...opp.route, offer: { ...opp.route.offer, setup_gbp: 149 } },
+      arms: {
+        ...opp.arms,
+        price: opp.arms.price.map((a, i) => ({ ...a, monthly_gbp: 30 + i * 10 })),
+      },
+    };
+    // Unsigned: not done, on the first-send list, and the missing price counts for the first sale.
+    const unsigned = await view({ confirmed: { confirmed: [] } });
+    const u = step(unsigned, "s6.opportunity_1");
+    expect([u.status, u.detail, u.sale_open]).toEqual([
+      "not_done",
+      "v1 not signed",
+      "Price not set · blocks first sale",
+    ]);
+    expect(unsigned.first_send.steps.map((x) => x.id)).toContain("s6.opportunity_1");
+
+    // Signed (Archie's approval on record), no prices: done for the first send, open for the sale.
+    // A signed version on record (the test allocation signs one); the config points at it.
+    const a = await allocateForTest(storage, loadInfraConfig(), ["10000009"], { synthetic: false });
+    const row = await storage.portfolio.opportunities.get(a.opportunity_id, a.version);
+    expect(row?.approval_id).toBe(a.approval_id);
+    const on = { opportunity_id: a.opportunity_id, version: a.version };
+    const signed = await view({ confirmed: { confirmed: [] }, opportunity: { ...opp, ...on } });
+    const sg = step(signed, "s6.opportunity_1");
+    expect([sg.status, sg.detail, sg.sale_open]).toEqual([
+      "done",
+      `v${a.version} signed`,
+      "Price not set · blocks first sale",
+    ]);
+    expect(signed.first_send.steps.map((x) => x.id)).not.toContain("s6.opportunity_1");
+    expect(signed.first_sale_left).toBe(unsigned.first_sale_left);
+
+    // Signed and priced: done, no second line, out of the first-sale total.
+    const done = await view({ confirmed: { confirmed: [] }, opportunity: { ...priced, ...on } });
+    const d = step(done, "s6.opportunity_1");
+    expect([d.status, d.sale_open]).toEqual(["done", null]);
+    expect(done.first_sale_left).toBe(signed.first_sale_left - 1);
   });
 
   it("the runtime-health step says when the engine is paused by you", async () => {

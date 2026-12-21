@@ -52,6 +52,8 @@ export interface GoLiveStepView {
   /** Leads this step holds back (the five original "Blocked by you" settings only). */
   leads: number | null;
   leads_note: string | null;
+  /** A step done for the first send but still blocking the first sale: the second line to show. */
+  sale_open: string | null;
 }
 
 export interface GoLiveStageView {
@@ -108,6 +110,8 @@ interface Result {
   done: boolean;
   detail: string | null;
   blocker?: Blocker;
+  /** Done for the first send, but still open for the first sale (shown as a second line). */
+  sale_open?: string;
 }
 
 const MIN = 60_000;
@@ -237,13 +241,12 @@ export async function goLiveView(d: GoLiveDeps): Promise<GoLiveView> {
       const sig = await signatureFor(s, opp.opportunity_id, opp.version);
       const prices =
         opp.arms.price.every((a) => a.monthly_gbp !== null) && opp.route.offer.setup_gbp !== null;
-      const missing = [
-        !sig && `v${opp.version} not signed`,
-        !prices && "prices not set (they block distribute only)",
-      ].filter(Boolean);
+      // Archie's PR #16 review: the first send needs the signature only; until P1, P2 and the setup
+      // fee are set, the step stays open for the first sale (a second line, and the first-sale total).
       return {
-        done: !!sig && prices,
-        detail: missing.length ? missing.join(" · ") : `v${opp.version} signed, prices set`,
+        done: !!sig,
+        detail: sig ? `v${opp.version} signed` : `v${opp.version} not signed`,
+        ...(prices ? {} : { sale_open: "Price not set · blocks first sale" }),
       };
     },
     footer_wording: async () => {
@@ -341,6 +344,7 @@ export async function goLiveView(d: GoLiveDeps): Promise<GoLiveView> {
         : null,
       leads: null as number | null,
       leads_note: null as string | null,
+      sale_open: null as string | null,
     };
     if (st.check) {
       const r = await run(st.check as GoLiveCheck);
@@ -352,6 +356,7 @@ export async function goLiveView(d: GoLiveDeps): Promise<GoLiveView> {
         confirmed_on: null,
         leads: r.blocker ? r.blocker.leads : null,
         leads_note: r.blocker ? r.blocker.leads_note : null,
+        sale_open: r.sale_open ?? null,
       });
     } else {
       const c = mine.get(st.id);
@@ -376,7 +381,9 @@ export async function goLiveView(d: GoLiveDeps): Promise<GoLiveView> {
 
   return {
     first_send: { left: firstSend.length, steps: firstSend },
-    first_sale_left: views.filter((v) => v.blocks === "first_sale" && v.status !== "done").length,
+    first_sale_left: views.filter(
+      (v) => (v.blocks === "first_sale" && v.status !== "done") || v.sale_open !== null,
+    ).length,
     role_only_line: cfg.role_only_line,
     totals: {
       done: views.filter((v) => v.status === "done").length,

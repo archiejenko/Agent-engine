@@ -29,6 +29,7 @@ export interface GoLiveStep {
   confirmed_on: string | null;
   leads: number | null;
   leads_note: string | null;
+  sale_open: string | null;
 }
 export interface GoLive {
   first_send: { left: number; steps: GoLiveStep[] };
@@ -215,6 +216,11 @@ function GoLiveRow({ x, showBlocks }: { x: GoLiveStep; showBlocks: boolean }) {
         )}
         <span className="gl-ask">{x.ask}</span>
         {x.detail && <span className="gl-detail">{x.detail}</span>}
+        {x.sale_open && (
+          <span className="gl-sale-open" data-testid="sale-open">
+            {x.sale_open}
+          </span>
+        )}
         {x.leads !== null && x.leads_note && (
           <span className="gl-detail">
             {x.leads} lead{x.leads === 1 ? "" : "s"} held · {x.leads_note}
