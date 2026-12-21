@@ -319,7 +319,6 @@ describe("goLiveView", () => {
     const v = await view({
       confirmed: { confirmed: [] },
       blockers: await goLiveBlockers(storage, { cfg: set }),
-      sendRules: set,
     });
     expect(step(v, "s6.booking_link").status).toBe("done");
   });

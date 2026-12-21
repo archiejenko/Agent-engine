@@ -11,10 +11,8 @@ import {
   loadOfferCopyConfig,
   loadOpportunity1,
   loadProductsConfig,
-  loadSendRulesConfig,
   type OfferCopyConfig,
   type ProductsConfig,
-  type SendRulesConfig,
 } from "@ae/config";
 import type { OpportunityConfig } from "@ae/contracts";
 import { K, type KeyView, queuePaused, signatureFor } from "@ae/infra";
@@ -90,7 +88,7 @@ export type GoLiveVar = (typeof GOLIVE_VARS)[number];
 export interface GoLiveDeps {
   storage: Storage;
   now: Date;
-  /** The original five settings, with the leads each holds. */
+  /** The original five settings (send-rules.json, offers.json), with the leads each holds. */
   blockers: Blockers;
   /** A Worker var by name (only the names in GOLIVE_VARS are ever asked for). */
   vars: (name: GoLiveVar) => string;
@@ -98,7 +96,6 @@ export interface GoLiveDeps {
   keys: () => Promise<KeyView[]>;
   cfg?: GoLiveConfig;
   confirmed?: GoLiveConfirmed;
-  sendRules?: SendRulesConfig;
   infra?: InfraConfig;
   products?: ProductsConfig;
   offerCopy?: OfferCopyConfig;
@@ -122,7 +119,6 @@ const UK_POSTCODE = /\b[A-Z]{1,2}\d[A-Z\d]? ?\d[A-Z]{2}\b/i;
 export async function goLiveView(d: GoLiveDeps): Promise<GoLiveView> {
   const cfg = d.cfg ?? loadGoLiveConfig();
   const confirmed = d.confirmed ?? loadGoLiveConfirmed(undefined, cfg);
-  const send = d.sendRules ?? loadSendRulesConfig();
   const infra = d.infra ?? loadInfraConfig();
   const products = d.products ?? loadProductsConfig();
   const offerCopy = d.offerCopy ?? loadOfferCopyConfig();

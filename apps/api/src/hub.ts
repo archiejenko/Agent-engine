@@ -323,7 +323,6 @@ export async function hubView(
       storage,
       now: o.now,
       blockers: blocked,
-      sendRules,
       infra,
       vars: o.golive?.vars ?? (() => ""),
       keys: o.golive?.keys ?? (async () => []),
