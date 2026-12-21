@@ -8,11 +8,13 @@ import {
   type SendRulesConfig,
 } from "@ae/config";
 import type { OffersConfig } from "@ae/contracts";
-import { K, queuePaused } from "@ae/infra";
+import { K, KeyRing, type KeyView, queuePaused } from "@ae/infra";
 import { type FUNNEL_STEPS, missions, revenueSince, tracks } from "@ae/nodes";
+import type { KeyStore } from "@ae/ports";
 import type { Storage } from "@ae/storage";
 import type { Hono } from "hono";
 import { z } from "zod";
+import { type GoLiveVar, goLiveView, varsFrom } from "./golive.ts";
 import { withNames } from "./needs-you.ts";
 import { runwayFigures } from "./panels.ts";
 
@@ -250,7 +252,13 @@ export async function agentRows(
 
 export async function hubView(
   storage: Storage,
-  o: { now: Date; includeSynthetic?: boolean; agents?: AgentsConfig } = { now: new Date() },
+  o: {
+    now: Date;
+    includeSynthetic?: boolean;
+    agents?: AgentsConfig;
+    /** The go-live checklist's Worker vars and key list (none: vars read empty, no keys saved). */
+    golive?: { vars?: (name: GoLiveVar) => string; keys?: () => Promise<KeyView[]> };
+  } = { now: new Date() },
 ) {
   const includeSynthetic = o.includeSynthetic ?? false;
   const day = `${o.now.toISOString().slice(0, 10)}T00:00:00.000Z`;
@@ -259,6 +267,8 @@ export async function hubView(
   const infra = loadInfraConfig();
   const sendRules = loadSendRulesConfig();
   const live = loadMissionsConfig();
+
+  const blocked = await goLiveBlockers(storage, { cfg: sendRules });
 
   // Engine strip.
   const kill = {
@@ -308,7 +318,16 @@ export async function hubView(
       queue_paused: kill.queue_paused,
       incidents_open: incidents.length,
     },
-    blocked: await goLiveBlockers(storage, { cfg: sendRules }),
+    blocked,
+    golive: await goLiveView({
+      storage,
+      now: o.now,
+      blockers: blocked,
+      sendRules,
+      infra,
+      vars: o.golive?.vars ?? (() => ""),
+      keys: o.golive?.keys ?? (async () => []),
+    }),
     money: {
       binding_cap: "global" as const,
       cap_gbp: infra.caps.global_per_day_gbp,
@@ -344,16 +363,31 @@ const Query = z.object({ synthetic: z.enum(["0", "1"]).optional() });
 export function mountHub(
   // biome-ignore lint/suspicious/noExplicitAny: the app's env type is generic across runtimes.
   app: Hono<any>,
-  deps: { storage: (env: unknown) => Storage; now?: () => Date },
+  deps: {
+    storage: (env: unknown) => Storage;
+    now?: () => Date;
+    /** Where keys are saved: the checklist asks only whether each is saved (KeyRing.list, no values). */
+    keys?: (env: unknown) => KeyStore;
+  },
 ) {
   app.get("/api/hub", async (c) => {
     const q = Query.safeParse(c.req.query());
     if (!q.success) return c.json({ error: "bad_request" }, 400);
     c.header("cache-control", "no-store");
+    const storage = deps.storage(c.env);
     return c.json(
-      await hubView(deps.storage(c.env), {
+      await hubView(storage, {
         now: deps.now?.() ?? new Date(),
         includeSynthetic: q.data.synthetic === "1",
+        golive: {
+          vars: varsFrom(c.env),
+          ...(deps.keys
+            ? {
+                keys: () =>
+                  new KeyRing((deps.keys as (e: unknown) => KeyStore)(c.env), storage).list(),
+              }
+            : {}),
+        },
       }),
     );
   });

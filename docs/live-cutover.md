@@ -34,6 +34,10 @@ call, with the screen date stored per number, like the email suppression list.
 - [ ] **Privacy notice** on ejtech.co.uk covering: where company and director data comes from
   (Companies House, the company's own website), what we keep and for how long, the suppression list,
   how to object. Link it from every email footer, letter and demo page.
+- [ ] **Article 14 notice page** for named people (decision D11): publish the page that tells a named
+  director we hold their work email and why, then set its URL in `send-rules.json` →
+  `named_person.notice_url`. It's checked live (it must answer 200) before each named-person send. Until it
+  and the LIA are set, emails go to role addresses only (info@, hello@).
 - [ ] **Demo-page privacy line** (already on every sample page): "records that it was opened and for how
   long. No cookies… no IP address or device details". Confirm it matches the notice above.
 - [ ] **Claim-this-site terms**: solicitor's read of `products.json` → `claim_site.terms` (draft): B2B
@@ -209,6 +213,8 @@ Keys and accounts
 - [ ] Email provider account + API key: **Smartlead** → `SMARTLEAD_API_KEY` in Controls → Keys, and the
   webhook signing secret → `SMARTLEAD_WEBHOOK_SECRET`. The real `EmailSender` adapter is integrations
   phase I3, built inside v4 Phase 3
+- [ ] **Booking link for positive replies**: a calendar link → `send-rules.json` → `reply.booking_url`.
+  Without it a positive reply is sent the checkout link of a priced, ready offer instead.
 - [ ] Inbox access for replies (provider inbound webhook or IMAP) → needs a real `Inbox` adapter
 - [ ] Your real sender details in `packages/config/src/infra.json` → `sender`: from address, company name, **postal address** (letters must identify you; it's printed on every letter)
 - [ ] **Trading disclosures** in `infra.json` → `sender.legal`: EJTECH's exact registered name, company number and registered office (currently placeholders `00000000` / "Registered office placeholder"). They print on every letter, email footer and demo page; real sends refuse to run and Letters says "Don't print yet" until they're set
@@ -229,6 +235,8 @@ Verify against current guidance
   fine; it's reported separately.
 
 Live run
+- [ ] **Launch the campaign on its launch card** (Needs you, on the dashboard only): a campaign sends nothing
+  until you approve its launch there, with your approval on record
 - [ ] First 5 real emails: turn the global kill switch off, approve each by hand, check each arrives with sender details + opt-out; reply "no thanks" from a test inbox and confirm suppression
 - [ ] Before the first batch: print one letter and check the opt-out line is readable, type its short URL on a phone and opt out (check `entity:<number>` appears in suppressions), and email the code to your inbox address and check the same. Then remove the test suppression
 - [ ] **Outbound Phase 9 letters (Archie, 2026-12-07):** letters for map-found businesses stay off
@@ -245,7 +253,8 @@ Keys and accounts (Stripe in **test mode only**: a live key switches card paymen
   `STRIPE_WEBHOOK_SECRET`; var `PUBLIC_BASE_URL` (the claim-sites host)
 - [ ] Webhook endpoint `https://<public host>/webhooks/stripe` with events `checkout.session.completed`,
   `invoice.paid`, `customer.subscription.deleted`, `charge.refunded`
-- [ ] Your prices → `products.json` → `claim_site.setup_fee_gbp`, `monthly_gbp`; the claim-sites host →
+- [ ] Your prices → `products.json` → `claim_site.setup_fee_gbp`, `monthly_gbp`, and the offer price in
+  `offers.json` (marked `assumed` until you set it); the claim-sites host →
   `claim_site.base_url` (a subdomain of ejtech.co.uk that never sends email, D6)
 - [ ] Route `/claim/*`, `/public/claim/*` and `/s/*` on that host to the Worker **without** Access
 

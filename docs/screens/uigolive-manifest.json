@@ -1,0 +1,62 @@
+[
+  {
+    "file": "uigolive-hub-390.png",
+    "route": "/",
+    "width": 390,
+    "data": "seeded"
+  },
+  {
+    "file": "uigolive-hub-stages-open-390.png",
+    "route": "/",
+    "width": 390,
+    "data": "seeded"
+  },
+  {
+    "file": "uigolive-hub-390-empty.png",
+    "route": "/",
+    "width": 390,
+    "data": "empty"
+  },
+  {
+    "file": "uigolive-hub-stages-open-390-empty.png",
+    "route": "/",
+    "width": 390,
+    "data": "empty"
+  },
+  {
+    "file": "uigolive-hub-390-sample.png",
+    "route": "/",
+    "width": 390,
+    "data": "sample"
+  },
+  {
+    "file": "uigolive-hub-1440.png",
+    "route": "/",
+    "width": 1440,
+    "data": "seeded"
+  },
+  {
+    "file": "uigolive-hub-stages-open-1440.png",
+    "route": "/",
+    "width": 1440,
+    "data": "seeded"
+  },
+  {
+    "file": "uigolive-hub-1440-empty.png",
+    "route": "/",
+    "width": 1440,
+    "data": "empty"
+  },
+  {
+    "file": "uigolive-hub-stages-open-1440-empty.png",
+    "route": "/",
+    "width": 1440,
+    "data": "empty"
+  },
+  {
+    "file": "uigolive-hub-1440-sample.png",
+    "route": "/",
+    "width": 1440,
+    "data": "sample"
+  }
+]

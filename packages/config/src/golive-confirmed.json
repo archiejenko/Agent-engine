@@ -1,0 +1,4 @@
+{
+  "_note": "Go-live steps Archie confirms by hand (nothing else records them). Archie edits this file by pull request; the app only reads it. Each entry: step_id (from golive.json, a step with no check), confirmed_on (YYYY-MM-DD), note. A listed step shows 'Done · you confirmed on <date>'.",
+  "confirmed": []
+}

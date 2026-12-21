@@ -2949,3 +2949,24 @@ Plan: `brain/build-reports/departments-plan.md`.
 - **Why:** the gate issues 7-day codes and decision deadlines on a fake clock (2026-12-14 07:30 UTC)
   while the webhook judged them by the real one, so from 2026-12-21 07:30 UTC every code was already
   expired and the gate failed on main. Production never sets the field, so its behaviour is unchanged.
+
+## 2026-12-21: the go-live checklist on the Hub (read-only)
+
+- **What:** "Blocked by you" becomes the go-live list. Every tick box in `docs/live-cutover.md` is one
+  step in `packages/config/src/golive.json` (101 steps; Stages 7, 8 and Ongoing are one folded line each).
+  Each step names a read-only check (`apps/api/src/golive.ts`: config, storage, a non-secret Worker var,
+  or whether a key is saved), or none. A step with no record shows grey "You confirm" and never counts as
+  done unless Archie lists it in `packages/config/src/golive-confirmed.json` (by pull request), which
+  shows "Done · you confirmed on <date>". "Before the first real send" lists the open steps the first
+  email can't go without, longest lead time first, then cutover order. Lead times appear only where the
+  doc states one (the 4–6 week warm-up).
+- **Why:** Archie (2026-12-21) wants one ordered list of what's left before the first 50 real sends, with
+  what each step needs from him and which steps block the first send. Reading only (no runtime ticks)
+  keeps it free of new behaviour.
+- **Rules kept:** a confirmation can't override a step that has a record (the loader refuses it), so the
+  list never says done when the engine would still refuse. Keys are read through `KeyRing.list()` (names
+  and a saved flag, no values; rule 20). Worker vars are read from a fixed list of non-secret names. A
+  test keeps `golive.json` in step with the doc, and one checks every `golive-confirmed.json` step_id.
+- **Doc changes:** `live-cutover.md` gains the Article 14 notice page (Stage 0), the booking link and
+  the campaign launch card (Stage 6), and names `offers.json` beside `products.json` for prices (6b), so
+  the existing "Blocked by you" settings and the launch approval are steps the drift test covers.

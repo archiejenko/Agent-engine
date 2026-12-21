@@ -16,6 +16,34 @@ interface Blocker {
   leads: number;
   leads_note: string;
 }
+export interface GoLiveStep {
+  id: string;
+  stage: string;
+  title: string;
+  ask: string;
+  blocks: "first_send" | "first_sale" | null;
+  lead_time: { text: string; min_weeks: number; max_weeks: number } | null;
+  status: "done" | "not_done" | "confirm";
+  source: "record" | "you" | "none";
+  detail: string | null;
+  confirmed_on: string | null;
+  leads: number | null;
+  leads_note: string | null;
+}
+export interface GoLive {
+  first_send: { left: number; steps: GoLiveStep[] };
+  first_sale_left: number;
+  role_only_line: string;
+  totals: { done: number; total: number; confirm: number };
+  stages: {
+    id: string;
+    title: string;
+    done: number;
+    total: number;
+    folded: { line: string; steps_in_doc: number } | null;
+    steps: GoLiveStep[];
+  }[];
+}
 export interface HubAgent {
   id: string;
   title: string;
@@ -30,6 +58,7 @@ export interface Hub {
   synthetic_included: boolean;
   engine: { dry_run: boolean; queue_paused: boolean; incidents_open: number };
   blocked: { open: number; leads_held: number; items: Blocker[] };
+  golive: GoLive;
   money: {
     binding_cap: string;
     cap_gbp: number;
@@ -162,41 +191,122 @@ export function Failed({ what, err, retry }: { what: string; err: string; retry:
   );
 }
 
-function BlockedCard({ b }: { b: Hub["blocked"] }) {
-  const open = b.items.filter((x) => x.status === "blocked");
-  if (!open.length)
-    return (
-      <section className="hub-card" data-testid="blocked-by-you" data-open="0">
-        <h2 className="hub-h">Blocked by you</h2>
-        <p className="muted small">Nothing: every go-live setting is filled in.</p>
-      </section>
-    );
+const STATUS_WORD: Record<GoLiveStep["status"], string> = {
+  done: "Done",
+  not_done: "Not done",
+  confirm: "You confirm",
+};
+const BLOCKS_WORD = { first_send: "Blocks first send", first_sale: "Blocks first sale" } as const;
+
+function stepStatus(x: GoLiveStep) {
+  return x.status === "done" && x.source === "you"
+    ? `Done · you confirmed on ${x.confirmed_on}`
+    : STATUS_WORD[x.status];
+}
+
+/** One go-live step: status, title, what it needs from Archie, and what the record says. */
+function GoLiveRow({ x, showBlocks }: { x: GoLiveStep; showBlocks: boolean }) {
   return (
-    <section className="hub-blocked" data-testid="blocked-by-you" data-open={open.length}>
+    <li className="gl-step" data-step={x.id} data-status={x.status}>
+      <span className="gl-main">
+        <span className="gl-title">{x.title}</span>
+        {x.lead_time && x.status !== "done" && (
+          <span className="gl-lead">takes ~{x.lead_time.text}, start first</span>
+        )}
+        <span className="gl-ask">{x.ask}</span>
+        {x.detail && <span className="gl-detail">{x.detail}</span>}
+        {x.leads !== null && x.leads_note && (
+          <span className="gl-detail">
+            {x.leads} lead{x.leads === 1 ? "" : "s"} held · {x.leads_note}
+          </span>
+        )}
+      </span>
+      <span className="gl-tags">
+        <span className="gl-status" data-status={x.status}>
+          {stepStatus(x)}
+        </span>
+        {showBlocks && x.blocks && (
+          <span className="gl-blocks" data-blocks={x.blocks}>
+            {BLOCKS_WORD[x.blocks]}
+          </span>
+        )}
+      </span>
+    </li>
+  );
+}
+
+/**
+ * "Blocked by you", extended into the go-live checklist (Archie, 2026-12-21): the steps that block the
+ * first real send (longest lead time first), then every stage of docs/live-cutover.md in order. Every
+ * status is read on the server; a step nothing records stays grey ("You confirm") and never counts as
+ * done unless Archie listed it in golive-confirmed.json. Read-only: nothing here changes anything.
+ */
+function GoLiveCard({ g, leadsHeld }: { g: GoLive; leadsHeld: number }) {
+  const left = g.first_send.left;
+  return (
+    <section
+      className={left ? "hub-blocked gl" : "hub-card gl"}
+      data-testid="blocked-by-you"
+      data-open={left}
+    >
       <div className="hub-row">
         <h2>
-          Blocked by you · {open.length} setting{open.length === 1 ? "" : "s"}
+          Blocked by you ·{" "}
+          {left
+            ? `${left} step${left === 1 ? "" : "s"} before the first real send`
+            : "nothing blocks the first real send"}
         </h2>
         <span className="num small">
-          {b.leads_held} lead{b.leads_held === 1 ? "" : "s"} held
+          {leadsHeld} lead{leadsHeld === 1 ? "" : "s"} held
         </span>
       </div>
-      <ul>
-        {open.map((x) => (
-          <li key={x.key} className="hub-blocker" data-blocker={x.key}>
-            <span>
-              {x.title}
-              <span className="hub-why">
-                {x.leads_note} · set in {x.setting}
+      {left > 0 && (
+        <>
+          <h3 className="gl-h">Before the first real send</h3>
+          <ol className="gl-list" data-testid="golive-first-send">
+            {g.first_send.steps.map((x) => (
+              <GoLiveRow key={x.id} x={x} showBlocks={false} />
+            ))}
+          </ol>
+        </>
+      )}
+      <p className="gl-note" data-testid="golive-role-only">
+        {g.role_only_line}
+      </p>
+      <p className="gl-sum small">
+        {g.totals.done} of {g.totals.total} cutover steps done · {g.totals.confirm} for you to
+        confirm · {g.first_sale_left} block the first sale
+      </p>
+      <div className="gl-stages" data-testid="golive-stages">
+        {g.stages.map((st) =>
+          st.folded ? (
+            <p key={st.id} className="gl-folded" data-stage={st.id}>
+              <span className="gl-title">
+                {st.id === "ongoing" ? st.title : `Stage ${st.id} · ${st.title}`}
               </span>
-            </span>
-            <span className="num hub-n">
-              {x.leads}
-              <span className="sr-only"> leads held</span>
-            </span>
-          </li>
-        ))}
-      </ul>
+              <span className="gl-detail">
+                {st.folded.line} {st.folded.steps_in_doc} steps in the cutover doc.
+              </span>
+            </p>
+          ) : (
+            <details key={st.id} className="gl-stage" data-stage={st.id}>
+              <summary>
+                <span>
+                  Stage {st.id} · {st.title}
+                </span>
+                <span className="num small">
+                  {st.done} of {st.total} done
+                </span>
+              </summary>
+              <ul className="gl-list">
+                {st.steps.map((x) => (
+                  <GoLiveRow key={x.id} x={x} showBlocks />
+                ))}
+              </ul>
+            </details>
+          ),
+        )}
+      </div>
     </section>
   );
 }
@@ -508,7 +618,7 @@ export function HubPage() {
   return (
     <div className="hub" data-testid="hub">
       {hub.err && <Failed what="the Hub" err={hub.err} retry={hub.load} />}
-      {hub.data && <BlockedCard b={hub.data.blocked} />}
+      {hub.data && <GoLiveCard g={hub.data.golive} leadsHeld={hub.data.blocked.leads_held} />}
       {dec.err && <Failed what="Needs you" err={dec.err} retry={dec.load} />}
       {dec.data && <NeedsYou v={dec.data} reload={reload} />}
       {hub.data && (
