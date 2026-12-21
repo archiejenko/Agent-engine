@@ -2940,3 +2940,12 @@ Plan: `brain/build-reports/departments-plan.md`.
   3% demotion line instead of at it.
 - **Correction:** the Phase 2–3 gate note said notes and never-contact were on the old company page.
   They weren't anywhere; they are now on the new panel, through routes that already existed.
+
+## 2026-12-21: the Telegram webhook takes an optional clock (core build Phase 3 gate fix)
+
+- **What:** `AppDeps.telegram.now` (optional). The webhook uses it for the update, the decisions it
+  settles and `enforcePauses`; absent, it is `() => new Date()`, the real clock, as before. The core
+  build Phase 3 gate passes its fake clock, and makes its deliberately expired code from that clock.
+- **Why:** the gate issues 7-day codes and decision deadlines on a fake clock (2026-12-14 07:30 UTC)
+  while the webhook judged them by the real one, so from 2026-12-21 07:30 UTC every code was already
+  expired and the gate failed on main. Production never sets the field, so its behaviour is unchanged.
