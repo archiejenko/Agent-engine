@@ -672,3 +672,48 @@ describe("gate review of UI Phases 2–3 (Archie, 2026-12-20)", () => {
     await p.context().close();
   }, 60_000);
 });
+
+describe("go-live checklist in Blocked by you (Archie, 2026-12-21)", () => {
+  it("lists the first-send steps by lead time, the role-only line, and every stage in order", async () => {
+    const p = await open(seededUrl, "/");
+    await p.waitForSelector('[data-testid="golive-first-send"] .gl-step');
+    const first = p.locator('[data-testid="golive-first-send"] .gl-step');
+    expect(await first.first().getAttribute("data-step")).toBe("s6.domains");
+    expect(await first.first().textContent()).toContain("takes ~4–6 weeks, start first");
+    expect(await p.textContent('[data-testid="golive-role-only"]')).toBe(
+      "First sends go to role addresses only until the LIA and notice page are set.",
+    );
+    const stages = await p
+      .locator('[data-testid="golive-stages"] [data-stage]')
+      .evaluateAll((els) => els.map((e) => e.getAttribute("data-stage")));
+    expect(stages).toEqual([
+      "1",
+      "1b",
+      "1c",
+      "1d",
+      "2",
+      "3",
+      "4",
+      "5",
+      "0",
+      "6",
+      "6b",
+      "7",
+      "8",
+      "ongoing",
+    ]);
+    // A stage opens to its steps; an unrecorded step is grey "You confirm", never "Done".
+    await p.click('[data-testid="golive-stages"] details[data-stage="0"] summary');
+    const ico = p.locator('[data-step="s0.ico"]');
+    expect(await ico.getAttribute("data-status")).toBe("confirm");
+    expect(await ico.locator(".gl-status").textContent()).toBe("You confirm");
+    await p.click('[data-testid="golive-stages"] details[data-stage="6"] summary');
+    expect(await p.locator('[data-step="s6.booking_link"] .gl-blocks').textContent()).toBe(
+      "Blocks first sale",
+    );
+    // Nothing overflows sideways at 390 px.
+    const wide = await p.evaluate(() => document.documentElement.scrollWidth);
+    expect(wide).toBeLessThanOrEqual(W);
+    await p.context().close();
+  }, 60_000);
+});

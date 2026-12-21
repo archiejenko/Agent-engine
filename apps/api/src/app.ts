@@ -752,7 +752,7 @@ export function createApp(deps: AppDeps) {
   mountResearch(app, { storage: deps.storage });
   mountQueue(app, { storage: deps.storage });
   mountCockpit(app, { storage: deps.storage });
-  mountHub(app, { storage: deps.storage });
+  mountHub(app, { storage: deps.storage, keys: deps.keys ?? (() => fallbackKeys) });
   mountUiRoutes(app, { storage: deps.storage });
   mountAnalytics(app, { storage: deps.storage, by: accessUser });
   mountClaims(app, {

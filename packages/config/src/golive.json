@@ -1,0 +1,999 @@
+{
+  "_note": "Go-live checklist on the Hub (Archie, 2026-12-21). One step per tick box in docs/live-cutover.md, in the doc's stage order (a test keeps them in step). `doc` is the start of the step's tick-box line (or numbered item) in the doc. `check` names a read-only check in apps/api/src/golive.ts; null means nothing records the step, so it shows grey as 'you confirm' and never counts as done unless it's listed in golive-confirmed.json. `blocks`: first_send (the first real email can't go without it) or first_sale (the first payment can't). `lead_time` only where the cutover doc states a duration, quoted in `doc`. Folded stages show one line each.",
+  "version": 1,
+  "doc_path": "docs/live-cutover.md",
+  "stages": [
+    {
+      "id": "1",
+      "title": "Cloudflare"
+    },
+    {
+      "id": "1b",
+      "title": "Keys"
+    },
+    {
+      "id": "1c",
+      "title": "Replies inbox"
+    },
+    {
+      "id": "1d",
+      "title": "GitHub settings"
+    },
+    {
+      "id": "2",
+      "title": "Companies House"
+    },
+    {
+      "id": "3",
+      "title": "Anthropic"
+    },
+    {
+      "id": "4",
+      "title": "Ingestion"
+    },
+    {
+      "id": "5",
+      "title": "Real drafts and prompt tests"
+    },
+    {
+      "id": "0",
+      "title": "Legal groundwork"
+    },
+    {
+      "id": "6",
+      "title": "Email and letters"
+    },
+    {
+      "id": "6b",
+      "title": "Claim this site"
+    },
+    {
+      "id": "7",
+      "title": "x402",
+      "folded": {
+        "steps_in_doc": 14,
+        "line": "Paid checks for AI agents. Not on the first-send path."
+      }
+    },
+    {
+      "id": "8",
+      "title": "Stripe (monitoring and the human report)",
+      "folded": {
+        "steps_in_doc": 8,
+        "line": "Frozen revenue paths. Not on the first-send path."
+      }
+    },
+    {
+      "id": "ongoing",
+      "title": "Ongoing (once live)",
+      "folded": {
+        "steps_in_doc": 3,
+        "line": "Nightly runs, weight suggestions and backtests, once sends are live."
+      }
+    }
+  ],
+  "role_only_line": "First sends go to role addresses only until the LIA and notice page are set.",
+  "steps": [
+    {
+      "id": "s1.workers_paid",
+      "stage": "1",
+      "title": "Cloudflare on Workers Paid",
+      "doc": "Cloudflare account on Workers Paid",
+      "ask": "Confirm the account is on Workers Paid ($5/month).",
+      "check": null,
+      "blocks": null
+    },
+    {
+      "id": "s1.wrangler_login",
+      "stage": "1",
+      "title": "Deploy access for wrangler",
+      "doc": "`wrangler login` on your laptop",
+      "ask": "Confirm wrangler is logged in, or the deploy token is a GitHub secret.",
+      "check": null,
+      "blocks": null
+    },
+    {
+      "id": "s1.access_app",
+      "stage": "1",
+      "title": "Cloudflare Access app",
+      "doc": "Cloudflare Access app covering",
+      "ask": "Copy the Access AUD tag and team domain into wrangler.jsonc vars.",
+      "check": "access_vars",
+      "blocks": null
+    },
+    {
+      "id": "s1.deploy_check",
+      "stage": "1",
+      "title": "Deploy and check behind Access",
+      "doc": "`pnpm cf:deploy`, fill in the Access vars",
+      "ask": "Open the engine logged out (blocked) and logged in (health ok).",
+      "check": null,
+      "blocks": null
+    },
+    {
+      "id": "s1.d1_migrations",
+      "stage": "1",
+      "title": "D1 core migrations applied",
+      "doc": "D1 database `agent-engine` created",
+      "ask": "Run the Deploy workflow: it applies the migrations.",
+      "check": "migrations_core_24",
+      "blocks": null
+    },
+    {
+      "id": "s1.queues",
+      "stage": "1",
+      "title": "Queues ae-jobs and ae-jobs-dlq",
+      "doc": "Queues `ae-jobs` and `ae-jobs-dlq` exist",
+      "ask": "Confirm both queues exist (wrangler queues list).",
+      "check": null,
+      "blocks": null
+    },
+    {
+      "id": "s1.cron",
+      "stage": "1",
+      "title": "Cron Trigger on the Worker",
+      "doc": "The Cron Trigger (every 5 min) appears",
+      "ask": "Confirm the 5-minute Cron Trigger shows on the Worker (cleared while the engine is paused).",
+      "check": null,
+      "blocks": null
+    },
+    {
+      "id": "s1.durable_objects",
+      "stage": "1",
+      "title": "Durable Objects and Workflow exist",
+      "doc": "Durable Objects `ChangeFeed` and `BudgetObject`",
+      "ask": "Confirm ChangeFeed, BudgetObject and the ae-engine Workflow exist.",
+      "check": null,
+      "blocks": null
+    },
+    {
+      "id": "s1.runtime_health",
+      "stage": "1",
+      "title": "Runtime ran in the last 10 minutes",
+      "doc": "Controls → Runtime health:",
+      "ask": "Unpause the engine when you're ready; this turns done once it has run.",
+      "check": "heartbeats_10min",
+      "blocks": null
+    },
+    {
+      "id": "s1.dead_letter",
+      "stage": "1",
+      "title": "Dead-letter path tested",
+      "doc": "Force one failing job",
+      "ask": "Force one failing job and check it lands in Needs a person after 3 retries.",
+      "check": null,
+      "blocks": null
+    },
+    {
+      "id": "s1.budgets",
+      "stage": "1",
+      "title": "Budgets page, every playbook on S0",
+      "doc": "Controls → Budgets shows today's spend",
+      "ask": "Check Budgets shows today's spend; leave every playbook on S0.",
+      "check": null,
+      "blocks": null
+    },
+    {
+      "id": "s1.v3_migrations",
+      "stage": "1",
+      "title": "Dashboard migrations 0014–0019",
+      "doc": "D1 migrations 0014–0019 applied",
+      "ask": "Run the Deploy workflow: it applies the migrations.",
+      "check": "migrations_core_19",
+      "blocks": null
+    },
+    {
+      "id": "s1.root_url",
+      "stage": "1",
+      "title": "Root URL opens the dashboard",
+      "doc": "Open the root URL",
+      "ask": "Open the root URL and check it goes straight to the dashboard.",
+      "check": null,
+      "blocks": null
+    },
+    {
+      "id": "s1.digest",
+      "stage": "1",
+      "title": "Needs you and the daily digest",
+      "doc": "Needs you shows decisions",
+      "ask": "Check the daily digest appears on Home after a 06:00 UTC run.",
+      "check": null,
+      "blocks": null
+    },
+    {
+      "id": "s1.vault",
+      "stage": "1",
+      "title": "Vault and ideas imported",
+      "doc": "Vault lists `brain/`",
+      "ask": "Import the 500 ideas and your ranked ideas from Vault.",
+      "check": null,
+      "blocks": null
+    },
+    {
+      "id": "s1b.store",
+      "stage": "1b",
+      "title": "Secrets Store created",
+      "doc": "Secrets Store created; store ID copied",
+      "ask": "Create the Secrets Store and put its ID in wrangler.jsonc vars.",
+      "check": "secrets_store_vars",
+      "blocks": null
+    },
+    {
+      "id": "s1b.token",
+      "stage": "1b",
+      "title": "Secrets Store token",
+      "doc": "Token with **Account Secrets Store Edit only**",
+      "ask": "Put a Secrets-Store-Edit-only token in CF_SECRETS_TOKEN.",
+      "check": null,
+      "blocks": null
+    },
+    {
+      "id": "s1b.vars",
+      "stage": "1b",
+      "title": "Account and store IDs in vars",
+      "doc": "`CF_ACCOUNT_ID` and `SECRETS_STORE_ID` in `wrangler.jsonc` vars",
+      "ask": "Put CF_ACCOUNT_ID and SECRETS_STORE_ID in wrangler.jsonc vars.",
+      "check": "secrets_store_vars",
+      "blocks": null
+    },
+    {
+      "id": "s1b.first_key",
+      "stage": "1b",
+      "title": "First key saved on Keys",
+      "doc": "Save one harmless key on Controls → Keys",
+      "ask": "Save one harmless key on Controls → Keys.",
+      "check": "any_key_saved",
+      "blocks": null
+    },
+    {
+      "id": "s1b.keys_page",
+      "stage": "1b",
+      "title": "Keys go in through the Keys page",
+      "doc": "From here on, keys go in through the Keys page",
+      "ask": "Confirm you'll save keys on the Keys page from now on.",
+      "check": null,
+      "blocks": null
+    },
+    {
+      "id": "s1c.reply_address",
+      "stage": "1c",
+      "title": "Dedicated reply address",
+      "doc": "Choose a dedicated reply address",
+      "ask": "Choose a replies@ address on the sending domain.",
+      "check": null,
+      "blocks": null
+    },
+    {
+      "id": "s1c.email_routing",
+      "stage": "1c",
+      "title": "Email Routing to the Worker",
+      "doc": "Cloudflare Email Routing on that domain",
+      "ask": "Route the reply address to the Worker with Email Routing.",
+      "check": null,
+      "blocks": null
+    },
+    {
+      "id": "s1c.test_email",
+      "stage": "1c",
+      "title": "Test reply arrives in Inbox",
+      "doc": "Send a test email to it",
+      "ask": "Send a test email and check it appears in Inbox → Replies.",
+      "check": null,
+      "blocks": null
+    },
+    {
+      "id": "s1c.provider_terms",
+      "stage": "1c",
+      "title": "Provider allows B2B cold outreach",
+      "doc": "When you shortlist a sending provider",
+      "ask": "Check Smartlead's terms allow B2B cold outreach, then save its key.",
+      "check": "key:SMARTLEAD_API_KEY",
+      "blocks": null
+    },
+    {
+      "id": "s1d.codeowners",
+      "stage": "1d",
+      "title": "CODEOWNERS on the safety layer",
+      "doc": "**CODEOWNERS**: add `.github/CODEOWNERS`",
+      "ask": "Confirm .github/CODEOWNERS names you for the safety layer.",
+      "check": null,
+      "blocks": null
+    },
+    {
+      "id": "s1d.branch_protection",
+      "stage": "1d",
+      "title": "Branch protection on main",
+      "doc": "**Branch protection** on `main`",
+      "ask": "Turn on branch protection: PR, code-owner review, CI check, no force push.",
+      "check": null,
+      "blocks": null
+    },
+    {
+      "id": "s1d.claude_github",
+      "stage": "1d",
+      "title": "Claude Code on GitHub (only if used)",
+      "doc": "Only if Claude Code ever runs from GitHub",
+      "ask": "Only if Claude Code runs from GitHub: label or comment triggers only.",
+      "check": null,
+      "blocks": null
+    },
+    {
+      "id": "s2.ch_key",
+      "stage": "2",
+      "title": "Companies House API key",
+      "doc": "Companies House REST API key",
+      "ask": "Save CH_API_KEY on Controls → Keys.",
+      "check": "key:CH_API_KEY",
+      "blocks": null
+    },
+    {
+      "id": "s2.ch_docs",
+      "stage": "2",
+      "title": "Companies House docs checked",
+      "doc": "Items 1–10 in `docs/sources/companies-house.md`",
+      "ask": "Check items 1–10 in docs/sources/companies-house.md against live docs.",
+      "check": null,
+      "blocks": null
+    },
+    {
+      "id": "s2.rate_limit",
+      "stage": "2",
+      "title": "Rate-limit headers checked",
+      "doc": "Rate-limit headers `X-Ratelimit-Remain`",
+      "ask": "Check the X-Ratelimit headers match what the limiter reads.",
+      "check": null,
+      "blocks": null
+    },
+    {
+      "id": "s3.anthropic_key",
+      "stage": "3",
+      "title": "Anthropic API key with a spend limit",
+      "doc": "Anthropic API key with a monthly spend limit",
+      "ask": "Set a monthly limit in the Claude Console and save ANTHROPIC_API_KEY.",
+      "check": "key:ANTHROPIC_API_KEY",
+      "blocks": null
+    },
+    {
+      "id": "s3.request_shape",
+      "stage": "3",
+      "title": "Request shape checked",
+      "doc": "Request shape in `packages/ports/src/anthropic.ts`",
+      "ask": "Check model ids and request fields in anthropic.ts against live docs.",
+      "check": null,
+      "blocks": null
+    },
+    {
+      "id": "s3.fallbacks",
+      "stage": "3",
+      "title": "Server-side fallback models checked",
+      "doc": "Which models accept server-side `fallbacks`",
+      "ask": "Check which models accept server-side fallbacks.",
+      "check": null,
+      "blocks": null
+    },
+    {
+      "id": "s3.prices",
+      "stage": "3",
+      "title": "Model prices checked",
+      "doc": "Prices in `packages/config/src/models.json`",
+      "ask": "Check models.json prices and the USD→GBP rate.",
+      "check": null,
+      "blocks": null
+    },
+    {
+      "id": "s3.real_adapters",
+      "stage": "3",
+      "title": "Real adapters behind LIVE=1",
+      "doc": "Wire the real adapters in the agent runner",
+      "ask": "Confirm the runner's real adapters work behind LIVE=1.",
+      "check": null,
+      "blocks": null
+    },
+    {
+      "id": "s3.model_live",
+      "stage": "3",
+      "title": "Real model on Workers",
+      "doc": "On Workers (v2): Worker secret `ANTHROPIC_API_KEY` and var `MODEL_LIVE=\"1\"`",
+      "ask": "Set MODEL_LIVE to \"1\" in wrangler.jsonc (with the Anthropic key saved), then deploy.",
+      "check": "model_live",
+      "blocks": "first_send"
+    },
+    {
+      "id": "s4.ingestion",
+      "stage": "4",
+      "title": "Real universe ingested",
+      "doc": "Follow `docs/runbooks/phase1-ingestion.md`",
+      "ask": "Run the Phase 1 ingestion; gate:phase1 shows ≥ 10,000 and 100% anchored.",
+      "check": null,
+      "blocks": null
+    },
+    {
+      "id": "s4.user_agent",
+      "stage": "4",
+      "title": "Crawler contact URL",
+      "doc": "Decide the website User-Agent contact URL",
+      "ask": "Choose the crawler's contact URL for the User-Agent.",
+      "check": null,
+      "blocks": null
+    },
+    {
+      "id": "s4.websites",
+      "stage": "4",
+      "title": "Website ingestion, first 100",
+      "doc": "Website ingestion on the real universe",
+      "ask": "Ingest 100 websites and check quarantine and rejected extractions.",
+      "check": null,
+      "blocks": null
+    },
+    {
+      "id": "s4.recrawl",
+      "stage": "4",
+      "title": "90-day re-crawl scheduled",
+      "doc": "Site-level website facts",
+      "ask": "Schedule the website re-crawl every ~90 days.",
+      "check": null,
+      "blocks": null
+    },
+    {
+      "id": "s4.stream_key",
+      "stage": "4",
+      "title": "Streaming API key (optional)",
+      "doc": "Optional, any time after this: Companies House Streaming API key",
+      "ask": "Optional: save CH_STREAM_KEY for the change feed.",
+      "check": "key:CH_STREAM_KEY",
+      "blocks": null
+    },
+    {
+      "id": "s4.triggers",
+      "stage": "4",
+      "title": "Trigger rules read",
+      "doc": "Read the trigger rules in `packages/config/src/triggers.json`",
+      "ask": "Read triggers.json (which changes act).",
+      "check": null,
+      "blocks": null
+    },
+    {
+      "id": "s5.golden",
+      "stage": "5",
+      "title": "150 companies hand-verified",
+      "doc": "Hand-verify 150 companies on the Golden set page",
+      "ask": "Hand-verify 150 companies on the Golden set page.",
+      "check": null,
+      "blocks": null
+    },
+    {
+      "id": "s5.prompt_extract",
+      "stage": "5",
+      "title": "website_extract prompt read",
+      "doc": "`website_extract` v2",
+      "ask": "Run website_extract on ~20 real companies and read every output.",
+      "check": null,
+      "blocks": null
+    },
+    {
+      "id": "s5.prompt_explain",
+      "stage": "5",
+      "title": "opportunity_explain prompt read",
+      "doc": "`opportunity_explain` v1",
+      "ask": "Run opportunity_explain on ~20 companies and read every output.",
+      "check": null,
+      "blocks": null
+    },
+    {
+      "id": "s5.prompt_drafts",
+      "stage": "5",
+      "title": "Draft prompts read",
+      "doc": "`sme_outreach_draft` v2",
+      "ask": "Read 20 email and 20 letter drafts for tone and repetition.",
+      "check": null,
+      "blocks": null
+    },
+    {
+      "id": "s5.compare_extract",
+      "stage": "5",
+      "title": "Extraction model compared",
+      "doc": "**Extraction: Haiku 5.5 vs Opus 5.5**",
+      "ask": "Compare Haiku and Opus on the same 100 websites.",
+      "check": null,
+      "blocks": null
+    },
+    {
+      "id": "s5.compare_draft",
+      "stage": "5",
+      "title": "Drafting model compared",
+      "doc": "**Drafting: Sonnet 5.5 vs Opus 5.5**",
+      "ask": "Compare Sonnet and Opus on the same 20 briefs.",
+      "check": null,
+      "blocks": null
+    },
+    {
+      "id": "s5.record_choice",
+      "stage": "5",
+      "title": "Model choice recorded",
+      "doc": "Record the result and the choice in `docs/decisions.md`",
+      "ask": "Record the model choice in docs/decisions.md.",
+      "check": null,
+      "blocks": null
+    },
+    {
+      "id": "s5.lead_gen_run",
+      "stage": "5",
+      "title": "Lead-gen run checked",
+      "doc": "Run `lead_gen_sme_web` on the day of a data refresh",
+      "ask": "Run lead_gen_sme_web on a refresh day; check the top 20.",
+      "check": null,
+      "blocks": null
+    },
+    {
+      "id": "s5.first_50_drafts",
+      "stage": "5",
+      "title": "50 leads approved, drafts read",
+      "doc": "Approve 50 leads; read all 50 drafts",
+      "ask": "Approve 50 leads and read all 50 drafts.",
+      "check": null,
+      "blocks": null
+    },
+    {
+      "id": "s0.lia",
+      "stage": "0",
+      "title": "Legitimate interests assessment",
+      "doc": "**Legitimate interests assessment (LIA)**",
+      "ask": "Write the LIA and put its reference in send-rules.json › lia_ref.",
+      "check": "lia_ref",
+      "blocks": null
+    },
+    {
+      "id": "s0.ico",
+      "stage": "0",
+      "title": "ICO data protection fee paid",
+      "doc": "**ICO registration**",
+      "ask": "Pay the ICO fee for EJTECH Ltd.",
+      "check": null,
+      "blocks": null
+    },
+    {
+      "id": "s0.privacy_notice",
+      "stage": "0",
+      "title": "Privacy notice on ejtech.co.uk",
+      "doc": "**Privacy notice** on ejtech.co.uk",
+      "ask": "Publish the privacy notice and link it from every footer.",
+      "check": null,
+      "blocks": null
+    },
+    {
+      "id": "s0.notice_page",
+      "stage": "0",
+      "title": "Article 14 notice page",
+      "doc": "**Article 14 notice page**",
+      "ask": "Publish the Article 14 notice page; set send-rules.json › named_person.notice_url.",
+      "check": "notice_url",
+      "blocks": null
+    },
+    {
+      "id": "s0.demo_privacy",
+      "stage": "0",
+      "title": "Demo-page privacy line matches",
+      "doc": "**Demo-page privacy line**",
+      "ask": "Check the demo-page privacy line matches the notice.",
+      "check": null,
+      "blocks": null
+    },
+    {
+      "id": "s0.claim_terms",
+      "stage": "0",
+      "title": "Claim-this-site terms read by a solicitor",
+      "doc": "**Claim-this-site terms**",
+      "ask": "Get the claim terms read; bump terms_version off \"draft\".",
+      "check": "claim_terms",
+      "blocks": null
+    },
+    {
+      "id": "s6.domains",
+      "stage": "6",
+      "title": "Sending domains with SPF, DKIM, DMARC",
+      "doc": "Buy the sending domains",
+      "ask": "Buy the sending domains and set SPF, DKIM and DMARC.",
+      "check": null,
+      "blocks": "first_send",
+      "lead_time": {
+        "text": "4–6 weeks",
+        "min_weeks": 4,
+        "max_weeks": 6,
+        "doc": "warm-up takes 4–6 weeks"
+      }
+    },
+    {
+      "id": "s6.smartlead_plan",
+      "stage": "6",
+      "title": "Smartlead plan with API access",
+      "doc": "Take a **Smartlead plan that includes API access**",
+      "ask": "Take a Smartlead plan that includes API access.",
+      "check": null,
+      "blocks": null
+    },
+    {
+      "id": "s6.inboxes",
+      "stage": "6",
+      "title": "Inboxes created",
+      "doc": "Create the inboxes (2 per domain)",
+      "ask": "Create 2 inboxes per domain and add them to Controls → Inboxes.",
+      "check": "inboxes_exist",
+      "blocks": "first_send"
+    },
+    {
+      "id": "s6.warmup",
+      "stage": "6",
+      "title": "Smartlead warm-up on",
+      "doc": "**Turn on Smartlead warm-up for every inbox.**",
+      "ask": "Turn on Smartlead warm-up for every inbox.",
+      "check": null,
+      "blocks": "first_send",
+      "lead_time": {
+        "text": "4–6 weeks",
+        "min_weeks": 4,
+        "max_weeks": 6,
+        "doc": "warm-up takes 4–6 weeks"
+      }
+    },
+    {
+      "id": "s6.tracking_off",
+      "stage": "6",
+      "title": "Open and click tracking off",
+      "doc": "In Smartlead, set **open tracking and click tracking off**",
+      "ask": "Turn open and click tracking off in Smartlead.",
+      "check": null,
+      "blocks": "first_send"
+    },
+    {
+      "id": "s6.no_hand_sends",
+      "stage": "6",
+      "title": "No sends by hand from Smartlead",
+      "doc": "Don't send anything from Smartlead by hand",
+      "ask": "Confirm nothing is sent from Smartlead by hand.",
+      "check": null,
+      "blocks": null
+    },
+    {
+      "id": "s6.postmaster",
+      "stage": "6",
+      "title": "Google Postmaster on every domain",
+      "doc": "**Google Postmaster Tools on every sending domain**",
+      "ask": "Verify every sending domain in Google Postmaster Tools.",
+      "check": null,
+      "blocks": null
+    },
+    {
+      "id": "s6.inboxes_linked",
+      "stage": "6",
+      "title": "Every inbox linked to Smartlead",
+      "doc": "**Link each inbox to its Smartlead account**",
+      "ask": "Link each inbox to its Smartlead account on Controls → Inboxes.",
+      "check": "inboxes_linked",
+      "blocks": "first_send"
+    },
+    {
+      "id": "s6.real_evals",
+      "stage": "6",
+      "title": "Node evals passed on the real model",
+      "doc": "**Run the node evals on the real model**",
+      "ask": "Run pnpm eval:nodes --real --yes, commit the files, deploy.",
+      "check": "real_evals",
+      "blocks": "first_send"
+    },
+    {
+      "id": "s6.opportunity_1",
+      "stage": "6",
+      "title": "Opportunity #1 priced and signed",
+      "doc": "**Opportunity #1** (v4 Phase 4)",
+      "ask": "Sign opportunity #1 on Needs you; set P1, P2 and the setup fee in opportunity-1.json.",
+      "check": "opportunity_signed",
+      "blocks": "first_send"
+    },
+    {
+      "id": "s6.footer",
+      "stage": "6",
+      "title": "Opt-out footer wording",
+      "doc": "~~**The email footer's opt-out wording**~~",
+      "ask": "Copy the footer's opt-out text into Smartlead's unsubscribe setting.",
+      "check": "footer_wording",
+      "blocks": null
+    },
+    {
+      "id": "s6.sales_link",
+      "stage": "6",
+      "title": "Sales linked (the wire test)",
+      "doc": "**Sales linked to the opportunity**",
+      "ask": "Make one Stripe test payment through opportunity #1's checkout link.",
+      "check": "sales_linked",
+      "blocks": "first_sale"
+    },
+    {
+      "id": "s6.graph",
+      "stage": "6",
+      "title": "First 50 through the compiled graph",
+      "doc": "**Send the first 50 through the compiled graph**",
+      "ask": "Read offer-copy.json, then set both graph flags to \"1\" and deploy.",
+      "check": "graph_flags",
+      "blocks": "first_send"
+    },
+    {
+      "id": "s6.own_domain",
+      "stage": "6",
+      "title": "Sending domain you own",
+      "doc": "A sending domain you own",
+      "ask": "Covered by the sending-domains step above (its tag is there).",
+      "check": null,
+      "blocks": null
+    },
+    {
+      "id": "s6.smartlead_keys",
+      "stage": "6",
+      "title": "Smartlead key and webhook secret",
+      "doc": "Email provider account + API key",
+      "ask": "Save SMARTLEAD_API_KEY and SMARTLEAD_WEBHOOK_SECRET on Keys.",
+      "check": "smartlead_keys",
+      "blocks": "first_send"
+    },
+    {
+      "id": "s6.booking_link",
+      "stage": "6",
+      "title": "Booking link for positive replies",
+      "doc": "**Booking link for positive replies**",
+      "ask": "Put a calendar link in send-rules.json › reply.booking_url.",
+      "check": "booking_url",
+      "blocks": "first_sale"
+    },
+    {
+      "id": "s6.reply_inbox",
+      "stage": "6",
+      "title": "Inbox access for replies",
+      "doc": "Inbox access for replies",
+      "ask": "Confirm replies reach the engine (provider webhook or IMAP).",
+      "check": null,
+      "blocks": null
+    },
+    {
+      "id": "s6.sender",
+      "stage": "6",
+      "title": "Real sender details",
+      "doc": "Your real sender details in `packages/config/src/infra.json`",
+      "ask": "Put your real from address and postal address in infra.json › sender.",
+      "check": "sender_details",
+      "blocks": "first_send"
+    },
+    {
+      "id": "s6.trading",
+      "stage": "6",
+      "title": "Trading disclosures",
+      "doc": "**Trading disclosures** in `infra.json`",
+      "ask": "Put EJTECH's company number and registered office in infra.json › sender.legal.",
+      "check": "trading_disclosures",
+      "blocks": "first_send"
+    },
+    {
+      "id": "s6.letter_costs",
+      "stage": "6",
+      "title": "Real print and postage costs",
+      "doc": "Real print and postage costs per letter",
+      "ask": "Put real print and postage costs in infra.json › letters.",
+      "check": null,
+      "blocks": null
+    },
+    {
+      "id": "s6.sector_copy",
+      "stage": "6",
+      "title": "Demo-page sector copy read",
+      "doc": "Read the demo-page sector copy",
+      "ask": "Read sic-sectors.json and adjust the wording.",
+      "check": null,
+      "blocks": null
+    },
+    {
+      "id": "s6.demo_host",
+      "stage": "6",
+      "title": "Demo host for letters",
+      "doc": "**(Needs Archie first:",
+      "ask": "Set up the demo host and put it in infra.json › letters.demo_base_url.",
+      "check": "demo_host",
+      "blocks": null
+    },
+    {
+      "id": "s6.uk_rules",
+      "stage": "6",
+      "title": "UK outreach rules checked",
+      "doc": "UK outreach rules (PECR/GDPR",
+      "ask": "Check ICO guidance on B2B email: company types and opt-out wording.",
+      "check": null,
+      "blocks": null
+    },
+    {
+      "id": "s6.letter_rules",
+      "stage": "6",
+      "title": "Letter opt-out checked",
+      "doc": "Letters: post isn't covered by PECR",
+      "ask": "Confirm the letter opt-out wording and how \"no more letters\" is recorded.",
+      "check": null,
+      "blocks": null
+    },
+    {
+      "id": "s6.provider_api",
+      "stage": "6",
+      "title": "Provider API checked",
+      "doc": "Email provider API and inbound reply format",
+      "ask": "Check the Smartlead API and reply format against the adapters.",
+      "check": null,
+      "blocks": null
+    },
+    {
+      "id": "s6.warmup_watch",
+      "stage": "6",
+      "title": "Warm-up watched",
+      "doc": "**Sending-domain warm-up**",
+      "ask": "Watch DMARC reports while warm-up runs.",
+      "check": null,
+      "blocks": null
+    },
+    {
+      "id": "s6.holdout",
+      "stage": "6",
+      "title": "Holdout understood",
+      "doc": "Note that each outreach approval adds a **random holdout**",
+      "ask": "Note: 15% of each approval is a random holdout.",
+      "check": null,
+      "blocks": null
+    },
+    {
+      "id": "s6.launch",
+      "stage": "6",
+      "title": "Campaign launched on its card",
+      "doc": "**Launch the campaign on its launch card**",
+      "ask": "Approve the campaign's launch card on the dashboard.",
+      "check": "campaign_launched",
+      "blocks": "first_send"
+    },
+    {
+      "id": "s6.first_5",
+      "stage": "6",
+      "title": "First 5 real emails",
+      "doc": "First 5 real emails:",
+      "ask": "Your call, last: turn the global kill switch off and approve each send.",
+      "check": "kill_switch_off",
+      "blocks": "first_send"
+    },
+    {
+      "id": "s6.test_letter",
+      "stage": "6",
+      "title": "Test letter opted out",
+      "doc": "Before the first batch: print one letter",
+      "ask": "Print one letter and opt it out through its short URL.",
+      "check": null,
+      "blocks": null
+    },
+    {
+      "id": "s6.letters",
+      "stage": "6",
+      "title": "Letters on (per campaign)",
+      "doc": "**Outbound Phase 9 letters",
+      "ask": "Set send-rules.json › letters.allowed after the test letter.",
+      "check": "letters_allowed",
+      "blocks": null
+    },
+    {
+      "id": "s6.first_batch",
+      "stage": "6",
+      "title": "First print batch posted",
+      "doc": "First print batch:",
+      "ask": "Read the flagged letters, approve, print and post.",
+      "check": null,
+      "blocks": null
+    },
+    {
+      "id": "s6.no_breaches",
+      "stage": "6",
+      "title": "Zero breaches over 50 tasks",
+      "doc": "Zero guardrail breaches over the first 50 tasks",
+      "ask": "Check Controls shows zero breaches over the first 50 tasks.",
+      "check": null,
+      "blocks": null
+    },
+    {
+      "id": "s6b.stripe_keys",
+      "stage": "6b",
+      "title": "Stripe test key and webhook secret",
+      "doc": "Stripe test-mode secret key → Worker secret",
+      "ask": "Save STRIPE_SECRET_KEY (test mode) and STRIPE_WEBHOOK_SECRET.",
+      "check": "stripe_keys",
+      "blocks": "first_sale"
+    },
+    {
+      "id": "s6b.webhook",
+      "stage": "6b",
+      "title": "Stripe webhook endpoint",
+      "doc": "Webhook endpoint `https://<public host>/webhooks/stripe`",
+      "ask": "Add the Stripe webhook with the four events.",
+      "check": null,
+      "blocks": null
+    },
+    {
+      "id": "s6b.prices",
+      "stage": "6b",
+      "title": "Your prices",
+      "doc": "Your prices → `products.json`",
+      "ask": "Set your prices in products.json and offers.json (no longer assumed).",
+      "check": "offer_price",
+      "blocks": "first_sale"
+    },
+    {
+      "id": "s6b.routes",
+      "stage": "6b",
+      "title": "Claim routes without Access",
+      "doc": "Route `/claim/*`, `/public/claim/*` and `/s/*`",
+      "ask": "Route the claim paths to the Worker without Access.",
+      "check": null,
+      "blocks": null
+    },
+    {
+      "id": "s6b.build_checkout",
+      "stage": "6b",
+      "title": "Subscription checkout built",
+      "doc": "**Build** `StripeCheckout.createSubscriptionCheckout`",
+      "ask": "Build createSubscriptionCheckout against Stripe's live docs.",
+      "check": null,
+      "blocks": null
+    },
+    {
+      "id": "s6b.event_fields",
+      "stage": "6b",
+      "title": "Subscription event fields checked",
+      "doc": "Check every field in `toSubscriptionEvent`",
+      "ask": "Check every toSubscriptionEvent field against Stripe's docs.",
+      "check": null,
+      "blocks": null
+    },
+    {
+      "id": "s6b.test_claim",
+      "stage": "6b",
+      "title": "Test claim paid",
+      "doc": "Turn the kill switch off for `sme_letter` and `claim_site`",
+      "ask": "Claim a sample site with a test card and check the ledger.",
+      "check": null,
+      "blocks": null
+    },
+    {
+      "id": "s6b.details_form",
+      "stage": "6b",
+      "title": "Details form and site published",
+      "doc": "Fill the details form",
+      "ask": "Fill the details form, approve, and check the site.",
+      "check": null,
+      "blocks": null
+    },
+    {
+      "id": "s6b.replay",
+      "stage": "6b",
+      "title": "Webhook replay safe",
+      "doc": "Replay the payment webhook",
+      "ask": "Replay the webhook and check there's no second fulfilment.",
+      "check": null,
+      "blocks": null
+    },
+    {
+      "id": "s6b.cancel",
+      "stage": "6b",
+      "title": "Cancellation works",
+      "doc": "Cancel the test subscription",
+      "ask": "Cancel the test subscription and check the site comes down.",
+      "check": null,
+      "blocks": null
+    },
+    {
+      "id": "s6b.minutes",
+      "stage": "6b",
+      "title": "Minutes per claim measured",
+      "doc": "Your minutes for that claim",
+      "ask": "Compare your minutes on the claim with the 30-minute target.",
+      "check": null,
+      "blocks": null
+    }
+  ]
+}

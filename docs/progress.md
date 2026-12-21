@@ -154,3 +154,7 @@ phase; commit + push per phase with CI green. Branch then: `claude/nifty-curie-9
   caps, Add note and Never contact, 50 a page, bounce warning at 2%, one dry-run pill); gate note
   `docs/gates/ui-phase2.md` § Gate review fixes, screenshots `docs/screens/ui3-*.png`. PR to main for
   Archie's review; not merged, not deployed. Engine still paused.
+- 2026-12-21: **Go-live checklist on the Hub** ("Blocked by you" lists every cutover step, read from
+  config and storage; grey "you confirm" where nothing records a step; `golive-confirmed.json` for
+  Archie's hand ticks). Gate note `docs/gates/golive-checklist.md`, screenshots
+  `docs/screens/uigolive-*.png`. PR to main; not merged, not deployed. Engine still paused.

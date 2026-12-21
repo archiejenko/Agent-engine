@@ -1460,3 +1460,125 @@ h3,
   flex-wrap: wrap;
   margin-top: 12px;
 }
+
+/* Go-live checklist in "Blocked by you" (Archie, 2026-12-21). Grey = nothing records it yet. */
+.gl-h {
+  margin: 10px 0 6px;
+  font-size: var(--fs-13);
+  font-weight: 600;
+  color: var(--needs-you);
+}
+.gl .gl-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: var(--fs-13);
+  color: var(--ink);
+}
+.gl-step {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+}
+.gl-main {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.gl-title {
+  font-weight: 600;
+}
+.gl-ask {
+  color: var(--ink-soft);
+}
+.gl-detail {
+  font-size: var(--fs-11);
+  color: var(--muted);
+}
+.gl-lead {
+  font-size: var(--fs-11);
+  font-weight: 600;
+  color: var(--needs-you);
+}
+.gl-tags {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.gl-status,
+.gl-blocks {
+  font-size: var(--fs-11);
+  border-radius: var(--r-chip);
+  padding: 1px 8px;
+  white-space: nowrap;
+}
+.gl-status[data-status="done"] {
+  background: var(--earning-bg);
+  color: var(--earning);
+}
+.gl-status[data-status="not_done"] {
+  background: var(--needs-you-bg);
+  color: var(--needs-you);
+}
+.gl-status[data-status="confirm"] {
+  background: var(--dry-run-bg);
+  color: var(--dry-run);
+}
+.gl-step[data-status="confirm"] .gl-title,
+.gl-step[data-status="confirm"] .gl-ask {
+  color: var(--dry-run);
+}
+.gl-blocks {
+  border: 1px solid var(--line-strong);
+  color: var(--ink-soft);
+}
+.gl-note {
+  margin: 10px 0 0;
+  font-size: var(--fs-12);
+  color: var(--ink-soft);
+}
+.gl-sum {
+  margin: 4px 0 8px;
+  color: var(--muted);
+}
+.gl-stages {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--line);
+}
+.gl-stage,
+.gl-folded {
+  border-bottom: 1px solid var(--line);
+  margin: 0;
+}
+.gl-stage summary {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: var(--touch);
+  align-items: center;
+  cursor: pointer;
+  font-size: var(--fs-13);
+  color: var(--ink);
+}
+.gl-stage[open] > .gl-list {
+  padding-bottom: 10px;
+}
+.gl-folded {
+  display: flex;
+  flex-direction: column;
+  padding: 10px 0;
+  font-size: var(--fs-13);
+}
+.gl-sale-open {
+  font-size: var(--fs-11);
+  font-weight: 600;
+  color: var(--needs-you);
+}

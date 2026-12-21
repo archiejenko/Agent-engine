@@ -35,8 +35,9 @@ const CLOCK = "2026-11-27T12:00:00.000Z";
   }) as unknown as DateConstructor;
 }
 
-const phase = Number(process.argv[process.argv.indexOf("--phase") + 1] ?? "1");
-const PAGES: Record<number, { name: string; route: string }[]> = {
+const phase = process.argv[process.argv.indexOf("--phase") + 1] ?? "1";
+// `open`: summaries to click first (the go-live card's stages are folded by default).
+const PAGES: Record<string, { name: string; route: string; open?: string[] }[]> = {
   1: [
     { name: "hub", route: "/" },
     { name: "agents", route: "/agents" },
@@ -69,6 +70,18 @@ const PAGES: Record<number, { name: string; route: string }[]> = {
     { name: "crm-companies", route: "/crm/companies" },
     { name: "crm-company", route: "/crm/gb-ch%3A90000008" },
     { name: "crm-health", route: "/crm" },
+  ],
+  // Go-live checklist on the Hub (Archie, 2026-12-21): the card closed, then with stages 0 and 6 open.
+  golive: [
+    { name: "hub", route: "/" },
+    {
+      name: "hub-stages-open",
+      route: "/",
+      open: [
+        '[data-testid="golive-stages"] details[data-stage="0"] summary',
+        '[data-testid="golive-stages"] details[data-stage="6"] summary',
+      ],
+    },
   ],
 };
 const pages = PAGES[phase];
@@ -138,6 +151,7 @@ for (const width of [390, 1440])
       await p.reload();
       await p.waitForLoadState("networkidle");
       await p.waitForTimeout(400);
+      for (const sel of pg.open ?? []) await p.click(sel);
       const suffix = data === "seeded" ? "" : `-${data}`;
       const file = `ui${phase}-${pg.name}-${width}${suffix}.png`;
       // Grow the viewport to the page, so the fixed tab bar sits at the bottom of the image.
