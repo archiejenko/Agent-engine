@@ -30,16 +30,6 @@
       "step_id": "s3.fallbacks",
       "confirmed_on": "2026-12-22",
       "note": "verified by Claude Code: SERVER_FALLBACK_MODELS (packages/ports/src/anthropic.ts line 27: opus-5-5, sonnet-5-5, fable-5-2) send beta server-side-fallback-2026-07-01 with fallbacks: \"default\"; Haiku 5.5 is left out and batches send none. Matches platform.claude.com/docs/en/build-with-claude/refusals-and-fallback/server-side-fallback and reference/fallback-models (read 2026-12-22): Haiku 5.5 has no server-side fallback; fallbacks can't be combined with batch processing."
-    },
-    {
-      "step_id": "s6b.replay",
-      "confirmed_on": "2026-12-22",
-      "note": "verified by Claude Code (in code, test mode): `pnpm vitest run apps/api/src/gates/v2-phase4.test.ts` passes; gate step 2 (apps/api/src/gates/v2-phase4.ts lines 176-185, criterion at 313-322) replays the same signed payment event and checks there is still 1 fulfilment task, 1 workflow, no extra customer email and every external action recorded once."
-    },
-    {
-      "step_id": "s0.demo_privacy",
-      "confirmed_on": "2026-12-22",
-      "note": "verified by Claude Code: DEMO_PRIVACY_LINE (packages/infra/src/demo-visits.ts line 10-11) is quoted word for word in docs/legal/privacy-notice.md section 3 (DRAFT), and the code stores only slug, source, time and visible time (no cookies, IP or user agent). Re-check if you edit that section before publishing."
     }
   ]
 }

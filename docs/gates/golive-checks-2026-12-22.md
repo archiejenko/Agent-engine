@@ -24,8 +24,8 @@ to verify. **Pass** steps are recorded in `packages/config/src/golive-confirmed.
 | s4.user_agent | **Fail** | UA `EJTECH-verification-bot/1.0 (+https://ejtech.co.uk/bot)` (`packages/ports/src/web-real.ts` 18, `apps/api/src/outbound-clients.ts` 58). The URL redirects to www.ejtech.co.uk/#/bot, which renders "Page not found" |
 | s6.provider_api | **Fail** | All 14 endpoints and body fields in `packages/ports/src/smartlead.ts` exist in api.smartlead.ai/openapi/core.json; base URL matches. But `packages/nodes/src/email-provider.ts` 1211 stores `email_stats_id` from `EMAIL_SENT.message_id`, while the webhook events reference (api.smartlead.ai/api-reference/webhooks/events) says to reply in thread with `email_stats_id` = the `EMAIL_REPLY` event's `stats_id` |
 | s6b.event_fields | **Fail** | `toSubscriptionEvent` (`packages/ports/src/payments.ts` 158) reads `invoice.subscription`, removed in Stripe API 2025-03-31.basil (docs.stripe.com/changelog/basil/2025-03-31/adds-new-parent-field-to-invoicing-objects); current version 2026-12-16.endive; no version is pinned. Renewals would be dropped. `charge.refunded` reads `metadata.subscription_id`, which nothing sets. Checkout session fields match |
-| s6b.replay | **Pass** (confirmed, in code) | `pnpm vitest run apps/api/src/gates/v2-phase4.test.ts` → 1 passed; `v2-phase4.ts` 176–185, 313–322 |
-| s0.demo_privacy | **Pass** (confirmed, against the draft) | `DEMO_PRIVACY_LINE` (`packages/infra/src/demo-visits.ts` 10–11) quoted word for word in `docs/legal/privacy-notice.md` §3 |
+| s6b.replay | **Test passes, not confirmed** (Archie, 2026-12-22: not done while s6b.event_fields is broken) | `pnpm vitest run apps/api/src/gates/v2-phase4.test.ts` → 1 passed; `v2-phase4.ts` 176–185, 313–322 |
+| s0.demo_privacy | **Matches the draft, not confirmed** (Archie, 2026-12-22: the notice isn't published) | `DEMO_PRIVACY_LINE` (`packages/infra/src/demo-visits.ts` 10–11) quoted word for word in `docs/legal/privacy-notice.md` §3 |
 
 ## Also found
 
