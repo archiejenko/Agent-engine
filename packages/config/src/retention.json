@@ -1,0 +1,28 @@
+{
+  "_note": "Data retention (Archie, 2026-12-22; docs/plans/data-retention.md). Every period here is ASSUMED: Claude Code's suggestion, not legal advice, until Archie confirms them (and the LIA and notices say the same). After its period, everything that links a person to our outreach is wiped. Suppressions are kept forever and Companies House facts (claims, verified facts) are never wiped: the job refuses a config that names them. The first real run waits for Archie's approval on a decision card; until then each day's run is a dry run that only counts.",
+  "periods_assumed": true,
+  "run_hour_utc": 3,
+  "batch_size": 500,
+  "max_batches_per_target": 20,
+  "contacts": { "never_contacted_days": 365, "after_last_touch_days": 730 },
+  "source_fetches": { "use_source_retain_days": true },
+  "keep_days": {
+    "provider_leads": 730,
+    "outbox": 730,
+    "mail_messages": 730,
+    "approvals": 730,
+    "webhook_events": 90,
+    "letters": 365,
+    "run_log": 365,
+    "dead_letters": 30
+  },
+  "never_touch": [
+    "suppressions",
+    "claims",
+    "claim_observations",
+    "claim_supersessions",
+    "claim_rejections",
+    "verified_facts",
+    "verified_fact_versions"
+  ]
+}

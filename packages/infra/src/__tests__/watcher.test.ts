@@ -655,7 +655,7 @@ describe("static: every action function calls assertAgentMay first", () => {
     ]);
     // Keys that are not part of the safety layer (bookkeeping, markers, schedules).
     const BENIGN =
-      /^(K\.(phaseEnded|telegram|firstLoadLock)\b|moduleStatusKey\(|rateKey\(|timepointKey\(|marker$|ALLOCATION_CURRENT$|BACKFILL\.(approved|done)$|WAIT_KEY$|LAST_TICK$|flag$|["'`](watch:last_check|inbox:last_poll|provider:last_reply_answer)["'`]$)/;
+      /^(K\.(phaseEnded|telegram|firstLoadLock)\b|moduleStatusKey\(|rateKey\(|timepointKey\(|marker$|ALLOCATION_CURRENT$|BACKFILL\.(approved|done)$|RETENTION\.last$|WAIT_KEY$|LAST_TICK$|flag$|["'`](watch:last_check|inbox:last_poll|provider:last_reply_answer)["'`]$)/;
     const SAFETY =
       /^(K\.(global|playbook|queuePaused|autonomy|spendTier|spendTierExpiry)\b|["'`](kill:|queue:|autonomy:|spend_tier))/;
     const CALL = /controls\s*(?:\.\s*set|\[\s*["'`]set["'`]\s*\])\s*\(\s*([^,]+?)\s*,/g;

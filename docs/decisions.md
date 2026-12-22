@@ -2972,3 +2972,24 @@ Plan: `brain/build-reports/departments-plan.md`.
   the existing "Blocked by you" settings and the launch approval are steps the drift test covers.
 - **Review change (Archie, PR #16):** opportunity #1 counts as done for the first send once signed; while
   unpriced it shows "Price not set · blocks first sale" and stays in the first-sale total.
+
+## 2026-12-22: data retention (daily job, dry run until approved)
+
+- **What:** a daily job (`packages/infra/src/retention.ts`, run from the scheduled `decisions` job from
+  03:00 UTC) wipes everything that links a person to our outreach once its period is up: found emails
+  and email checks (source fetches past their source's `retain_days`), contacts' name, email, title and
+  verification fields, message text (outbox, mailbox, run log), notes on drafts (`approvals.item_shown`,
+  `edited_text`, `comment`), webhook payloads, dead-letter bodies and letter PDFs (the R2 object first,
+  then the row). Keys, business ids, dates and statuses stay, so outcomes and the ledger still add up.
+  Periods are in `packages/config/src/retention.json` and are **assumed** (Claude Code's suggestion, not
+  legal advice) until Archie confirms them.
+- **Never touched:** suppressions (kept forever) and Companies House facts: `claims`, `verified_facts` and
+  their history, including directors' names from the public register (Archie's decision). No statement in
+  the job names those tables, the config loader refuses a file that drops them from `never_touch`, and
+  tests check both.
+- **Approval:** until Archie approves the `data_retention` decision card, each day's run is a dry run that
+  only counts (shown on the card and the runtime status). Safe default "Not yet" wipes nothing; a
+  defaulted card is never an approval (rule 19). Wipes can't be undone, which is why the first real run
+  waits for him.
+- **Why:** Archie (2026-12-22) approved the plan in `docs/plans/data-retention.md`, with the decision on
+  directors' names above.

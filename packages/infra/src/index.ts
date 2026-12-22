@@ -5,6 +5,7 @@ export * from "./allocation.ts";
 export * from "./analytics.ts";
 export * from "./autonomy.ts";
 export * from "./backfill.ts";
+export * from "./retention.ts";
 export * from "./blind.ts";
 export * from "./budget.ts";
 export * from "./change-feed.ts";
