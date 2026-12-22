@@ -19,6 +19,7 @@ export * from "./demo-visits.ts";
 export * from "./departments/index.ts";
 export * from "./digest.ts";
 export * from "./economics.ts";
+export * from "./erasure.ts";
 export * from "./ev.ts";
 export * from "./graph-legacy.ts";
 export * from "./graph-runtime.ts";

@@ -1,4 +1,10 @@
-# Plan: erase one person on request (plan only, nothing built)
+# Plan: erase one person on request
+
+> **Status (2026-12-22): approved and built** on PR #20, with Archie's decisions: keyed hash (HMAC-SHA-256,
+> `ERASURE_HASH_KEY`) instead of plain SHA-256; a plain suppressed email is replaced by its hash, never
+> removed; domain and company entries kept, none created; non-Companies House claims redacted in place;
+> sole-trader names blanked; outside steps ticked on the record; due date on the Hub. Where this plan and
+> `docs/decisions.md` (2026-12-22, erasure) differ, the decisions log is what was built.
 
 Written 2026-12-22 for Archie's review. Builds on the data retention job (PR #19, merged as `6be7005`),
 which already wipes the same kinds of data on a timer. Erasure does the same wipe now, for one person.

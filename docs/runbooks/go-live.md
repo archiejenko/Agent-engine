@@ -75,6 +75,12 @@ pnpm --filter @ae/api exec wrangler d1 time-travel info agent-engine-telemetry
 ✓ **You know it worked when** you have three bookmarks written down. Rolling back is in A2 of that
 runbook; only do it if you and a Claude session decide to.
 
+**Erasures and rollbacks.** Rolling a database back to a bookmark older than a completed erasure
+(Controls → Privacy requests) brings that person's data back, and the record of the erasure may go with
+it. Nothing we keep names them, so it can't be redone automatically. Before any rollback, check the
+Privacy requests list for erasures completed after the bookmark time; if there are any, don't roll back
+without re-running them from the original request.
+
 ## 2. Put your real company details in the config (10 minutes, £0)
 
 Real sends refuse to run while these still hold placeholders. Every email footer prints them.

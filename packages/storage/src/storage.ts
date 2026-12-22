@@ -1,6 +1,8 @@
 import type { Claim, VerifiedFact, VerifiedFactVersion } from "@ae/contracts";
 import type { ClaimsStorage } from "./claims.ts";
 import type { DeptEventStorage, TimerStorage } from "./dept-events.ts";
+import type { ErasureStorage } from "./erasure.ts";
+import type { ErasureHashSlot } from "./erasure-hash.ts";
 import type { GraphStorage } from "./graph.ts";
 import type { IdeaMatrixStorage } from "./idea-matrix.ts";
 import type { IdeasStorage } from "./ideas.ts";
@@ -119,7 +121,10 @@ export interface Storage
     OfferFigureStorage,
     DeptEventStorage,
     TimerStorage,
-    RetentionStorage {
+    RetentionStorage,
+    ErasureStorage {
+  /** The keyed hash for erasure suppression entries (erasure-hash.ts). Storage never holds the key. */
+  readonly erasureHash: ErasureHashSlot;
   runs: {
     start(input: { kind: string; config_versions?: Record<string, string> }): Promise<Run>;
     finish(runId: string, status: Exclude<RunStatus, "running">): Promise<void>;

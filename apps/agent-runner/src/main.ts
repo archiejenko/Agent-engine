@@ -1,5 +1,6 @@
 import { dirname, resolve } from "node:path";
-import { localWorkflowPort } from "@ae/infra";
+import { KeyRing, localWorkflowPort, useErasureHash } from "@ae/infra";
+import { envKeyStore } from "@ae/ports";
 import { localRunState } from "@ae/storage/fs";
 import { openSqliteStorage } from "@ae/storage/sqlite";
 import {
@@ -18,6 +19,8 @@ import { AgentService } from "./service.ts";
 const root = resolve(import.meta.dirname, "../../..");
 const dbPath = process.env.AE_DB ?? resolve(root, "data/dev.sqlite");
 const storage = await openSqliteStorage(dbPath);
+// Erasure suppression entries need the keyed hash (.dev.vars ERASURE_HASH_KEY); without it sends fail closed.
+useErasureHash(storage, new KeyRing(envKeyStore(process.env), storage));
 const service = new AgentService({
   storage,
   // Graph run state in data/runs.sqlite, closed runs archived in data/blobs (as the Worker's R2).

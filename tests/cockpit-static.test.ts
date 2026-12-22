@@ -93,6 +93,13 @@ const NOT_APPROVALS = new Set([
   // Core build Phase 4: Archie types in money that arrived outside Stripe/x402 (labelled "manual"). It
   // records a fact; it approves, spends and sends nothing, and learning never reads it (rule 12).
   "/api/revenue/manual",
+  // Controls → Privacy requests (Archie, 2026-12-22): find is read-only; opening a request records it and
+  // opens an `erasure` decision, which is approved only through /api/decisions/:id/decide; Erase refuses
+  // until that approval is recorded; a tick records that an outside step (mailbox, laptop cache) was done.
+  "/api/erasure/find",
+  "/api/erasure",
+  "/api/erasure/:x/run",
+  "/api/erasure/:x/tick",
 ]);
 describe("one decisions path (rule 18)", () => {
   const writes = sourceFiles(DASH).flatMap((f) =>

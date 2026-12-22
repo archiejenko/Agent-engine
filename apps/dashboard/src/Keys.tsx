@@ -27,7 +27,7 @@ const STATUS: Record<KeyView["status"], [string, string]> = {
   failing: ["failing: dependants paused", "kind-failing"],
 };
 
-export function ControlsTabs({ tab }: { tab: "controls" | "keys" | "inboxes" }) {
+export function ControlsTabs({ tab }: { tab: "controls" | "keys" | "inboxes" | "privacy" }) {
   return (
     <div className="tabs" role="tablist">
       <a href="#/controls" role="tab" aria-selected={tab === "controls"}>
@@ -38,6 +38,9 @@ export function ControlsTabs({ tab }: { tab: "controls" | "keys" | "inboxes" }) 
       </a>
       <a href="#/controls/inboxes" role="tab" aria-selected={tab === "inboxes"}>
         Inboxes
+      </a>
+      <a href="#/controls/privacy" role="tab" aria-selected={tab === "privacy"}>
+        Privacy requests
       </a>
     </div>
   );

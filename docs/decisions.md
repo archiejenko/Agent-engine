@@ -2993,3 +2993,32 @@ Plan: `brain/build-reports/departments-plan.md`.
   waits for him.
 - **Why:** Archie (2026-12-22) approved the plan in `docs/plans/data-retention.md`, with the decision on
   directors' names above.
+
+## 2026-12-22: erase one person on request (built)
+
+- **What:** Controls → Privacy requests. Archie enters an email, or a full name plus the company. Find is
+  read-only and lists every place that holds the person (three databases and R2), each marked wiped,
+  kept (with the reason) or converted. Opening a request records it (keyed hashes only, received and due
+  dates, how identity was checked, the outside steps to tick) and opens one `erasure` decision. After his
+  recorded approval he re-enters the same details and presses Erase; the job checks them against the
+  stored hashes, wipes, rebuilds the affected facts, then searches again. The request is done (with its
+  completion date) once nothing is left and every outside step is ticked. Open requests show their due
+  date on the Hub's go-live list.
+- **Archie's decisions (PR #20):**
+  1. A plain suppressed email is **replaced** by its keyed hash on erasure, the single exception to "the list
+     only grows". No entry is ever deleted (static test: no `DELETE FROM suppressions` anywhere; the only
+     `UPDATE suppressions` is that replacement).
+  2. Existing domain and company suppressions are kept; erasure creates none.
+  3. **Keyed hash**: HMAC-SHA-256 with the Worker secret `ERASURE_HASH_KEY` (Keys page, name and status only;
+     only `packages/infra/src/keys.ts` reads it). Both suppression checks and contact saves match keyed
+     entries. No key: erasure refuses, and once any keyed entry exists every send check fails closed. The
+     notices claim irreversibility only because of the key.
+  4. Non-Companies House claims that name the person are **redacted in place** (value `"[redacted]"`, reason
+     `erasure`): the only edit ever allowed to a claim. The database trigger refuses every other update and
+     any update to a Companies House claim; tests check the trigger, the code and the facts.
+  5. A sole trader's business name is blanked (`[erased]`) when it is the person's own name. A Companies
+     House company is never renamed.
+  6. Built now as a compliance item, outside the frozen UI phases: one minimal screen in existing styles.
+- **Not covered, and said so on the record:** the real mailbox thread and the laptop Companies House cache
+  (`data/`) are tick items; graph `RunState` Durable Objects and AI providers' own retention aren't reached;
+  D1 Time Travel keeps up to 30 days, so a restore to before an erasure means running it again.
