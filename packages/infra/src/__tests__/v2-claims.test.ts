@@ -1,6 +1,7 @@
 import { loadInfraConfig } from "@ae/config";
 import {
   InMemoryQueue,
+  refundSubscriptionId,
   STRIPE_API_VERSION,
   StripeCheckout,
   signStripePayload,
@@ -126,6 +127,90 @@ describe("claim this site", () => {
         renewal({ parent: { type: "quote_details", subscription_details: null } }),
       ),
     ).toBeNull();
+  });
+
+  /**
+   * A refund since 2025-03-31.basil: the charge carries no invoice or subscription, only its payment
+   * intent. The subscription is found through the invoice that payment intent paid (List Invoice Payments,
+   * invoice expanded), then read from parent.subscription_details.subscription as for a renewal.
+   */
+  it("a refunded charge is linked to its subscription through its invoice, like a renewal", async () => {
+    const body = JSON.stringify({
+      id: "evt_refund_1",
+      object: "event",
+      api_version: STRIPE_API_VERSION,
+      type: "charge.refunded",
+      data: {
+        object: {
+          id: "ch_1",
+          object: "charge",
+          amount_refunded: 15000,
+          currency: "gbp",
+          refunded: true,
+          payment_intent: "pi_1",
+          metadata: {},
+        },
+      },
+    });
+    const parsed = toSubscriptionEvent(body);
+    expect(parsed).toMatchObject({
+      kind: "charge_refunded",
+      charge_id: "ch_1",
+      amount_refunded_gbp: 150,
+      payment_intent_id: "pi_1",
+      subscription_id: null,
+    });
+
+    let url = "";
+    let version: string | null = null;
+    const pay = new StripeCheckout("sk_test_dummy", async (u, init) => {
+      url = String(u);
+      version = new Headers(init?.headers).get("Stripe-Version");
+      return new Response(
+        JSON.stringify({
+          object: "list",
+          data: [
+            {
+              id: "inpay_1",
+              object: "invoice_payment",
+              invoice: {
+                id: "in_1",
+                object: "invoice",
+                parent: {
+                  type: "subscription_details",
+                  quote_details: null,
+                  subscription_details: { metadata: {}, subscription: "sub_1" },
+                },
+              },
+              payment: { type: "payment_intent", payment_intent: "pi_1" },
+              status: "paid",
+            },
+          ],
+          has_more: false,
+        }),
+      );
+    });
+    const ev = await refundSubscriptionId(parsed as NonNullable<typeof parsed>, pay);
+    expect(ev).toMatchObject({ kind: "charge_refunded", subscription_id: "sub_1" });
+    const q = new URL(url);
+    expect(q.origin + q.pathname).toBe("https://api.stripe.com/v1/invoice_payments");
+    expect(q.searchParams.get("payment[type]")).toBe("payment_intent");
+    expect(q.searchParams.get("payment[payment_intent]")).toBe("pi_1");
+    expect(q.searchParams.get("expand[]")).toBe("data.invoice");
+    expect(version).toBe(STRIPE_API_VERSION);
+
+    // A payment that paid no subscription invoice (a one-off) stays unlinked.
+    const none = new StripeCheckout(
+      "sk_test_dummy",
+      async () => new Response(JSON.stringify({ object: "list", data: [] })),
+    );
+    expect(await refundSubscriptionId(parsed as NonNullable<typeof parsed>, none)).toMatchObject({
+      subscription_id: null,
+    });
+    // With no provider to ask, nothing is guessed.
+    expect(await refundSubscriptionId(parsed as NonNullable<typeof parsed>, null)).toMatchObject({
+      subscription_id: null,
+    });
   });
 
   it("the Stripe API version is pinned in one place and sent on every API call", async () => {

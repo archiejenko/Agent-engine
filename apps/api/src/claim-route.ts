@@ -20,6 +20,7 @@ import { businessIdFor, createOfferLink, salesLinkage } from "@ae/opportunity";
 import {
   type PaymentProvider,
   PaymentsPausedError,
+  refundSubscriptionId,
   toSubscriptionEvent,
   verifyStripeSignature,
   WebhookSignatureError,
@@ -385,10 +386,13 @@ export async function claimWebhook(
   raw: string,
   signature: string | null,
   secret: string,
+  provider?: Pick<PaymentProvider, "subscriptionForPaymentIntent"> | null,
 ) {
   await verifyStripeSignature(raw, signature, secret);
-  const ev = toSubscriptionEvent(raw);
-  if (!ev || !workflows) return null;
+  const parsed = toSubscriptionEvent(raw);
+  if (!parsed || !workflows) return null;
+  // A refund names only its payment intent: find its subscription the way a renewal's is found.
+  const ev = await refundSubscriptionId(parsed, provider);
   if (ev.kind === "checkout_completed" && ev.metadata.product !== "claim_site") return null;
   return handleClaimEvent(storage, loadInfraConfig(), await loadBundledPlaybooks(), workflows, ev);
 }
