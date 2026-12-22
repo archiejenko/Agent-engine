@@ -9,6 +9,11 @@
 /packages/config/src/*.json                 @archiejenko
 /packages/storage/migrations/               @archiejenko
 
+# Data retention (2026-12-22): what gets wiped, and that suppressions and Companies House facts never are.
+/packages/infra/src/retention.ts            @archiejenko
+/packages/storage/src/retention.ts          @archiejenko
+/packages/config/src/retention.ts           @archiejenko
+
 # Guardrails: compliance packs, suppression, caps, breakers, deliverability, audit
 /packages/guardrails/                       @archiejenko
 /packages/config/src/guardrails.json        @archiejenko

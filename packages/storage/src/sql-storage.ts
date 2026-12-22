@@ -18,6 +18,7 @@ import { phase4 } from "./phase4.ts";
 import { phase5 } from "./phase5.ts";
 import { storeOf } from "./placement.ts";
 import { providerCampaignStorage } from "./provider-campaigns.ts";
+import { retentionStorage } from "./retention.ts";
 import { runtimeStorage } from "./runtime.ts";
 import type {
   EntityRow,
@@ -200,6 +201,7 @@ export class SqlStorage implements Storage {
       offerFigureStorage(db),
       deptEventStorage(db),
       timerStorage(db),
+      retentionStorage(db, blobs),
     );
   }
   declare signals: Storage["signals"];
@@ -279,6 +281,7 @@ export class SqlStorage implements Storage {
   declare deptRuns: Storage["deptRuns"];
   declare timers: Storage["timers"];
   declare outboundAnalytics: Storage["outboundAnalytics"];
+  declare retention: Storage["retention"];
   declare manualRevenue: Storage["manualRevenue"];
   declare providerCampaigns: Storage["providerCampaigns"];
   declare watcherReads: Storage["watcherReads"];

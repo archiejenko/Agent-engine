@@ -39,6 +39,7 @@ import { applyGraphPlanOption, parsePlanRef } from "./plans.ts";
 import { decidePrintBatch } from "./playbooks/sme_letter.ts";
 import { applyPostmasterAnswer } from "./postmaster.ts";
 import { applyPromotionOption } from "./promotion.ts";
+import { RETENTION } from "./retention.ts";
 import { runwayFigures } from "./runway.ts";
 import { applySampleAnswer } from "./spot-check.ts";
 import { applyTicketBudget, onDecisionClosed, syncIdeaTickets } from "./tickets.ts";
@@ -995,6 +996,15 @@ async function apply(
         defaulted: o.defaulted,
         now: d.now?.() ?? new Date(),
       });
+      return;
+    case "data_retention":
+      // Only Archie's recorded "run" starts real wipes; a defaulted card stays a dry run (rule 19).
+      if (option === "run" && !o.defaulted && o.approvalId)
+        await storage.controls.set(
+          RETENTION.approved,
+          { approval_id: o.approvalId, at: (d.now?.() ?? new Date()).toISOString() },
+          o.by ?? "archie",
+        );
       return;
     case "v4_backfill":
       // Only Archie's recorded "run" approves it; a defaulted card is "don't run" (rule 19).

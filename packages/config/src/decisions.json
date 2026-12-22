@@ -28,6 +28,7 @@
     "provider_campaign_launch": 72,
     "postmaster_spam_rate": 72,
     "v4_backfill": 168,
+    "data_retention": 168,
     "opportunity_contract": 168,
     "opportunity_draft": 144,
     "budget_split": 72,

@@ -32,6 +32,7 @@ import {
   openSpotChecks,
   pollFallback,
   processEvents,
+  retentionTick,
   runApprovedBackfill,
   runGraphNodeJob,
   runInboxOnce,
@@ -573,6 +574,8 @@ async function runJob(rt: JobRuntime, job: Job): Promise<unknown> {
       await autonomyLadderTick(storage, { dcfg: d.dcfg, now });
       // Archie's 20% post-send spot-check: Sample review cards for sends that skipped the draft card.
       await openSpotChecks(storage, { cfg: rt.service.infra, dcfg: d.dcfg, now });
+      // Data retention: once a day; a dry run that only counts until Archie approves its card.
+      await retentionTick(storage, { dcfg: d.dcfg, now });
       const backfill = await runApprovedBackfill(storage, () => now);
       if (backfill) await storage.runtimeStatus.beat("v4_backfill", backfill);
       const digest = await dailyDigest(storage, rt.service.infra, d.dcfg, now);

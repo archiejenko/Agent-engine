@@ -14,6 +14,7 @@ import type { Phase3Storage } from "./phase3.ts";
 import type { Phase4Storage } from "./phase4.ts";
 import type { Phase5Storage } from "./phase5.ts";
 import type { ProviderCampaignStorage } from "./provider-campaigns.ts";
+import type { RetentionStorage } from "./retention.ts";
 import type { RuntimeStorage } from "./runtime.ts";
 import type { TelegramStorage } from "./telegram.ts";
 import type { TicketStorage } from "./tickets.ts";
@@ -117,7 +118,8 @@ export interface Storage
     WatcherReadStorage,
     OfferFigureStorage,
     DeptEventStorage,
-    TimerStorage {
+    TimerStorage,
+    RetentionStorage {
   runs: {
     start(input: { kind: string; config_versions?: Record<string, string> }): Promise<Run>;
     finish(runId: string, status: Exclude<RunStatus, "running">): Promise<void>;

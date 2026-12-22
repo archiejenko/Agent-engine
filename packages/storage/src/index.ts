@@ -56,6 +56,8 @@ export {
   tablesIn,
 } from "./placement.ts";
 export type * from "./provider-campaigns.ts";
+export type { RetentionTarget, SimpleTarget } from "./retention.ts";
+export { REMOVED, RETENTION_SQL, SIMPLE_TARGETS } from "./retention.ts";
 export {
   type NodeFinish,
   RUN_STORE_SCHEMA,

@@ -51,6 +51,7 @@ export * from "./playbooks/sme_outreach.ts";
 export * from "./postmaster.ts";
 export * from "./problems.ts";
 export * from "./promotion.ts";
+export * from "./retention.ts";
 export * from "./runner.ts";
 export * from "./runway.ts";
 export * from "./spend-gateway.ts";

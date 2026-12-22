@@ -241,6 +241,10 @@ describe("CODEOWNERS covers the safety layer (rule 14)", () => {
       "/packages/contracts/",
       "/packages/config/src/*.json",
       "/packages/storage/migrations/",
+      // Data retention: what gets wiped, and what never is.
+      "/packages/infra/src/retention.ts",
+      "/packages/storage/src/retention.ts",
+      "/packages/config/src/retention.ts",
       // Integrations I1: which outside tools exist, what they may do, and the transport's limits.
       "/packages/config/src/integrations.json",
       // Departments plan: specs set autonomy and spend; only Archie changes them.
