@@ -1,4 +1,10 @@
-# Plan: data retention job (plan only, nothing built)
+# Plan: data retention job
+
+**Status (2026-12-22): approved and built** with Archie's decision that Companies House facts (claims and
+verified facts, directors' names included) are never wiped, and suppressions are kept forever. Built:
+`packages/config/src/retention.json`, `packages/infra/src/retention.ts`, `packages/storage/src/retention.ts`.
+The first real run waits for the `data_retention` decision card; until then each day is a dry run.
+Where the build differs from this plan, the code and `docs/decisions.md` (2026-12-22) are right.
 
 Written 2026-12-22 for Archie's review. **Every period below is ASSUMED** (rule 23): my suggestion, not a
 legal view. The LIA draft (`docs/legal/lia.md`) and the notices must say the same periods once you pick them.

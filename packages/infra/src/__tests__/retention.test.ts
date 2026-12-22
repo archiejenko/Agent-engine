@@ -1,5 +1,5 @@
 import { loadDecisionsConfig, loadRetentionConfig, RETENTION_PROTECTED } from "@ae/config";
-import { RETENTION_SQL, type Storage } from "@ae/storage";
+import { memoryBlobStore, RETENTION_SQL, type Storage } from "@ae/storage";
 import { openSqliteStorage } from "@ae/storage/sqlite";
 import { beforeEach, describe, expect, it } from "vitest";
 import { RETENTION, retentionPass, retentionTick } from "../retention.ts";
@@ -15,6 +15,7 @@ const RECENT = "2028-05-30T00:00:00.000Z"; // inside every period
 const dcfg = loadDecisionsConfig();
 
 let storage: Storage;
+let blobs: ReturnType<typeof memoryBlobStore>;
 type Driver = {
   run(sql: string, p?: unknown[]): Promise<unknown>;
   all<T>(sql: string, p?: unknown[]): Promise<T[]>;
@@ -124,6 +125,7 @@ async function seed() {
     flags: [],
   });
   await run("UPDATE letters SET created_at = ? WHERE task_id = 'l_old'", [OLD]);
+  expect(blobs.keys().filter((k) => k.startsWith("letters/"))).toHaveLength(1);
 }
 
 const snapshot = async () => ({
@@ -133,7 +135,8 @@ const snapshot = async () => ({
 });
 
 beforeEach(async () => {
-  storage = await openSqliteStorage(":memory:");
+  blobs = memoryBlobStore();
+  storage = await openSqliteStorage(":memory:", { blobs });
   await seed();
 });
 
@@ -155,6 +158,17 @@ describe("data retention: what is never touched", () => {
         keep_days: { ...(raw.keep_days as object), suppressions: 30 },
       }),
     ).toThrow();
+  });
+
+  it("refuses periods that would wipe a contact inside the 90-day send cooldown", async () => {
+    const cfg = loadRetentionConfig();
+    await expect(
+      retentionPass(storage, {
+        now: NOW,
+        apply: false,
+        cfg: { ...cfg, contacts: { ...cfg.contacts, after_last_touch_days: 60 } },
+      }),
+    ).rejects.toThrow(/send cooldown/);
   });
 
   it("a real run leaves suppressions and Companies House claims and facts exactly as they were", async () => {
@@ -281,7 +295,7 @@ describe("data retention: what a real run wipes", () => {
   });
 
   it("letter PDFs: the blob is deleted and the row cleared; the letter itself stays", async () => {
-    expect((await storage.blobs.list?.())?.filter((k) => k.startsWith("letters/"))).toEqual([]);
+    expect(blobs.keys().filter((k) => k.startsWith("letters/"))).toEqual([]);
     const l = await storage.letters.get("l_old");
     expect(l?.pdf_b64).toBe("");
     expect(l?.status).toBe("waiting");

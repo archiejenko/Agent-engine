@@ -95,7 +95,10 @@ const SIMPLE: Record<SimpleTarget, SimpleSql> = {
 
 const CONTACT_CANDIDATES = `SELECT contact_id FROM contacts WHERE fetched_at < ? AND contact_id > ? AND (email IS NOT NULL OR name IS NOT NULL OR title IS NOT NULL) ORDER BY contact_id LIMIT ?`;
 const CONTACT_WIPE = `UPDATE contacts SET email = NULL, name = NULL, title = NULL, email_verified = 'unknown', verifier_source_id = NULL, verify_result = NULL, verified_at = NULL, provider_verified = NULL WHERE contact_id = ?`;
-const LAST_TOUCH = `SELECT contact_id, MAX(created_at) AS last FROM touches WHERE contact_id = ? GROUP BY contact_id`;
+// D1 allows 100 bound parameters per statement.
+const TOUCH_CHUNK = 90;
+const lastTouchSql = (n: number) =>
+  `SELECT contact_id, MAX(created_at) AS last FROM touches WHERE contact_id IN (${Array(n).fill("?").join(", ")}) GROUP BY contact_id`;
 // A fetch from a source that keeps personal data for `retain_days` (people finder, email checks).
 const FETCH_DUE = `FROM source_fetches f JOIN sources s ON s.source_id = f.source_id WHERE s.retain_days IS NOT NULL AND julianday(?) - julianday(f.fetched_at) > s.retain_days AND (f.body IS NOT NULL OR f.body_key IS NOT NULL OR f.request != '[removed]')`;
 const FETCH_COUNT = `SELECT COUNT(*) AS n ${FETCH_DUE}`;
@@ -141,9 +144,13 @@ export function retentionStorage(db: SqlDriver, blobs: BlobStore) {
       /** The latest touch (any status) for each contact that has one. */
       async lastTouches(contactIds: string[]): Promise<Map<string, string>> {
         const out = new Map<string, string>();
-        for (const id of contactIds) {
-          const r = await db.all<{ contact_id: string; last: string }>(LAST_TOUCH, [id]);
-          if (r[0]?.last) out.set(id, r[0].last);
+        for (let i = 0; i < contactIds.length; i += TOUCH_CHUNK) {
+          const ids = contactIds.slice(i, i + TOUCH_CHUNK);
+          const rows = await db.all<{ contact_id: string; last: string }>(
+            lastTouchSql(ids.length),
+            ids,
+          );
+          for (const r of rows) if (r.last) out.set(r.contact_id, r.last);
         }
         return out;
       },
@@ -171,7 +178,7 @@ export const RETENTION_SQL: readonly string[] = [
   ...Object.values(SIMPLE).flatMap((s) => [s.count, s.pick, s.wipe]),
   CONTACT_CANDIDATES,
   CONTACT_WIPE,
-  LAST_TOUCH,
+  lastTouchSql(TOUCH_CHUNK),
   FETCH_COUNT,
   FETCH_PICK,
   FETCH_WIPE,

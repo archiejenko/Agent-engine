@@ -1,4 +1,9 @@
-import { type DecisionsConfig, loadRetentionConfig, type RetentionConfig } from "@ae/config";
+import {
+  type DecisionsConfig,
+  loadGuardrailsConfig,
+  loadRetentionConfig,
+  type RetentionConfig,
+} from "@ae/config";
 import { SIMPLE_TARGETS, type SimpleTarget, type Storage } from "@ae/storage";
 
 /**
@@ -50,6 +55,12 @@ export async function retentionPass(
   o: { now: Date; apply: boolean; cfg?: RetentionConfig },
 ): Promise<RetentionReport> {
   const cfg = o.cfg ?? loadRetentionConfig();
+  // A contact's details must outlive the send cooldown, or a re-found person could look new too soon.
+  const cooldown = loadGuardrailsConfig().cooldown_days;
+  if (cfg.contacts.after_last_touch_days <= cooldown)
+    throw new Error(
+      `retention.json: contacts.after_last_touch_days (${cfg.contacts.after_last_touch_days}) must be longer than the ${cooldown}-day send cooldown`,
+    );
   const nowIso = o.now.toISOString();
   const { batch_size: size, max_batches_per_target: maxBatches } = cfg;
   const lines: RetentionLine[] = [];
