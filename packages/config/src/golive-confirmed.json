@@ -1,4 +1,45 @@
 {
   "_note": "Go-live steps Archie confirms by hand (nothing else records them). Archie edits this file by pull request; the app only reads it. Each entry: step_id (from golive.json, a step with no check), confirmed_on (YYYY-MM-DD), note. A listed step shows 'Done · you confirmed on <date>'.",
-  "confirmed": []
+  "confirmed": [
+    {
+      "step_id": "s1.queues",
+      "confirmed_on": "2026-12-22",
+      "note": "verified by Claude Code: Cloudflare API GET accounts/{id}/queues lists ae-jobs (consumer agent-engine, max_retries 3, dead_letter_queue ae-jobs-dlq, delivery paused as intended) and ae-jobs-dlq (consumer agent-engine, max_retries 10); matches apps/api/wrangler.jsonc lines 54-67."
+    },
+    {
+      "step_id": "s1.durable_objects",
+      "confirmed_on": "2026-12-22",
+      "note": "verified by Claude Code: Cloudflare API lists Durable Object namespaces ChangeFeed, BudgetObject, RunState and DepartmentInbox (SQLite-backed) and Workflows ae-engine (EngineWorkflow) and ae-graph (GraphRunWorkflow) on script agent-engine; matches apps/api/wrangler.jsonc lines 71-98."
+    },
+    {
+      "step_id": "s1.budgets",
+      "confirmed_on": "2026-12-22",
+      "note": "verified by Claude Code: read-only query on prod D1 (agent-engine) `SELECT key FROM controls WHERE key LIKE 'spend_tier%'` returns no rows, so every playbook takes the default S0 (packages/infra/src/budget.ts line 168)."
+    },
+    {
+      "step_id": "s1.dead_letter",
+      "confirmed_on": "2026-12-22",
+      "note": "verified by Claude Code: `pnpm vitest run apps/api/src/gates/v2-phase2.test.ts` passes (1 test); gate step apps/api/src/gates/v2-phase2.ts lines 225-247 retries a poison job 3 times, then records a dead letter and a dead_letter alert. Live queue config: max_retries 3 to ae-jobs-dlq."
+    },
+    {
+      "step_id": "s3.request_shape",
+      "confirmed_on": "2026-12-22",
+      "note": "verified by Claude Code: packages/ports/src/anthropic.ts sends model ids claude-opus-5-5 / claude-sonnet-5-5 / claude-haiku-5-5, output_config.effort and output_config.format {type: json_schema, schema}; all match platform.claude.com/docs (pricing, effort, structured-outputs pages, read 2026-12-22). Gemini adapter (packages/ports/src/gemini.ts): POST /v1beta/models/{model}:generateContent with x-goog-api-key, generationConfig.responseMimeType + responseJsonSchema and thinkingConfig.thinkingLevel; matches the generateContent reference (aistudio.google.com/api-reference, read 2026-12-22)."
+    },
+    {
+      "step_id": "s3.fallbacks",
+      "confirmed_on": "2026-12-22",
+      "note": "verified by Claude Code: SERVER_FALLBACK_MODELS (packages/ports/src/anthropic.ts line 27: opus-5-5, sonnet-5-5, fable-5-2) send beta server-side-fallback-2026-07-01 with fallbacks: \"default\"; Haiku 5.5 is left out and batches send none. Matches platform.claude.com/docs/en/build-with-claude/refusals-and-fallback/server-side-fallback and reference/fallback-models (read 2026-12-22): Haiku 5.5 has no server-side fallback; fallbacks can't be combined with batch processing."
+    },
+    {
+      "step_id": "s6b.replay",
+      "confirmed_on": "2026-12-22",
+      "note": "verified by Claude Code (in code, test mode): `pnpm vitest run apps/api/src/gates/v2-phase4.test.ts` passes; gate step 2 (apps/api/src/gates/v2-phase4.ts lines 176-185, criterion at 313-322) replays the same signed payment event and checks there is still 1 fulfilment task, 1 workflow, no extra customer email and every external action recorded once."
+    },
+    {
+      "step_id": "s0.demo_privacy",
+      "confirmed_on": "2026-12-22",
+      "note": "verified by Claude Code: DEMO_PRIVACY_LINE (packages/infra/src/demo-visits.ts line 10-11) is quoted word for word in docs/legal/privacy-notice.md section 3 (DRAFT), and the code stores only slug, source, time and visible time (no cookies, IP or user agent). Re-check if you edit that section before publishing."
+    }
+  ]
 }
