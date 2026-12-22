@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { loadFieldRegistry } from "@ae/config";
-import { IDEA_ANSWER_SCHEMA } from "@ae/infra";
+import { DISTILL_PROMPT, IDEA_ANSWER_SCHEMA } from "@ae/infra";
 import {
   ADJUDICATE_PROMPT,
   ANSWER_PROMPT,
@@ -37,6 +37,8 @@ const SENT_SCHEMAS: Record<string, unknown> = {
   "LIST_PROMPT.schema": LIST_PROMPT.schema,
   // Outbound Phase 6
   "ANSWER_PROMPT.schema": ANSWER_PROMPT.schema,
+  // Departments step 3: a lesson's why and principle
+  "DISTILL_PROMPT.schema": DISTILL_PROMPT.schema,
 };
 
 const ROOT = join(import.meta.dirname, "..");

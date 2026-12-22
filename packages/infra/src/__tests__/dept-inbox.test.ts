@@ -182,6 +182,7 @@ describe("events (departments PR 2)", () => {
     expect(untrusted).toBe(true);
     expect((await storage.deptRuns.steps(r.run_id)).map((s) => s.kind)).toEqual([
       "event",
+      "memory_load", // step 3: what the run loaded, within its budget
       "result",
     ]);
     expect((await storage.deptEvents.bySource("smartlead", "x"))?.status).toBe("deferred");
@@ -216,7 +217,7 @@ describe("pure helpers", () => {
 });
 
 describe("before step 4 the outbound inbox only records (Archie, 2026-12-15)", () => {
-  it("the real handlers touch only the inbox's own tables: no classify, draft, decision or send", async () => {
+  it("the real handlers touch only the inbox's own tables and memory (read only): no classify, draft, decision or send", async () => {
     await reply("r1");
     await recordEvent(storage, {
       department: "outbound",
@@ -231,6 +232,11 @@ describe("before step 4 the outbound inbox only records (Archie, 2026-12-15)", (
     const fenced = new Proxy(storage, {
       get(target, prop, recv) {
         if (typeof prop === "string") touched.add(prop);
+        if (prop === "memory")
+          return {
+            ...target.memory,
+            write: () => Promise.reject(new Error("the inbox wrote memory")),
+          };
         if (prop !== "deptEvents" && prop !== "deptRuns")
           throw new Error(`the inbox touched storage.${String(prop)}`);
         return Reflect.get(target, prop, recv);
@@ -241,7 +247,8 @@ describe("before step 4 the outbound inbox only records (Archie, 2026-12-15)", (
       "outbound",
     );
     expect(r).toMatchObject({ ran: true, status: "nothing_sent", events: 2 });
-    expect([...touched].sort()).toEqual(["deptEvents", "deptRuns"]);
+    // Step 3: every run reads its memory; nothing here writes it.
+    expect([...touched].sort()).toEqual(["deptEvents", "deptRuns", "memory"]);
   });
 
   it("the outbound handlers are exactly the inert reply recorder (no timer handler yet)", () => {

@@ -458,6 +458,24 @@ pnpm --filter @ae/api exec wrangler d1 execute agent-engine --remote --command "
 
 Connecting approves no spend. Mapping still needs the key, the pins, the switches and the preflight.
 
+### D3b. Department spend settings: commit, deploy (≈ 15 minutes) (Archie, 2026-12-16)
+
+At level 0 every paid call above `approval_threshold_gbp` waits for you. At £0 that includes every map
+cell, treg people search and NeverBounce check. Change two lines in `departments/outbound/spec.md`
+(front matter, `spend:`), commit to `main` and run Deploy:
+
+1. `approval_threshold_gbp: 1.50`: a single paid call of up to £1.50 (one map cell at most) goes ahead
+   without a card. Anything dearer still waits for you.
+2. `daily_spend_gbp: <your number>`: enough for a day of mapping. It can't be more than the global cap
+   (£20 a day); the spec is refused if it is. £20 lets mapping use the whole global day.
+
+> **The daily cap is the real spend guard.** The threshold only decides which single calls need a card.
+> What stops runaway spend is the daily cap: department, playbook (S2: £20) and global (£20), all checked
+> before every call. Raise the threshold only together with a daily cap you're happy to lose in a day.
+
+Expected: the Deploy run is green, Controls → Runtime health shows no errors, and
+`departments/outbound/spec.md` on `main` shows the two new numbers.
+
 ### D4. Switches, in this order (5 minutes)
 
 1. **Own switch ON** (press **Stop**, pill "Stopped") for all six:

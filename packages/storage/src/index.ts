@@ -24,6 +24,13 @@ export type * from "./graph.ts";
 export type * from "./idea-matrix.ts";
 export type * from "./ideas.ts";
 export type * from "./letters.ts";
+export {
+  isMemoryPath,
+  type MemoryObjects,
+  type MemoryVersion,
+  type MemoryWrite,
+  memoryObjects,
+} from "./memory-objects.ts";
 export { type Migration, migrate, rollback, splitSqlStatements } from "./migrate.ts";
 export type * from "./offer-figures.ts";
 export type {

@@ -6,6 +6,7 @@ import type {
   EventSource,
   Storage,
 } from "@ae/storage";
+import { emptyLoad, loadContext, loadReport, type MemoryLoad } from "../memory.ts";
 
 /**
  * Departments plan PR 2: the per-department inbox. Runtime-neutral: the Cloudflare Durable Object
@@ -34,6 +35,11 @@ export interface DeptRunContext {
   synthetic: boolean;
   /** True when any event of the run carries outside content: memory is read-only for this run. */
   untrusted: boolean;
+  /**
+   * Departments step 3: the memory this run loaded (facts, company sources, the task's progress, the
+   * lessons whose topics match its events), within the spec's token budget. Logged as a `memory_load` step.
+   */
+  memory: MemoryLoad;
   /** Appends one step to the run's log. */
   step(kind: DeptRunStepKind, ref?: string | null, body?: Record<string, unknown>): Promise<void>;
 }
@@ -152,8 +158,23 @@ export async function runInboxOnce(d: InboxDeps, department: string): Promise<In
     at: nowIso,
     synthetic,
   });
+  // Departments step 3: the topics of this run (each event's kind plus any topics it names) and the
+  // first task it names decide which memory loads.
+  const topics = [
+    ...new Set(
+      events.flatMap((e) => [
+        e.kind,
+        ...(Array.isArray(e.payload.topics)
+          ? (e.payload.topics as unknown[]).filter((t): t is string => typeof t === "string")
+          : []),
+      ]),
+    ),
+  ];
+  const task_id =
+    events.map((e) => e.payload.task_id).find((t): t is string => typeof t === "string") ?? null;
   const ctx: DeptRunContext = {
     storage,
+    memory: emptyLoad(dept, topics, task_id),
     department: dept,
     run_id,
     now: d.now,
@@ -172,6 +193,9 @@ export async function runInboxOnce(d: InboxDeps, department: string): Promise<In
     await ctx.step("event", e.event_id, { kind: e.kind, source: e.source, attempt: e.attempts });
 
   try {
+    // A memory read that fails fails the run (retried later): a run never goes ahead without its lessons.
+    ctx.memory = await loadContext(storage, dept, { topics, task_id });
+    await ctx.step("memory_load", null, loadReport(ctx.memory));
     const byKind = new Map<string, DeptEventRow[]>();
     for (const e of events) byKind.set(e.kind, [...(byKind.get(e.kind) ?? []), e]);
     const outcomes: RunOutcome[] = [];

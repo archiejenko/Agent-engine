@@ -27,6 +27,7 @@ import {
   type LocalWorkflowEngine,
   loadTriggerScope,
   makeIncidentExplainer,
+  memoryTick,
   openBackfillDecision,
   openPostmasterCards,
   openSpotChecks,
@@ -477,6 +478,8 @@ async function runJob(rt: JobRuntime, job: Job): Promise<unknown> {
       // Departments plan PR 3: schedules follow the specs; due timers become inbox events.
       out.schedules = await syncSchedules({ storage, departments: depts, now: () => now });
       out.timers = await timersTick({ storage, now: () => now });
+      // Departments step 3: sources.md, lessons Archie's reasons left unsaved, and lesson write-ups.
+      out.memory = await memoryTick({ storage, model: rt.service.model, now: () => now });
       for (const name of depts.keys()) {
         if (rt.wakeDepartment) {
           await rt.wakeDepartment(name);
