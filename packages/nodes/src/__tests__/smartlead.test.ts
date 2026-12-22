@@ -50,6 +50,7 @@ import {
   reofferHeldEmails,
   SmartleadEmailSender,
   SmartleadInbox,
+  sha256Hex,
 } from "../email-provider.ts";
 import { isHostileReply } from "../handle-reply.ts";
 import { realEvalProblem } from "../real-evals.ts";
@@ -892,19 +893,115 @@ describe("review fix 3: follow-ups and thread replies go through the same send g
     actor: "sme_outreach",
   });
   const replies = () => api.calls.filter((c) => c.op === "replyInThread");
+  /** The fake Smartlead's lead id for an address (what addLead returned). */
+  const leadIdOf = (email: string) =>
+    [...api.leads.entries()].filter(([, l]) => l.email === email).at(-1)?.[0] as string;
   /** A first email queued and reported sent by Smartlead (so a thread exists to reply in). */
   const firstEmailSent = async () => {
     await send("info@acme.example");
+    const campaign = (await storage.inboxProviders.get("inbox_a"))?.campaign_id as string;
     await webhook({
       event_type: "EMAIL_SENT",
       to_email: "info@acme.example",
-      campaign_id: Number(await storage.inboxProviders.get("inbox_a").then((p) => p?.campaign_id)),
-      message_id: "stats-1",
+      campaign_id: Number(campaign),
+      message_id: "<msg-1@sender.example>",
     });
     const sent = (await storage.providerLeads.queued("smartlead")).length;
-    expect(sent).toBe(0); // the lead is now "sent", with its stats id
-    return (await storage.inboxProviders.get("inbox_a"))?.campaign_id as string;
+    expect(sent).toBe(0); // the lead is now "sent"
+    // Smartlead's message history gives the stats_id a threaded reply needs.
+    api.history.set(leadIdOf("info@acme.example"), [
+      { stats_id: "stats-1", type: "SENT", message_id: "<msg-1@sender.example>", time: null },
+    ]);
+    return campaign;
   };
+
+  /**
+   * Smartlead's webhook events reference (api.smartlead.ai/api-reference/webhooks/events, read 2026-12-22):
+   * "To answer in the same thread, call Reply to Campaign Lead with email_stats_id = stats_id". These
+   * payloads are the documented example shapes, field for field.
+   */
+  const DOC_EMAIL_SENT = (campaign: string) => ({
+    event_type: "EMAIL_SENT",
+    from_email: "hello@sender.example",
+    to_email: "info@acme.example",
+    to_name: "John Doe",
+    time_sent: "2025-01-15T09:00:00Z",
+    campaign_name: "Q1 Outreach",
+    campaign_id: Number(campaign),
+    sequence_number: 1,
+    custom_subject: "A quick idea",
+    custom_email_message: "<html>Email body content...</html>",
+    message_id: "abc123def456",
+  });
+  const DOC_EMAIL_REPLY = (campaign: string) => ({
+    event_type: "EMAIL_REPLY",
+    from_email: "hello@sender.example",
+    subject: "Re: A quick idea",
+    to_email: "info@acme.example",
+    to_name: "John Doe",
+    time_replied: "2025-01-15T11:00:00Z",
+    reply_body: "<html>Thanks for reaching out. I'm interested...</html>",
+    preview_text: "Thanks for reaching out. I'm interested...",
+    campaign_name: "Q1 Outreach",
+    campaign_id: Number(campaign),
+    client_id: 456,
+    sequence_number: 1,
+    stats_id: "9f0c2a1e-5b7d-4c3e-8a21-0d6f4b2e7c91",
+    sl_email_lead_id: 7890,
+    sl_email_lead_map_id: 4567,
+    reply_source: "CAMPAIGN",
+    sent_message: { message_id: "<sw-1a2b3c@yourcompany.com>", time: "2025-01-15T09:00:00Z" },
+    reply_message: {
+      message_id: "<CAF9x2@mail.example.com>",
+      subject: "Re: A quick idea",
+      text: "Thanks for reaching out. I'm interested...",
+      time: "2025-01-15T11:00:00Z",
+      in_reply_to: "<sw-1a2b3c@yourcompany.com>",
+      references: ["<sw-1a2b3c@yourcompany.com>"],
+    },
+  });
+  const sentEmailAndCampaign = async () => {
+    await send("info@acme.example");
+    const campaign = (await storage.inboxProviders.get("inbox_a"))?.campaign_id as string;
+    await webhook(DOC_EMAIL_SENT(campaign));
+    return campaign;
+  };
+
+  it("EMAIL_SENT's message_id is never used as the thread id", async () => {
+    await sentEmailAndCampaign();
+    const rows = await storage.providerLeads.byRecipient(
+      "smartlead",
+      await sha256Hex("info@acme.example"),
+    );
+    expect(rows.at(-1)?.status).toBe("sent");
+    expect(rows.at(-1)?.email_stats_id).toBeNull();
+    // No history at Smartlead and no reply: the follow-up is refused rather than sent unthreaded.
+    await expect(sender().send(msg("t1#2"), false, keys)).rejects.toThrow(/no Smartlead stats_id/);
+    expect(replies()).toHaveLength(0);
+    expect(api.replies.some((r) => r.email_stats_id === "abc123def456")).toBe(false);
+  });
+
+  it("a reply's stats_id is recorded and a later threaded send uses it", async () => {
+    const campaign = await sentEmailAndCampaign();
+    await webhook(DOC_EMAIL_REPLY(campaign));
+    const row = (
+      await storage.providerLeads.byRecipient("smartlead", await sha256Hex("info@acme.example"))
+    ).at(-1);
+    expect(row?.email_stats_id).toBe("9f0c2a1e-5b7d-4c3e-8a21-0d6f4b2e7c91");
+    await sender().send(msg("t1#2"), false, keys);
+    expect(api.replies.at(-1)?.email_stats_id).toBe("9f0c2a1e-5b7d-4c3e-8a21-0d6f4b2e7c91");
+    // The recorded stats id is used directly: no history lookup needed.
+    expect(api.calls.some((c) => c.op === "leadMessageHistory")).toBe(false);
+  });
+
+  it("a follow-up to a lead who hasn't replied takes the SENT stats_id from message history", async () => {
+    await sentEmailAndCampaign();
+    api.history.set(leadIdOf("info@acme.example"), [
+      { stats_id: "stats-sent-1", type: "SENT", message_id: "abc123def456", time: null },
+    ]);
+    await sender().send(msg("t1#2"), false, keys);
+    expect(api.replies.at(-1)?.email_stats_id).toBe("stats-sent-1");
+  });
 
   it("review fix 8: the send guard checks the real actor; the watcher, the fixer or no actor is refused", async () => {
     for (const actor of ["_watcher", "_fixer", "fixer", undefined]) {

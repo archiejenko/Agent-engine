@@ -151,9 +151,35 @@ export async function verifyStripeSignature(
 }
 
 /**
+ * The one Stripe API version this engine is written for: sent as `Stripe-Version` on every API call, and
+ * the version the webhook endpoint must be created with (Stripe builds each event's payload in the
+ * endpoint's version: docs.stripe.com/webhooks/versioning). "The current version is 2026-12-16.endive"
+ * (docs.stripe.com/api/versioning, read 2026-12-22). Change it only after checking the changelog.
+ */
+export const STRIPE_API_VERSION = "2026-12-16.endive";
+
+/**
+ * The subscription behind an invoice. Since 2025-03-31.basil Stripe no longer sends `invoice.subscription`;
+ * it's `invoice.parent.subscription_details.subscription` (a string, or an object when expanded)
+ * (docs.stripe.com/api/invoices/object, read 2026-12-22).
+ */
+export function invoiceSubscriptionId(invoice: Record<string, unknown>): string | null {
+  const parent = invoice.parent as
+    | { type?: string; subscription_details?: { subscription?: unknown } | null }
+    | null
+    | undefined;
+  const sub = parent?.subscription_details?.subscription;
+  if (typeof sub === "string" && sub) return sub;
+  if (sub && typeof sub === "object" && typeof (sub as { id?: unknown }).id === "string")
+    return (sub as { id: string }).id;
+  return null;
+}
+
+/**
  * Maps a (signature-checked) Stripe event to a SubscriptionEvent, or null for anything else.
- * UNVERIFIED: field names follow the shape this codebase already assumes for Checkout; Stripe's docs
- * were unreachable from the build environment. Check every field here before the first test-mode run.
+ * Field names checked against Stripe's docs for API version STRIPE_API_VERSION on 2026-12-22 (checkout
+ * session, invoice). `charge.refunded` still reads a `subscription_id` from charge metadata that nothing
+ * sets yet (see docs/gates/golive-checks-2026-12-22.md).
  */
 export function toSubscriptionEvent(rawBody: string): SubscriptionEvent | null {
   const ev = JSON.parse(rawBody) as {
@@ -179,16 +205,18 @@ export function toSubscriptionEvent(rawBody: string): SubscriptionEvent | null {
           null,
         metadata: meta,
       };
-    case "invoice.paid":
-      if (o.currency !== "gbp" || !o.subscription) return null;
+    case "invoice.paid": {
+      const subscriptionId = invoiceSubscriptionId(o);
+      if (o.currency !== "gbp" || !subscriptionId) return null;
       return {
         kind: "invoice_paid",
         event_id: ev.id,
         invoice_id: String(o.id),
-        subscription_id: String(o.subscription),
+        subscription_id: subscriptionId,
         amount_gbp: gbp(o.amount_paid),
         first_invoice: o.billing_reason === "subscription_create",
       };
+    }
     case "customer.subscription.deleted":
       return { kind: "subscription_deleted", event_id: ev.id, subscription_id: String(o.id) };
     case "charge.refunded":
@@ -274,6 +302,8 @@ export class FakeStripe implements PaymentProvider {
   private async signed(type: string, object: Record<string, unknown>) {
     const body = JSON.stringify({
       id: `evt_fake_${crypto.randomUUID().replace(/-/g, "")}`,
+      object: "event",
+      api_version: STRIPE_API_VERSION,
       type,
       data: { object },
     });
@@ -302,7 +332,13 @@ export class FakeStripe implements PaymentProvider {
   invoicePaid(subscription: string, amountGbp: number, first = false) {
     return this.signed("invoice.paid", {
       id: `in_test_fake_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`,
-      subscription,
+      object: "invoice",
+      // The current shape (since 2025-03-31.basil): no top-level `subscription`.
+      parent: {
+        type: "subscription_details",
+        quote_details: null,
+        subscription_details: { metadata: {}, subscription },
+      },
       amount_paid: Math.round(amountGbp * 100),
       currency: "gbp",
       billing_reason: first ? "subscription_create" : "subscription_cycle",
@@ -372,6 +408,7 @@ export class StripeCheckout implements PaymentProvider {
       headers: {
         Authorization: `Bearer ${this.secretKey}`,
         "Content-Type": "application/x-www-form-urlencoded",
+        "Stripe-Version": STRIPE_API_VERSION,
       },
       body: f,
     });

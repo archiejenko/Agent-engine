@@ -1,5 +1,11 @@
 import { loadInfraConfig } from "@ae/config";
-import { InMemoryQueue, signStripePayload, toSubscriptionEvent } from "@ae/ports";
+import {
+  InMemoryQueue,
+  STRIPE_API_VERSION,
+  StripeCheckout,
+  signStripePayload,
+  toSubscriptionEvent,
+} from "@ae/ports";
 import type { Storage } from "@ae/storage";
 import { openSqliteStorage } from "@ae/storage/sqlite";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -59,31 +65,85 @@ describe("claim this site", () => {
     expect(bad.join()).toMatch(/1998/);
   });
 
-  it("maps Stripe subscription events to provider-neutral ones (UNVERIFIED field names)", async () => {
-    const body = JSON.stringify({
-      id: "evt_1",
-      type: "invoice.paid",
-      data: {
-        object: {
-          id: "in_1",
-          subscription: "sub_1",
-          amount_paid: 1500,
-          currency: "gbp",
-          billing_reason: "subscription_cycle",
-        },
-      },
-    });
-    expect(toSubscriptionEvent(body)).toMatchObject({
-      kind: "invoice_paid",
-      amount_gbp: 15,
-      first_invoice: false,
-    });
+  it("maps Stripe subscription events to provider-neutral ones", async () => {
     expect(
       toSubscriptionEvent(
         JSON.stringify({ id: "e", type: "customer.created", data: { object: {} } }),
       ),
     ).toBeNull();
-    expect(await signStripePayload(body, "s")).toMatch(/^t=\d+,v1=[0-9a-f]{64}$/);
+    expect(await signStripePayload("{}", "s")).toMatch(/^t=\d+,v1=[0-9a-f]{64}$/);
+  });
+
+  /**
+   * A renewal invoice in the shape Stripe sends for API version STRIPE_API_VERSION (invoice object,
+   * docs.stripe.com/api/invoices/object, read 2026-12-22): the subscription is under
+   * parent.subscription_details.subscription; `invoice.subscription` was removed in 2025-03-31.basil.
+   */
+  it("a renewal invoice is read from invoice.parent.subscription_details.subscription", () => {
+    const renewal = (object: Record<string, unknown>) =>
+      JSON.stringify({
+        id: "evt_renewal_1",
+        object: "event",
+        api_version: STRIPE_API_VERSION,
+        type: "invoice.paid",
+        data: {
+          object: {
+            id: "in_renewal_1",
+            object: "invoice",
+            amount_paid: 1500,
+            currency: "gbp",
+            billing_reason: "subscription_cycle",
+            status: "paid",
+            ...object,
+          },
+        },
+      });
+    const parent = {
+      type: "subscription_details",
+      quote_details: null,
+      subscription_details: { metadata: {}, subscription: "sub_1" },
+    };
+    expect(toSubscriptionEvent(renewal({ parent }))).toEqual({
+      kind: "invoice_paid",
+      event_id: "evt_renewal_1",
+      invoice_id: "in_renewal_1",
+      subscription_id: "sub_1",
+      amount_gbp: 15,
+      first_invoice: false,
+    });
+    // Expanded subscription object: the id is taken from it.
+    expect(
+      toSubscriptionEvent(
+        renewal({
+          parent: { ...parent, subscription_details: { subscription: { id: "sub_2" } } },
+        }),
+      ),
+    ).toMatchObject({ subscription_id: "sub_2" });
+    // The pre-basil field alone is no longer read, and an invoice with no subscription parent isn't ours.
+    expect(toSubscriptionEvent(renewal({ subscription: "sub_old", parent: null }))).toBeNull();
+    expect(
+      toSubscriptionEvent(
+        renewal({ parent: { type: "quote_details", subscription_details: null } }),
+      ),
+    ).toBeNull();
+  });
+
+  it("the Stripe API version is pinned in one place and sent on every API call", async () => {
+    expect(STRIPE_API_VERSION).toMatch(/^\d{4}-\d{2}-\d{2}\.[a-z]+$/);
+    let sent: Headers | null = null;
+    const pay = new StripeCheckout("sk_test_dummy", async (_u, init) => {
+      sent = new Headers(init?.headers);
+      return new Response(JSON.stringify({ id: "cs_1", url: "https://checkout.stripe.test/x" }));
+    });
+    await pay.createCheckout({
+      product: "human_report",
+      amount_gbp: 1,
+      description: "d",
+      success_url: "https://x.test/ok",
+      cancel_url: "https://x.test/no",
+      metadata: {},
+    });
+    expect((sent as Headers | null)?.get("Stripe-Version")).toBe(STRIPE_API_VERSION);
   });
 
   it("a tool that refuses before acting is recorded as 'didn't happen', so a later retry may run", async () => {

@@ -236,6 +236,11 @@ describe("CODEOWNERS covers the safety layer (rule 14)", () => {
       "/evals/",
       "/tests/architecture.test.ts",
       "/.github/",
+      // Stage 1d of docs/live-cutover.md: decisions, contracts, every config file, migrations.
+      "/packages/infra/src/decisions.ts",
+      "/packages/contracts/",
+      "/packages/config/src/*.json",
+      "/packages/storage/migrations/",
       // Integrations I1: which outside tools exist, what they may do, and the transport's limits.
       "/packages/config/src/integrations.json",
       // Departments plan: specs set autonomy and spend; only Archie changes them.

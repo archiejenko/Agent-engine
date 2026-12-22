@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { priceModelCall, rollUp } from "../costs.ts";
 import { canonicalJson, exportNodeLibrary } from "../registry-export.ts";
 
-const models = loadModelsConfig();
+const models = loadModelsConfig(undefined, new Date("2026-12-22T12:00:00Z"));
 
 describe("pricing model calls from reported usage", () => {
   it("Opus 5.5: matches a hand calculation ($4 in, $20 out, $0.20 cache read per MTok)", () => {
@@ -69,8 +69,8 @@ describe("pricing model calls from reported usage", () => {
   });
 
   it("the price table carries a version and the date it was checked", () => {
-    expect(models.price_table_version).toBe("2026-11-27");
-    expect(models.prices_checked_at).toBe("2026-11-18");
+    expect(models.price_table_version).toBe("2026-12-22");
+    expect(models.prices_checked_at).toBe("2026-12-22");
   });
 
   it("roll-ups are sums of their events", () => {
@@ -117,5 +117,22 @@ describe("node library export", () => {
   });
   it("canonical JSON sorts keys", () => {
     expect(canonicalJson({ b: 1, a: [{ d: 2, c: 3 }] })).toBe('{"a":[{"c":3,"d":2}],"b":1}');
+  });
+});
+
+describe("Haiku 5.5 long-context cache writes use the long-context price", () => {
+  it("a cache write on a prompt over 100,000 tokens is priced at $0.625 / MTok (5 minutes)", () => {
+    const r = priceModelCall(
+      "claude-haiku-5-5",
+      {
+        input_tokens: 50_000,
+        output_tokens: 0,
+        cache_creation_input_tokens: 60_000,
+        cache_ttl: "5m",
+      },
+      models,
+    );
+    const write = r.lines.find((l) => l.unit === "cache_write_tokens");
+    expect(write?.unit_price_gbp).toBeCloseTo((0.625 * models.usd_to_gbp) / 1_000_000, 12);
   });
 });

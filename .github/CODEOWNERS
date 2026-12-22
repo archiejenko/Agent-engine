@@ -2,6 +2,13 @@
 # This file only bites once branch protection requires code-owner review on the default branch
 # (cutover Stage 1d, docs/live-cutover.md): turn that on before v4 Phase 4's first real send.
 
+# Stage 1d of docs/live-cutover.md, in full: the decisions queue, every contract, every config file
+# (business choices, prices, send rules) and every migration.
+/packages/infra/src/decisions.ts            @archiejenko
+/packages/contracts/                        @archiejenko
+/packages/config/src/*.json                 @archiejenko
+/packages/storage/migrations/               @archiejenko
+
 # Guardrails: compliance packs, suppression, caps, breakers, deliverability, audit
 /packages/guardrails/                       @archiejenko
 /packages/config/src/guardrails.json        @archiejenko
