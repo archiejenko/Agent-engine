@@ -20,6 +20,24 @@ export { type D1CallCounter, type D1Like, d1Driver } from "./d1.ts";
 export type * from "./dept-events.ts";
 export { type DurableSqlLike, durableSqlDriver } from "./do-sql.ts";
 export type { SqlDriver, SqlStatement, SqlValue } from "./driver.ts";
+export {
+  type ErasureAction,
+  type ErasureFinding,
+  type ErasureRequest,
+  type ErasureSubject,
+  REDACTED_VALUE,
+  redactText,
+  TEXT_PLACES,
+} from "./erasure.ts";
+export {
+  ERASURE_KEY_MISSING,
+  type ErasureHasher,
+  type ErasureHashSlot,
+  HMAC_PREFIX,
+  hashText,
+  normaliseEmail,
+  normaliseName,
+} from "./erasure-hash.ts";
 export type * from "./graph.ts";
 export type * from "./idea-matrix.ts";
 export type * from "./ideas.ts";

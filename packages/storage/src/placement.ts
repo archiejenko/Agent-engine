@@ -181,6 +181,8 @@ const CORE = [
   "payments_ledger",
   "x402_requests",
   "daily_rollups",
+  // erasure requests (docs/plans/erasure.md): hashes only
+  "erasure_requests",
   // runtime: one row per workflow instance (the index the dashboard lists)
   "workflow_instances",
   // the run store's own tables, when it sits beside the core database (tests, gates)

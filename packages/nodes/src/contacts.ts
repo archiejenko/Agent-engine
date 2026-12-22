@@ -482,8 +482,11 @@ export async function precheckContact(
         : null,
     contact_source: { source_id: c.source_id, registered, harvested: false },
     suppressed:
-      (await isSuppressed(storage, { email: c.email, business_id: id }, o.now.toISOString())) !==
-      null,
+      (await isSuppressed(
+        storage,
+        { email: c.email, business_id: id, name: c.name },
+        o.now.toISOString(),
+      )) !== null,
     last_contact_at: await storage.touchHistory.lastSentAt(id),
     now: o.now.toISOString(),
   };

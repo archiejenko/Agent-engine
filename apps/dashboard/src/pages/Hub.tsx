@@ -32,6 +32,14 @@ export interface GoLiveStep {
   sale_open: string | null;
 }
 export interface GoLive {
+  /** Open erasure requests and their legal due dates (absent on an older API). */
+  privacy?: {
+    request_id: string;
+    status: string;
+    received_at: string;
+    due_at: string;
+    days_left: number;
+  }[];
   first_send: { left: number; steps: GoLiveStep[] };
   first_sale_left: number;
   role_only_line: string;
@@ -266,6 +274,28 @@ function GoLiveCard({ g, leadsHeld }: { g: GoLive; leadsHeld: number }) {
           {leadsHeld} lead{leadsHeld === 1 ? "" : "s"} held
         </span>
       </div>
+      {(g.privacy ?? []).length > 0 && (
+        <>
+          <h3 className="gl-h">Erasure requests due</h3>
+          <ol className="gl-list" data-testid="golive-privacy">
+            {(g.privacy ?? []).map((r) => (
+              <li key={r.request_id} className="gl-step" data-status="not_done">
+                <span className="gl-main">
+                  <a className="gl-title" href="#/controls/privacy">
+                    {r.request_id} · due {r.due_at.slice(0, 10)}
+                  </a>
+                  <span className="gl-detail">
+                    {r.days_left < 0
+                      ? `${-r.days_left} day${r.days_left === -1 ? "" : "s"} overdue`
+                      : `${r.days_left} day${r.days_left === 1 ? "" : "s"} left`}{" "}
+                    · {r.status === "approved" ? "approved, not finished" : "waiting for you"}
+                  </span>
+                </span>
+              </li>
+            ))}
+          </ol>
+        </>
+      )}
       {left > 0 && (
         <>
           <h3 className="gl-h">Before the first real send</h3>

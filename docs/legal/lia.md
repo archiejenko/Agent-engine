@@ -73,7 +73,7 @@ job postings). The website extractor is told never to return a personal-name add
 | Nature of the data | Business contact data only. No special category or criminal offence data. |
 | Impact | One short email. A follow-up is possible (up to 3 attempts without a reply, at least 4 days apart: `contact_policy.company_website` in `infra.json`), then nothing. |
 | Opt-out | Every email says: "If you'd rather not hear from me again, just reply 'stop' or 'no thanks' and I won't contact you again." The engine checks the wording is present before sending (`uk.opt_out`). A reply with an opt-out or complaint is acted on by rules within minutes, with no person in the loop. |
-| Suppression | One global list, checked before every send: the address, its whole domain and the company (`packages/guardrails/src/suppression.ts`). The list only grows; nothing removes an entry. |
+| Suppression | One global list, checked before every send: the address, its whole domain and the company (`packages/guardrails/src/suppression.ts`). The list only grows; nothing removes an entry (an erased person's address is replaced by its keyed code, never removed). |
 | Cooldown | No second approach to the same company within 90 days (`outreach.contact_cooldown_days`, rule `uk.cooldown`). |
 | Who is never emailed | Sole traders and partnerships (individual subscribers under PECR), any recipient whose type is unknown (`uk.recipient_type_known`, `uk.corporate_only`), addresses on free-mail domains, addresses verified invalid, catch-all or unknown (`uk.email_verified`). |
 | Volume | Limited by inbox warm-up and the engine's caps (start about 10 a day per inbox, cap 40). |
@@ -100,8 +100,12 @@ is in a business role, limited in volume, clearly labelled, easy to stop, and st
 
 Object (absolute for direct marketing: reply "stop", or email `[FILL IN]`), access, rectification,
 erasure, restriction, complaint to the ICO. An objection is honoured by adding the address, domain and
-company to the suppression list. An erasure request: `[FILL IN: how you will handle it given the
-append-only claim store; the suppression entry itself must stay]`.
+company to the suppression list. An erasure request is handled on the dashboard (Controls → Privacy
+requests) with its one-month deadline tracked on the Hub: after Archie approves it, everything we hold on
+the person is wiped, and the only things kept are a keyed code made from their email (HMAC-SHA-256 with a
+secret key we hold, so they're never contacted again; a plain address already on the list is replaced by
+that code, never removed), the public Companies House register facts we copy, and, for a customer, the
+accounting records the law requires. Claims from other sources that name the person are redacted in place.
 
 ## 6. Sources of the personal data
 

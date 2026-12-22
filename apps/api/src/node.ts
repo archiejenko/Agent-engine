@@ -1,6 +1,6 @@
 import { dirname, resolve } from "node:path";
 import { AgentService, loadPlaybooks } from "@ae/agent-runner";
-import { askQuestion, KeyRing, localWorkflowPort } from "@ae/infra";
+import { askQuestion, KeyRing, localWorkflowPort, useErasureHash } from "@ae/infra";
 import { envKeyStore, FakeStripe } from "@ae/ports";
 import { FakeFacilitator } from "@ae/products";
 import { localRunState } from "@ae/storage/fs";
@@ -18,6 +18,7 @@ const port = Number(process.env.PORT ?? 8787);
 const storage = await openSqliteStorage(dbPath);
 // Keys locally: .dev.vars values (in the process env) plus anything saved on the Keys page this session.
 const keyStore = envKeyStore(process.env);
+useErasureHash(storage, new KeyRing(keyStore, storage));
 // Locally the agent runner lives in the same process, so dashboard decisions apply immediately.
 const service = new AgentService({
   storage,

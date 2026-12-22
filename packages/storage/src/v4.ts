@@ -17,6 +17,12 @@ import type {
 } from "@ae/contracts";
 import { type Bodies, bodyOf } from "./bodies.ts";
 import type { SqlDriver, SqlStatement, SqlValue } from "./driver.ts";
+import {
+  ERASURE_KEY_MISSING,
+  type ErasureHashSlot,
+  erasureCheckKeys,
+  erasureHashSlot,
+} from "./erasure-hash.ts";
 
 /**
  * v4 Phase 1 (PLAN.md §2): the vault (businesses, external IDs, contacts, signals, the source registry
@@ -138,7 +144,11 @@ export const opportunityRow = (r: Record<string, unknown>): OpportunityRow => ({
 const count = async (db: SqlDriver, sql: string, params: SqlValue[] = []) =>
   Number((await db.all<{ n: number }>(sql, params))[0]?.n ?? 0);
 
-export function v4Storage(db: SqlDriver, bodies: Bodies) {
+export function v4Storage(
+  db: SqlDriver,
+  bodies: Bodies,
+  erasure: ErasureHashSlot = erasureHashSlot(),
+) {
   const now = () => new Date().toISOString();
   return {
     vault: {
@@ -968,8 +978,22 @@ export function v4Storage(db: SqlDriver, bodies: Bodies) {
             ],
           );
         },
-        /** The first listed key, or null. */
-        firstListed: async (keys: string[], at: string): Promise<string | null> => {
+        /**
+         * The first listed key, or null. Emails among the keys (and `people`, a name at a business) are
+         * also checked against erasure entries (keyed hashes); if those exist but can't be checked, the
+         * answer is "erasure:key_missing" (fail closed, erasure-hash.ts).
+         */
+        firstListed: async (
+          keys: string[],
+          at: string,
+          people: { business_id: string; name: string }[] = [],
+        ): Promise<string | null> => {
+          const erased = await erasureCheckKeys(db, erasure, {
+            emails: keys.filter((k) => k.includes("@") && !k.startsWith("@")),
+            people,
+          });
+          if (erased.blocked) return ERASURE_KEY_MISSING;
+          keys = [...keys, ...erased.keys];
           if (!keys.length) return null;
           const ks = keys.map((k) => k.toLowerCase());
           const [r] = await db.all<{ address: string }>(

@@ -15,6 +15,7 @@ import { OutboundPlanPage } from "./OutboundPlan.tsx";
 import { engineOpen, legacyRoute, redirectOf, tabOf } from "./os/routes.ts";
 import { ControlPage, DictationPage, EmptyState, MorePage, Shell } from "./os/Shell.tsx";
 import { Plan } from "./Plan.tsx";
+import { Privacy } from "./Privacy.tsx";
 import { AgentPage, AgentsPage } from "./pages/Agents.tsx";
 import { CrmPage } from "./pages/Crm.tsx";
 import { DecisionsPage } from "./pages/Decisions.tsx";
@@ -67,6 +68,11 @@ function Legacy({ route }: { route: string }) {
         <Keys />
       ) : route.startsWith("/controls/inboxes") ? (
         <Inboxes />
+      ) : route.startsWith("/controls/privacy") ? (
+        <>
+          <ControlsTabs tab="privacy" />
+          <Privacy />
+        </>
       ) : route.startsWith("/controls") ? (
         <>
           <ControlsTabs tab="controls" />

@@ -185,6 +185,32 @@ export class KeyRing {
     });
   }
 
+  /**
+   * HMAC-SHA-256 of `text` under the key `name`, as hex; null when the key isn't set. The key itself never
+   * leaves this class: only the imported CryptoKey is kept (per ring), never the value.
+   */
+  async hmac(name: string, text: string): Promise<string | null> {
+    let k = this.hmacKeys.get(name);
+    if (!k) {
+      const v = await revealKey(this.store, name, this.catalogue);
+      if (!v) return null;
+      k = await crypto.subtle.importKey(
+        "raw",
+        new TextEncoder().encode(v),
+        { name: "HMAC", hash: "SHA-256" },
+        false,
+        ["sign"],
+      );
+      this.hmacKeys.set(name, k);
+    }
+    const sig = await crypto.subtle.sign("HMAC", k, new TextEncoder().encode(text));
+    return [...new Uint8Array(sig)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  }
+  private readonly hmacKeys = new Map<
+    string,
+    Awaited<ReturnType<typeof crypto.subtle.importKey>>
+  >();
+
   /** The model client's key (header only). Null when unset. */
   async modelKey(): Promise<string | null> {
     const k = this.catalogue.keys.find((x) => x.model);
@@ -236,4 +262,15 @@ export function keyedModel(
       }
     },
   };
+}
+
+/** The key behind erasure suppression entries (keys.json; docs/plans/erasure.md). */
+export const ERASURE_HASH_KEY = "ERASURE_HASH_KEY";
+
+/**
+ * Gives storage the keyed hash for erasure entries. Called once where storage and the key ring are built
+ * (Worker, Node API, runner). Without it the suppression checks fail closed once an erasure has run.
+ */
+export function useErasureHash(storage: Storage, ring: KeyRing) {
+  storage.erasureHash.use((text) => ring.hmac(ERASURE_HASH_KEY, text));
 }

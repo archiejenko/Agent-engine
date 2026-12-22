@@ -189,6 +189,16 @@
       "playbooks": [],
       "tools": [],
       "aliases": []
+    },
+    {
+      "name": "ERASURE_HASH_KEY",
+      "label": "Erasure hash key",
+      "host": "none (used inside the engine only)",
+      "purpose": "The secret key for the keyed hash (HMAC-SHA-256) that an erasure leaves on the suppression list instead of the person's email. Without it nobody can turn the entry back into an address; the send checks need it to recognise an erased address. A Worker secret (any random string of 32+ characters). Unset = erasure refuses to run. Never change it once an erasure has run: earlier entries would stop matching.",
+      "model": false,
+      "playbooks": [],
+      "tools": [],
+      "aliases": []
     }
   ]
 }

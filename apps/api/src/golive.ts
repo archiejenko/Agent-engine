@@ -15,7 +15,7 @@ import {
   type ProductsConfig,
 } from "@ae/config";
 import type { OpportunityConfig } from "@ae/contracts";
-import { K, type KeyView, queuePaused, signatureFor } from "@ae/infra";
+import { K, type KeyView, openErasureDeadlines, queuePaused, signatureFor } from "@ae/infra";
 import { realEvalProblem } from "@ae/nodes";
 import { salesLinkage } from "@ae/opportunity";
 import type { Storage } from "@ae/storage";
@@ -67,6 +67,17 @@ export interface GoLiveStageView {
 }
 
 export interface GoLiveView {
+  /**
+   * Open erasure requests (Archie, 2026-12-22): the legal one-month due date shows here until each is
+   * done. Hashes only on the record, so nothing here names the person.
+   */
+  privacy: {
+    request_id: string;
+    status: string;
+    received_at: string;
+    due_at: string;
+    days_left: number;
+  }[];
   /** Open steps that block the first real send: longest lead time first, then cutover order. */
   first_send: { left: number; steps: GoLiveStepView[] };
   first_sale_left: number;
@@ -380,6 +391,7 @@ export async function goLiveView(d: GoLiveDeps): Promise<GoLiveView> {
     );
 
   return {
+    privacy: await openErasureDeadlines(d.storage, d.now),
     first_send: { left: firstSend.length, steps: firstSend },
     first_sale_left: views.filter(
       (v) => (v.blocks === "first_sale" && v.status !== "done") || v.sale_open !== null,

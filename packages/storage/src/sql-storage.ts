@@ -4,6 +4,8 @@ import { makeBodies } from "./bodies.ts";
 import { claimsStorage } from "./claims.ts";
 import { deptEventStorage, timerStorage } from "./dept-events.ts";
 import type { SqlDriver, SqlStatement, SqlValue } from "./driver.ts";
+import { erasureStorage } from "./erasure.ts";
+import { type ErasureHashSlot, erasureHashSlot } from "./erasure-hash.ts";
 import { graphStorage } from "./graph.ts";
 import { ideaMatrixStorage } from "./idea-matrix.ts";
 import { ideasStorage } from "./ideas.ts";
@@ -166,6 +168,8 @@ export class SqlStorage implements Storage {
 
   /** Where large bodies go (data layer plan, step 3): R2 on Cloudflare, data/blobs locally. */
   readonly blobs: BlobStore;
+  /** The keyed hash for erasure suppression entries (set by the composition root; erasure-hash.ts). */
+  readonly erasureHash: ErasureHashSlot = erasureHashSlot();
 
   constructor(
     private readonly db: SqlDriver,
@@ -178,7 +182,7 @@ export class SqlStorage implements Storage {
       phase2(db, bodies),
       phase3(db),
       phase4(db),
-      phase5(db, bodies),
+      phase5(db, bodies, this.erasureHash),
       lettersStorage(db, bodies),
       v2Storage(db),
       runtimeStorage(db),
@@ -187,12 +191,12 @@ export class SqlStorage implements Storage {
       graphStorage(db),
       ideasStorage(db),
       ideaMatrixStorage(db),
-      v4Storage(db, bodies),
+      v4Storage(db, bodies, this.erasureHash),
       v4p3Storage(db),
       v4SalesStorage(db),
       v4P5Storage(db),
       osStorage(db),
-      outboundStorage(db),
+      outboundStorage(db, this.erasureHash),
       ticketStorage(db),
       telegramStorage(db),
       outboundAnalyticsStorage(db),
@@ -202,6 +206,7 @@ export class SqlStorage implements Storage {
       deptEventStorage(db),
       timerStorage(db),
       retentionStorage(db, blobs),
+      erasureStorage(db, bodies, blobs),
     );
   }
   declare signals: Storage["signals"];
@@ -282,6 +287,7 @@ export class SqlStorage implements Storage {
   declare timers: Storage["timers"];
   declare outboundAnalytics: Storage["outboundAnalytics"];
   declare retention: Storage["retention"];
+  declare erasure: Storage["erasure"];
   declare manualRevenue: Storage["manualRevenue"];
   declare providerCampaigns: Storage["providerCampaigns"];
   declare watcherReads: Storage["watcherReads"];
@@ -415,6 +421,7 @@ export class SqlStorage implements Storage {
            AND c.entity_id IS NOT NULL
            AND c.claim_id NOT IN (SELECT claim_id FROM claim_supersessions)
            AND c.claim_id NOT IN (SELECT claim_id FROM claim_rejections)
+           AND c.redacted_reason IS NULL
            AND c.${LIVE_RUN}`;
       const rows: Row[] = [];
       if (entityIds === null) {

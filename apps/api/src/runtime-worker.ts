@@ -44,6 +44,7 @@ import {
   runInboxOnce,
   type ScopeLimit,
   streamFeedSource,
+  useErasureHash,
   type WorkflowDef,
   type WorkflowPort,
   wakeAt,
@@ -83,13 +84,16 @@ type Vars = Record<string, string | undefined>;
 
 /** Storage over the three D1 databases (data layer plan, step 2): core, facts and telemetry. */
 export function storageOf(env: Env, counter?: D1CallCounter): Storage {
-  return createD1Storage({
+  const storage = createD1Storage({
     core: env.DB,
     facts: env.FACTS,
     telemetry: env.TELEMETRY,
     files: env.FILES,
     ...(counter ? { counter } : {}),
   });
+  // Erasure suppression entries are keyed hashes: the checks need the key ring (fail closed without it).
+  useErasureHash(storage, new KeyRing(workerKeyStore(env), storage));
+  return storage;
 }
 
 /**

@@ -14,6 +14,7 @@ import { BACKFILL } from "./backfill.ts";
 import { type SpendTier, setSpendTier } from "./budget.ts";
 import { contactStatus } from "./contact.ts";
 import { K } from "./controls.ts";
+import { applyErasureAnswer } from "./erasure.ts";
 import { estimatePaid } from "./ev.ts";
 import {
   applyBoardOption,
@@ -1005,6 +1006,14 @@ async function apply(
           { approval_id: o.approvalId, at: (d.now?.() ?? new Date()).toISOString() },
           o.by ?? "archie",
         );
+      return;
+    case "erasure":
+      // Only Archie's recorded "erase" approves; a defaulted card wipes nothing (rule 19).
+      await applyErasureAnswer(storage, x.source_ref, option, {
+        defaulted: o.defaulted,
+        approvalId: o.approvalId ?? null,
+        now: d.now?.() ?? new Date(),
+      });
       return;
     case "v4_backfill":
       // Only Archie's recorded "run" approves it; a defaulted card is "don't run" (rule 19).

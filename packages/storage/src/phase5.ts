@@ -1,5 +1,6 @@
 import { type Bodies, bodyOf } from "./bodies.ts";
 import type { SqlDriver } from "./driver.ts";
+import { type ErasureHashSlot, erasureCheckKeys, erasureHashSlot } from "./erasure-hash.ts";
 
 type Row = Record<string, unknown>;
 const nowIso = () => new Date().toISOString();
@@ -53,7 +54,11 @@ const toOutbox = (r: Row): OutboxRow => ({
 });
 
 /** Phase 5 storage namespaces. */
-export function phase5(db: SqlDriver, bodies: Bodies) {
+export function phase5(
+  db: SqlDriver,
+  bodies: Bodies,
+  erasure: ErasureHashSlot = erasureHashSlot(),
+) {
   /** Outbox rows with their bodies (inline or from the blob store). */
   const outboxRows = async (rows: Row[]) => {
     const out: OutboxRow[] = [];
@@ -161,13 +166,23 @@ export function phase5(db: SqlDriver, bodies: Bodies) {
           [address.toLowerCase(), reason, nowIso()],
         );
       },
-      /** Suppressed if the exact address or its whole domain is on the list. */
+      /**
+       * Suppressed if the exact address, its whole domain or its erasure entry (keyed hash) is on the
+       * list. Fails closed when erasure entries exist but the key isn't available (erasure-hash.ts).
+       */
       isSuppressed: async (email: string) => {
         const e = email.toLowerCase();
         const domain = e.split("@")[1] ?? "";
+        const erased = await erasureCheckKeys(db, erasure, { emails: [e] });
+        if (erased.blocked) return true;
+        const keys = [e, domain, ...erased.keys];
         return (
-          (await db.all("SELECT 1 FROM suppressions WHERE address = ? OR address = ?", [e, domain]))
-            .length > 0
+          (
+            await db.all(
+              `SELECT 1 FROM suppressions WHERE address IN (${keys.map(() => "?").join(", ")})`,
+              keys,
+            )
+          ).length > 0
         );
       },
     },

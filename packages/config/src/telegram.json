@@ -71,6 +71,7 @@
     },
     "v4_backfill": { "run": "dashboard", "dont_run": "no" },
     "data_retention": { "run": "dashboard", "dont_run": "no" },
+    "erasure": { "erase": "dashboard", "not_now": "no" },
     "opportunity_contract": { "sign": "dashboard", "not_now": "no" },
     "opportunity_draft": { "approve": "send", "edit": "dashboard", "reject": "no" },
     "budget_split": { "apply": "dashboard", "keep_last_week": "no" },

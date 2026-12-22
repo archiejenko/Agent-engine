@@ -17,12 +17,18 @@ export function suppressionKeys(r: { email: string; business_id?: string | null 
   return [...new Set(keys.filter((k) => k !== "" && k !== "@"))];
 }
 
+/**
+ * The first suppression entry that covers this recipient, or null. Erased people are matched by their
+ * keyed hash (email, or name at the business when `name` is given); with erasure entries on the list and
+ * no key to check them, the answer is "erasure:key_missing" and the send is refused (fail closed).
+ */
 export async function isSuppressed(
   storage: Storage,
-  r: { email: string; business_id?: string | null },
+  r: { email: string; business_id?: string | null; name?: string | null },
   at: string,
 ): Promise<string | null> {
-  return storage.guardrails.suppression.firstListed(suppressionKeys(r), at);
+  const people = r.business_id && r.name ? [{ business_id: r.business_id, name: r.name }] : [];
+  return storage.guardrails.suppression.firstListed(suppressionKeys(r), at, people);
 }
 
 // Writes go through ONE function, `makeSuppressor` in @ae/nodes (Archie, 2026-12-02): it writes this

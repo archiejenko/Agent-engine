@@ -92,6 +92,26 @@ You can object to direct marketing at any time, and we'll stop. You can also ask
 or ask us to correct, delete or restrict it. Email `[FILL IN]`. We'll reply within one month. You can
 complain to the ICO: ico.org.uk/make-a-complaint, 0303 123 1113.
 
+**Deleting your data.** Ask us at `[FILL IN]` and we'll delete what we hold about you within one month:
+the email address we found, our checks on it, what we sent you and any reply, and our notes. We'll
+confirm when it's done.
+
+**What we keep, and why.**
+- **A code made from your email address (and, if we only had your name, from your name and company), so we
+never contact you again.** The code is made with a secret key that only we hold and that is never stored
+with the list. Without that key the code can't be turned back into your address or matched to it, which
+is why we can keep it without keeping your address. We use it for one thing: to recognise your address
+if it turns up again, so we don't contact you.
+- **What the public Companies House register says about you as a director or person with significant
+control** (your name, role, dates of appointment, and month and year of birth). This is a public record
+that we copy. Deleting our copy wouldn't remove it from the register, and we use it to check facts about
+companies, not to contact you. You can ask Companies House about your register information, including
+restricting your home address: gov.uk/government/organisations/companies-house.
+- `[If you were a customer:]` invoices and payment records, for six years, because the law requires us to
+keep accounting records.
+
+Backups of our database are kept for up to 30 days, after which the deleted data is gone from them too.
+
 ### 8. Changes
 
 We'll update this notice when what we do changes. Last updated: `[FILL IN]`.

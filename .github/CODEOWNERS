@@ -13,6 +13,11 @@
 /packages/infra/src/retention.ts            @archiejenko
 /packages/storage/src/retention.ts          @archiejenko
 /packages/config/src/retention.ts           @archiejenko
+# Erasure on request (2026-12-22): the one change to a suppression (plain address → keyed hash), the one
+# edit to a claim (non-Companies House redaction), and the keyed-hash check every send goes through.
+/packages/infra/src/erasure.ts              @archiejenko
+/packages/storage/src/erasure.ts            @archiejenko
+/packages/storage/src/erasure-hash.ts       @archiejenko
 
 # Guardrails: compliance packs, suppression, caps, breakers, deliverability, audit
 /packages/guardrails/                       @archiejenko

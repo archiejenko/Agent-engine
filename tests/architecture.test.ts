@@ -245,6 +245,10 @@ describe("CODEOWNERS covers the safety layer (rule 14)", () => {
       "/packages/infra/src/retention.ts",
       "/packages/storage/src/retention.ts",
       "/packages/config/src/retention.ts",
+      // Erasure: the suppression conversion, the claim redaction and the keyed-hash check.
+      "/packages/infra/src/erasure.ts",
+      "/packages/storage/src/erasure.ts",
+      "/packages/storage/src/erasure-hash.ts",
       // Integrations I1: which outside tools exist, what they may do, and the transport's limits.
       "/packages/config/src/integrations.json",
       // Departments plan: specs set autonomy and spend; only Archie changes them.

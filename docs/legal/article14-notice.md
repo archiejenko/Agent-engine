@@ -77,8 +77,30 @@ any transfers outside the UK and the safeguard for each]`. We don't sell your da
 
 ### Your other rights
 
-You can ask for a copy of what we hold, ask us to correct or delete it, or to restrict how we use it.
-Email `[FILL IN]`. If you're unhappy with how we've handled your data, you can complain to the
+You can ask for a copy of what we hold, ask us to correct it, or to restrict how we use it.
+Email `[FILL IN]`.
+
+**Deleting your data.** Ask us at `[FILL IN]` and we'll delete what we hold about you within one month:
+the email address we found, our checks on it, what we sent you and any reply, and our notes. We'll
+confirm when it's done.
+
+**What we keep, and why.**
+- **A code made from your email address (and, if we only had your name, from your name and company), so we
+never contact you again.** The code is made with a secret key that only we hold and that is never stored
+with the list. Without that key the code can't be turned back into your address or matched to it, which
+is why we can keep it without keeping your address. We use it for one thing: to recognise your address
+if it turns up again, so we don't contact you.
+- **What the public Companies House register says about you as a director or person with significant
+control** (your name, role, dates of appointment, and month and year of birth). This is a public record
+that we copy. Deleting our copy wouldn't remove it from the register, and we use it to check facts about
+companies, not to contact you. You can ask Companies House about your register information, including
+restricting your home address: gov.uk/government/organisations/companies-house.
+- `[If you were a customer:]` invoices and payment records, for six years, because the law requires us to
+keep accounting records.
+
+Backups of our database are kept for up to 30 days, after which the deleted data is gone from them too.
+
+If you're unhappy with how we've handled your data, you can complain to the
 Information Commissioner's Office: ico.org.uk/make-a-complaint, 0303 123 1113.
 
 ### Our full privacy notice

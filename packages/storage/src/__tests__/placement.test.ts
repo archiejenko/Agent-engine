@@ -24,6 +24,12 @@ import {
 import { RUN_STORE_SCHEMA } from "../run-store.ts";
 import { openSqliteStorage, sqliteDriver, storePaths } from "../sqlite.ts";
 
+/** The one clause facts 0011 (erasure, 2026-12-22) added to claims_no_update, as the migration writes it. */
+const ERASURE_WHEN =
+  readFileSync(join(migrationsDirFor("facts"), "0011_claim_redaction.sql"), "utf8").match(
+    /\nWHEN NOT \([\s\S]*?\n\)\n/,
+  )?.[0] ?? "<clause missing>";
+
 async function schemaOf(d: SqlDriver) {
   const tables = (
     await d.all<{ name: string }>(
@@ -153,8 +159,24 @@ describe("placement (data layer plan, step 2)", () => {
             // Added by the core build Phase 2 (0049): every new task names a ticket.
             t.name !== "tasks_need_ticket",
         )
+        .map((t) =>
+          // Changed by facts 0011 (Archie, 2026-12-22, erasure): claims_no_update gains one WHEN clause that
+          // lets erasure's redaction of a non-Companies House claim through. Its body is unchanged, and the
+          // clause is pinned here; its behaviour is tested in packages/infra/src/__tests__/erasure.test.ts.
+          t.name === "claims_no_update" ? { ...t, sql: t.sql.replace(ERASURE_WHEN, "\n") } : t,
+        )
         .sort((a, b) => a.name.localeCompare(b.name)),
     ).toEqual(await sqlOf(single));
+  });
+
+  it("the only change to claims_no_update is erasure's clause, and it excludes Companies House", async () => {
+    const s = await migratedStores();
+    const [t] = await s.facts.all<{ sql: string }>(
+      "SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name = 'claims_no_update'",
+    );
+    expect(t?.sql).toContain(ERASURE_WHEN.trim());
+    expect(t?.sql).toContain("OLD.source NOT LIKE 'companies_house%'");
+    expect(t?.sql).toContain("SELECT RAISE(ABORT, 'claims are append-only');");
   });
 
   it("the split migration runs up, down and up again, back to exactly the same schema", async () => {

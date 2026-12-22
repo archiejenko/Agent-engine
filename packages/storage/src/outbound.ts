@@ -1,5 +1,6 @@
 import type { CampaignAllocation, Contact, Market, MarketCell } from "@ae/contracts";
 import type { SqlDriver, SqlStatement, SqlValue } from "./driver.ts";
+import { type ErasureHashSlot, erasedAmong, erasureHashSlot } from "./erasure-hash.ts";
 
 /**
  * Outbound overhaul Phase 2 (PLAN-outbound.md §3): the Market Map's storage. `market_cells`,
@@ -295,7 +296,7 @@ export interface OutboundReportRow {
   created_at: string;
 }
 
-export function outboundStorage(db: SqlDriver) {
+export function outboundStorage(db: SqlDriver, erasure: ErasureHashSlot = erasureHashSlot()) {
   const now = () => new Date().toISOString();
   return {
     /**
@@ -1592,9 +1593,15 @@ export function outboundStorage(db: SqlDriver) {
       },
     },
     contacts: {
-      /** Insert contacts; a business's same address twice keeps the first (UNIQUE business_id, email). */
-      putMany: async (rows: Contact[]): Promise<void> => {
-        if (!rows.length) return;
+      /**
+       * Insert contacts; a business's same address twice keeps the first (UNIQUE business_id, email).
+       * A contact matching an erasure entry (their email, or their name at that business) is never stored:
+       * an erased person can't be re-found. Returns how many were dropped for that reason.
+       */
+      putMany: async (all: Contact[]): Promise<number> => {
+        const erased = await erasedAmong(db, erasure, all);
+        const rows = all.filter((_, i) => !erased.has(i));
+        if (!rows.length) return erased.size;
         await db.batch(
           rows.map((c) =>
             insert(
@@ -1629,6 +1636,7 @@ export function outboundStorage(db: SqlDriver) {
             ),
           ),
         );
+        return erased.size;
       },
       /**
        * Records verify_email@1's answer on a contact (outbound Phase 5). The raw NeverBounce code is kept;

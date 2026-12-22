@@ -29,6 +29,7 @@
     "postmaster_spam_rate": 72,
     "v4_backfill": 168,
     "data_retention": 168,
+    "erasure": 720,
     "opportunity_contract": 168,
     "opportunity_draft": 144,
     "budget_split": 72,
