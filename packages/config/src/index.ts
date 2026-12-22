@@ -181,9 +181,23 @@ const RoleName = z.enum([
   "verifier",
   "planner",
 ]);
+const PriceDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+/** A price change Google or Anthropic has announced: it replaces the listed price from `from` (UTC). */
+const ScheduledPrice = z.object({
+  from: PriceDate,
+  input_usd_per_mtok: z.number().min(0),
+  output_usd_per_mtok: z.number().min(0),
+  cache_read_usd_per_mtok: z.number().min(0).optional(),
+  cache_write_5m_usd_per_mtok: z.number().min(0).optional(),
+  cache_write_1h_usd_per_mtok: z.number().min(0).optional(),
+  source: z.url(),
+});
 export const ModelsConfig = z
   .object({
     usd_to_gbp: z.number().positive(),
+    /** True while the rate is Archie's placeholder (rule 23: assumed numbers stay labelled assumed). */
+    usd_to_gbp_assumed: z.boolean().default(false),
+    usd_to_gbp_note: z.string().optional(),
     /** Stamped on every cost event; bump when any price changes. */
     price_table_version: z.string().min(1),
     prices_checked_at: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
@@ -203,8 +217,12 @@ export const ModelsConfig = z
             input_usd_per_mtok: z.number().min(0),
             output_usd_per_mtok: z.number().min(0),
             cache_read_usd_per_mtok: z.number().min(0).optional(),
+            cache_write_5m_usd_per_mtok: z.number().min(0).optional(),
+            cache_write_1h_usd_per_mtok: z.number().min(0).optional(),
           })
           .optional(),
+        /** Announced price changes, oldest first; applied by loadModelsConfig from their date. */
+        scheduled: z.array(ScheduledPrice).optional(),
       }),
     ),
     roles: z.record(RoleName, z.object({ model: z.string().min(1), effort: Effort })),
@@ -263,8 +281,41 @@ export const ModelsConfig = z
   });
 export type ModelsConfig = z.infer<typeof ModelsConfig>;
 
-export function loadModelsConfig(raw: unknown = modelsJson): ModelsConfig {
-  return ModelsConfig.parse(raw);
+/**
+ * The models config with every scheduled price that has started by `at` applied (the latest one per
+ * model wins). When any applies, price_table_version gains `+<from>`, so each cost event says which
+ * prices it used.
+ */
+export function loadModelsConfig(raw: unknown = modelsJson, at: Date = new Date()): ModelsConfig {
+  const cfg = ModelsConfig.parse(raw);
+  const today = at.toISOString().slice(0, 10);
+  let latest = "";
+  const prices = Object.fromEntries(
+    Object.entries(cfg.prices).map(([model, p]) => {
+      const due = (p.scheduled ?? [])
+        .filter((s) => s.from <= today)
+        .sort((a, b) => a.from.localeCompare(b.from))
+        .at(-1);
+      if (!due) return [model, p];
+      if (due.from > latest) latest = due.from;
+      const { from: _from, source: _source, ...next } = due;
+      const { scheduled, ...rest } = p;
+      return [
+        model,
+        {
+          ...rest,
+          cache_read_usd_per_mtok: undefined,
+          cache_write_5m_usd_per_mtok: undefined,
+          cache_write_1h_usd_per_mtok: undefined,
+          ...next,
+          scheduled: scheduled?.filter((s) => s.from > today),
+        },
+      ];
+    }),
+  );
+  return latest
+    ? { ...cfg, prices, price_table_version: `${cfg.price_table_version}+${latest}` }
+    : cfg;
 }
 
 export const InfraConfig = z.object({

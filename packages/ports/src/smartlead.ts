@@ -35,6 +35,24 @@ export interface SmartleadCampaignAccount {
   from_email: string;
   message_per_day: number;
 }
+/**
+ * Body of POST /campaigns/{id}/reply-email-thread. Smartlead's webhook docs (events reference, read
+ * 2026-12-22): to answer in a thread, `email_stats_id` = the `stats_id` Smartlead gave the message (on the
+ * EMAIL_REPLY event, or on a message-history row), never the email's `message_id`.
+ */
+export interface SmartleadThreadReply {
+  email_stats_id: string;
+  email_body: string;
+  /** The lead's reply being answered (EMAIL_REPLY `reply_message.message_id`), when there is one. */
+  reply_message_id?: string;
+}
+/** One row of a lead's message history; only the fields the engine reads are kept. */
+export interface SmartleadHistoryItem {
+  stats_id: string;
+  type: string;
+  message_id: string | null;
+  time: string | null;
+}
 export interface SmartleadApi {
   readonly name: string;
   createCampaign(name: string): Promise<string>;
@@ -51,10 +69,12 @@ export interface SmartleadApi {
   ): Promise<{ lead_id: string | null; blocked: boolean }>;
   deleteLead(campaignId: string, leadId: string): Promise<void>;
   pauseLead(campaignId: string, leadId: string): Promise<void>;
-  replyInThread(
-    campaignId: string,
-    r: { email_stats_id: string; email_body: string },
-  ): Promise<void>;
+  replyInThread(campaignId: string, r: SmartleadThreadReply): Promise<void>;
+  /**
+   * A lead's messages in a campaign (GET /campaigns/{id}/leads/{lead_id}/message-history). Each SENT or
+   * REPLY row carries the `stats_id` that reply-email-thread needs as `email_stats_id`.
+   */
+  leadMessageHistory(campaignId: string, leadId: string): Promise<SmartleadHistoryItem[]>;
   blockList(entries: string[]): Promise<void>;
   accounts(): Promise<SmartleadAccount[]>;
 }
@@ -210,8 +230,22 @@ export class HttpSmartleadApi implements SmartleadApi {
   async pauseLead(id: string, leadId: string) {
     await this.req("POST", `/campaigns/${id}/leads/${leadId}/pause`, {});
   }
-  async replyInThread(id: string, r: { email_stats_id: string; email_body: string }) {
+  async replyInThread(id: string, r: SmartleadThreadReply) {
     await this.req("POST", `/campaigns/${id}/reply-email-thread`, r);
+  }
+  async leadMessageHistory(id: string, leadId: string): Promise<SmartleadHistoryItem[]> {
+    const r = await this.req<{ history?: Record<string, unknown>[] }>(
+      "GET",
+      `/campaigns/${id}/leads/${leadId}/message-history`,
+    );
+    return (Array.isArray(r?.history) ? r.history : [])
+      .filter((h) => typeof h.stats_id === "string" && h.stats_id !== "")
+      .map((h) => ({
+        stats_id: String(h.stats_id),
+        type: String(h.type ?? ""),
+        message_id: h.message_id == null ? null : String(h.message_id),
+        time: h.time == null ? null : String(h.time),
+      }));
   }
   async blockList(entries: string[]) {
     await this.req("POST", "/leads/add-domain-block-list", { domain_block_list: entries });
@@ -258,7 +292,9 @@ export class FakeSmartleadApi implements SmartleadApi {
       state: "queued" | "sent" | "deleted" | "paused";
     }
   >();
-  replies: { campaign: string; email_stats_id: string; email_body: string }[] = [];
+  replies: ({ campaign: string } & SmartleadThreadReply)[] = [];
+  /** Message history per lead id, as GET message-history would return it (tests seed it). */
+  history = new Map<string, SmartleadHistoryItem[]>();
   blocked: string[] = [];
   failDeletes = false;
   failPauses = false;
@@ -358,9 +394,13 @@ export class FakeSmartleadApi implements SmartleadApi {
     const l = this.leads.get(leadId);
     if (l && l.state === "queued") l.state = "paused";
   }
-  async replyInThread(id: string, r: { email_stats_id: string; email_body: string }) {
+  async replyInThread(id: string, r: SmartleadThreadReply) {
     this.log("replyInThread", { id, email_stats_id: r.email_stats_id });
     this.replies.push({ campaign: id, ...r });
+  }
+  async leadMessageHistory(id: string, leadId: string) {
+    this.log("leadMessageHistory", { id, leadId });
+    return (this.history.get(leadId) ?? []).map((h) => ({ ...h }));
   }
   async blockList(entries: string[]) {
     this.log("blockList", { entries });

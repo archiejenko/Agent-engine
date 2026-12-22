@@ -839,7 +839,7 @@ export class SmartleadEmailSender implements EmailSender {
     const hash = await recipientHash(msg.to);
     // A follow-up: reply in the thread of the latest email this recipient got from us.
     const earlier = (await d.storage.providerLeads.byRecipient(PROVIDER, hash))
-      .filter((l) => l.status === "sent" && l.email_stats_id)
+      .filter((l) => l.status === "sent" && (l.email_stats_id || l.lead_id))
       .at(-1);
     if (earlier && /#([2-9]|\d{2,})$/.test(ref)) {
       // Review fix 3: a follow-up passes the same send gate as a first email (campaign active, launch
@@ -851,8 +851,14 @@ export class SmartleadEmailSender implements EmailSender {
           `campaign ${earlier.campaign_id} has no launch record or inbox: refused`,
         );
       await assertCampaignMaySend(d, row, earlier.inbox_id, this.market);
+      const statsId = earlier.email_stats_id ?? (await threadStatsId(api, earlier));
+      if (!statsId)
+        throw new ToolBlockedError(
+          "send_email",
+          "no Smartlead stats_id for the earlier email, so the follow-up can't go in its thread: refused",
+        );
       await api.replyInThread(earlier.campaign_id, {
-        email_stats_id: earlier.email_stats_id as string,
+        email_stats_id: statsId,
         email_body: msg.body,
       });
       // Counted against the inbox's daily limit like a first email (never a thread anchor: no stats id).
@@ -1127,6 +1133,21 @@ async function pauseUnsafeCampaign(
  * valid. Returns null when it passes, else the answer to send. The route calls this first; the handler
  * calls it again (so no caller can skip it).
  */
+/**
+ * The `stats_id` of the latest email we sent a lead, from Smartlead's message history (the documented
+ * source for a lead who hasn't replied). Null when Smartlead has none: the caller then refuses.
+ */
+async function threadStatsId(
+  api: SmartleadApi,
+  l: { campaign_id: string; lead_id: string | null },
+): Promise<string | null> {
+  if (!l.lead_id) return null;
+  const sent = (await api.leadMessageHistory(l.campaign_id, l.lead_id)).filter(
+    (h) => h.type.toUpperCase() === "SENT",
+  );
+  return sent.at(-1)?.stats_id ?? null;
+}
+
 export async function precheckSmartleadDelivery(
   req: { raw: string; id: string | null; timestamp: string | null; signature: string | null },
   secret: string | null,
@@ -1206,13 +1227,21 @@ export async function handleSmartleadWebhook(
       const queued = leads
         .filter((l) => l.status === "queued" && String(l.campaign_id) === String(ev.campaign_id))
         .at(-1);
-      if (queued)
-        await d.storage.providerLeads.setStatus(PROVIDER, queued.touch_id, "sent", {
-          email_stats_id: String(ev.message_id ?? "") || null,
-        });
+      // EMAIL_SENT's `message_id` is the email's Message-ID, not the `stats_id` a threaded reply needs
+      // (Smartlead webhook events reference, read 2026-12-22), so no thread id is recorded here.
+      if (queued) await d.storage.providerLeads.setStatus(PROVIDER, queued.touch_id, "sent");
       return { status: 200, body: { handled: kind } };
     }
     case "EMAIL_REPLY": {
+      // The documented thread id: answer in this thread with email_stats_id = stats_id.
+      const statsId = typeof ev.stats_id === "string" && ev.stats_id ? ev.stats_id : null;
+      const anchor = leads
+        .filter((l) => l.status === "sent" && String(l.campaign_id) === String(ev.campaign_id))
+        .at(-1);
+      if (statsId && anchor)
+        await d.storage.providerLeads.setStatus(PROVIDER, anchor.touch_id, anchor.status, {
+          email_stats_id: statsId,
+        });
       // Stored above for the inbox (untrusted). An opt-out or complaint in the words is acted on at once,
       // by rules; a hostile reply is also counted as a complaint for the breaker (Archie, 2026-12-02).
       const msg = {

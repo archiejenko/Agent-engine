@@ -18,6 +18,21 @@ export interface PaymentProvider {
   createCheckout(r: CheckoutRequest): Promise<{ id: string; url: string }>;
   /** Setup fee now + a monthly subscription (v2 "claim this site"). */
   createSubscriptionCheckout?(r: SubscriptionCheckoutRequest): Promise<{ id: string; url: string }>;
+  /**
+   * Read only: the subscription a payment intent paid for, through the invoice it paid (null when it paid
+   * no subscription invoice). Used to link a refund to its subscription the same way as a renewal.
+   */
+  subscriptionForPaymentIntent?(paymentIntentId: string): Promise<string | null>;
+}
+
+/** Fills a refund's subscription from its payment intent; any other event is returned as it was. */
+export async function refundSubscriptionId(
+  ev: SubscriptionEvent,
+  provider: Pick<PaymentProvider, "subscriptionForPaymentIntent"> | null | undefined,
+): Promise<SubscriptionEvent> {
+  if (ev.kind !== "charge_refunded" || ev.subscription_id || !ev.payment_intent_id) return ev;
+  const sub = (await provider?.subscriptionForPaymentIntent?.(ev.payment_intent_id)) ?? null;
+  return { ...ev, subscription_id: sub };
 }
 
 export interface SubscriptionCheckoutRequest {
@@ -60,7 +75,13 @@ export type SubscriptionEvent =
       event_id: string;
       charge_id: string;
       amount_refunded_gbp: number;
+      /**
+       * The subscription the refunded payment paid for. Stripe's charge carries no invoice or subscription
+       * since 2025-03-31.basil, so this starts null and is filled by `refundSubscriptionId` (payment
+       * intent → invoice payment → invoice → parent.subscription_details.subscription).
+       */
       subscription_id: string | null;
+      payment_intent_id: string | null;
       metadata: Record<string, string>;
     };
 
@@ -120,6 +141,13 @@ export function guardedPayments(
       if (!inner.createSubscriptionCheckout) throw new NotVerifiedError("no subscription checkout");
       return inner.createSubscriptionCheckout(r);
     },
+    // A read, not a charge: allowed while payments are paused, so a refund is still recorded.
+    ...(inner.subscriptionForPaymentIntent
+      ? {
+          subscriptionForPaymentIntent: (pi: string) =>
+            inner.subscriptionForPaymentIntent?.(pi) ?? Promise.resolve(null),
+        }
+      : {}),
   };
 }
 
@@ -151,9 +179,34 @@ export async function verifyStripeSignature(
 }
 
 /**
+ * The one Stripe API version this engine is written for: sent as `Stripe-Version` on every API call, and
+ * the version the webhook endpoint must be created with (Stripe builds each event's payload in the
+ * endpoint's version: docs.stripe.com/webhooks/versioning). "The current version is 2026-12-16.endive"
+ * (docs.stripe.com/api/versioning, read 2026-12-22). Change it only after checking the changelog.
+ */
+export const STRIPE_API_VERSION = "2026-12-16.endive";
+
+/**
+ * The subscription behind an invoice. Since 2025-03-31.basil Stripe no longer sends `invoice.subscription`;
+ * it's `invoice.parent.subscription_details.subscription` (a string, or an object when expanded)
+ * (docs.stripe.com/api/invoices/object, read 2026-12-22).
+ */
+export function invoiceSubscriptionId(invoice: Record<string, unknown>): string | null {
+  const parent = invoice.parent as
+    | { type?: string; subscription_details?: { subscription?: unknown } | null }
+    | null
+    | undefined;
+  const sub = parent?.subscription_details?.subscription;
+  if (typeof sub === "string" && sub) return sub;
+  if (sub && typeof sub === "object" && typeof (sub as { id?: unknown }).id === "string")
+    return (sub as { id: string }).id;
+  return null;
+}
+
+/**
  * Maps a (signature-checked) Stripe event to a SubscriptionEvent, or null for anything else.
- * UNVERIFIED: field names follow the shape this codebase already assumes for Checkout; Stripe's docs
- * were unreachable from the build environment. Check every field here before the first test-mode run.
+ * Field names checked against Stripe's docs for API version STRIPE_API_VERSION on 2026-12-22 (checkout
+ * session, invoice, charge). A refund's subscription is resolved afterwards by `refundSubscriptionId`.
  */
 export function toSubscriptionEvent(rawBody: string): SubscriptionEvent | null {
   const ev = JSON.parse(rawBody) as {
@@ -179,16 +232,18 @@ export function toSubscriptionEvent(rawBody: string): SubscriptionEvent | null {
           null,
         metadata: meta,
       };
-    case "invoice.paid":
-      if (o.currency !== "gbp" || !o.subscription) return null;
+    case "invoice.paid": {
+      const subscriptionId = invoiceSubscriptionId(o);
+      if (o.currency !== "gbp" || !subscriptionId) return null;
       return {
         kind: "invoice_paid",
         event_id: ev.id,
         invoice_id: String(o.id),
-        subscription_id: String(o.subscription),
+        subscription_id: subscriptionId,
         amount_gbp: gbp(o.amount_paid),
         first_invoice: o.billing_reason === "subscription_create",
       };
+    }
     case "customer.subscription.deleted":
       return { kind: "subscription_deleted", event_id: ev.id, subscription_id: String(o.id) };
     case "charge.refunded":
@@ -197,7 +252,8 @@ export function toSubscriptionEvent(rawBody: string): SubscriptionEvent | null {
         event_id: ev.id,
         charge_id: String(o.id),
         amount_refunded_gbp: gbp(o.amount_refunded),
-        subscription_id: (meta.subscription_id as string | undefined) ?? null,
+        subscription_id: null,
+        payment_intent_id: typeof o.payment_intent === "string" ? o.payment_intent : null,
         metadata: meta,
       };
     default:
@@ -274,6 +330,8 @@ export class FakeStripe implements PaymentProvider {
   private async signed(type: string, object: Record<string, unknown>) {
     const body = JSON.stringify({
       id: `evt_fake_${crypto.randomUUID().replace(/-/g, "")}`,
+      object: "event",
+      api_version: STRIPE_API_VERSION,
       type,
       data: { object },
     });
@@ -302,7 +360,13 @@ export class FakeStripe implements PaymentProvider {
   invoicePaid(subscription: string, amountGbp: number, first = false) {
     return this.signed("invoice.paid", {
       id: `in_test_fake_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`,
-      subscription,
+      object: "invoice",
+      // The current shape (since 2025-03-31.basil): no top-level `subscription`.
+      parent: {
+        type: "subscription_details",
+        quote_details: null,
+        subscription_details: { metadata: {}, subscription },
+      },
       amount_paid: Math.round(amountGbp * 100),
       currency: "gbp",
       billing_reason: first ? "subscription_create" : "subscription_cycle",
@@ -311,12 +375,23 @@ export class FakeStripe implements PaymentProvider {
   subscriptionDeleted(subscription: string) {
     return this.signed("customer.subscription.deleted", { id: subscription, status: "canceled" });
   }
+  /** Payment intent → subscription, as GET /v1/invoice_payments would resolve it. */
+  readonly paymentIntents = new Map<string, string>();
   chargeRefunded(subscription: string, amountGbp: number) {
+    const pi = `pi_test_fake_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
+    if (subscription) this.paymentIntents.set(pi, subscription);
     return this.signed("charge.refunded", {
       id: `ch_test_fake_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`,
+      object: "charge",
       amount_refunded: Math.round(amountGbp * 100),
-      metadata: { subscription_id: subscription },
+      refunded: true,
+      currency: "gbp",
+      payment_intent: pi,
+      metadata: {},
     });
+  }
+  async subscriptionForPaymentIntent(paymentIntentId: string) {
+    return this.paymentIntents.get(paymentIntentId) ?? null;
   }
   async createCheckout(r: CheckoutRequest) {
     const id = `cs_test_fake_${crypto.randomUUID().replace(/-/g, "")}`;
@@ -372,12 +447,37 @@ export class StripeCheckout implements PaymentProvider {
       headers: {
         Authorization: `Bearer ${this.secretKey}`,
         "Content-Type": "application/x-www-form-urlencoded",
+        "Stripe-Version": STRIPE_API_VERSION,
       },
       body: f,
     });
     const j = (await res.json()) as { id?: string; url?: string; error?: { message?: string } };
     if (!res.ok || !j.id || !j.url) throw new Error(`Stripe: ${j.error?.message ?? res.status}`);
     return { id: j.id, url: j.url };
+  }
+
+  /**
+   * GET /v1/invoice_payments?payment[type]=payment_intent&payment[payment_intent]=… with the invoice
+   * expanded (docs.stripe.com/changelog/basil/2025-03-31/add-support-for-multiple-partial-payments-on-invoices
+   * and api/invoice-payment, read 2026-12-22), then the same reader renewals use.
+   */
+  async subscriptionForPaymentIntent(paymentIntentId: string): Promise<string | null> {
+    const q = new URLSearchParams({
+      "payment[type]": "payment_intent",
+      "payment[payment_intent]": paymentIntentId,
+      "expand[]": "data.invoice",
+      limit: "1",
+    });
+    const res = await this.fetchFn(`https://api.stripe.com/v1/invoice_payments?${q}`, {
+      headers: { Authorization: `Bearer ${this.secretKey}`, "Stripe-Version": STRIPE_API_VERSION },
+    });
+    const j = (await res.json()) as {
+      data?: { invoice?: Record<string, unknown> | string | null }[];
+      error?: { message?: string };
+    };
+    if (!res.ok) throw new Error(`Stripe: ${j.error?.message ?? res.status}`);
+    const inv = j.data?.[0]?.invoice;
+    return inv && typeof inv === "object" ? invoiceSubscriptionId(inv) : null;
   }
 
   /**

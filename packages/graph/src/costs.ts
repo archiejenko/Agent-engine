@@ -41,8 +41,8 @@ export function priceModelCall(
   const readUsd = tier?.cache_read_usd_per_mtok ?? p.cache_read_usd_per_mtok ?? inUsd * 0.1;
   const writeUsd =
     usage.cache_ttl === "1h"
-      ? (p.cache_write_1h_usd_per_mtok ?? inUsd * 2)
-      : (p.cache_write_5m_usd_per_mtok ?? inUsd * 1.25);
+      ? (tier?.cache_write_1h_usd_per_mtok ?? p.cache_write_1h_usd_per_mtok ?? inUsd * 2)
+      : (tier?.cache_write_5m_usd_per_mtok ?? p.cache_write_5m_usd_per_mtok ?? inUsd * 1.25);
   const gbpPerToken = (usdPerMtok: number) => (usdPerMtok * cfg.usd_to_gbp) / 1_000_000;
   const lines: PricedLine[] = [];
   const add = (unit: PricedLine["unit"], quantity: number, usdPerMtok: number) => {

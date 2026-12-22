@@ -906,6 +906,7 @@ export function createApp(deps: AppDeps) {
         raw,
         c.req.header("stripe-signature") ?? null,
         deps.payments.webhookSecret,
+        deps.payments.provider,
       );
       if (claimed) return c.json({ received: true, ...claimed });
       const ev = await verifyStripeWebhook(
